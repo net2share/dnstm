@@ -19,6 +19,12 @@ import (
 	"github.com/net2share/dnstm/internal/system"
 )
 
+// Default certificate file names inside a tunnel directory.
+const (
+	CertFile = "cert.pem"
+	KeyFile  = "key.pem"
+)
+
 // CertInfo holds certificate information.
 type CertInfo struct {
 	CertPath    string
@@ -38,8 +44,8 @@ func GetOrCreateInDir(dir, domain string) (*CertInfo, error) {
 
 // GetFromDir reads existing cert info from dir, returns nil if not found.
 func GetFromDir(dir string) *CertInfo {
-	certPath := filepath.Join(dir, "cert.pem")
-	keyPath := filepath.Join(dir, "key.pem")
+	certPath := filepath.Join(dir, CertFile)
+	keyPath := filepath.Join(dir, KeyFile)
 
 	if !CertsExist(certPath, keyPath) {
 		return nil
@@ -59,8 +65,8 @@ func GetFromDir(dir string) *CertInfo {
 
 // GenerateInDir generates a certificate into dir/cert.pem and dir/key.pem.
 func GenerateInDir(dir, domain string) (*CertInfo, error) {
-	certPath := filepath.Join(dir, "cert.pem")
-	keyPath := filepath.Join(dir, "key.pem")
+	certPath := filepath.Join(dir, CertFile)
+	keyPath := filepath.Join(dir, KeyFile)
 
 	fingerprint, err := GenerateCertificate(certPath, keyPath, domain)
 	if err != nil {

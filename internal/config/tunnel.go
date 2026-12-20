@@ -1,5 +1,7 @@
 package config
 
+import "path/filepath"
+
 // TransportType defines the type of transport.
 type TransportType string
 
@@ -109,6 +111,40 @@ func (t *TunnelConfig) GetMTU() int {
 		return t.VayDNS.MTU
 	}
 	return 1232 // Default
+}
+
+// Dir returns the directory dnstm manages for the tunnel's key material.
+func (t *TunnelConfig) Dir() string {
+	return filepath.Join(TunnelsDir, t.Tag)
+}
+
+// PrivateKeyPath returns the private key path of a DNSTT or VayDNS tunnel,
+// falling back to the managed location when the config does not set one.
+func (t *TunnelConfig) PrivateKeyPath() string {
+	var p string
+	switch t.Transport {
+	case TransportDNSTT:
+		if t.DNSTT != nil {
+			p = t.DNSTT.PrivateKey
+		}
+	case TransportVayDNS:
+		if t.VayDNS != nil {
+			p = t.VayDNS.PrivateKey
+		}
+	}
+	if p == "" {
+		p = filepath.Join(t.Dir(), "server.key")
+	}
+	return p
+}
+
+// CertPath returns the certificate path of a Slipstream tunnel, falling back
+// to the managed location when the config does not set one.
+func (t *TunnelConfig) CertPath() string {
+	if t.Slipstream != nil && t.Slipstream.Cert != "" {
+		return t.Slipstream.Cert
+	}
+	return filepath.Join(t.Dir(), "cert.pem")
 }
 
 // IsSlipstream returns true if this is a Slipstream tunnel.

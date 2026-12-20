@@ -225,3 +225,26 @@ func TestConfig_SetActiveTunnel(t *testing.T) {
 		t.Errorf("SetActiveTunnel('') failed: %v", err)
 	}
 }
+
+func TestTunnelConfig_KeyPaths(t *testing.T) {
+	d := &TunnelConfig{Tag: "t1", Transport: TransportDNSTT}
+	if got, want := d.PrivateKeyPath(), filepath.Join(TunnelsDir, "t1", "server.key"); got != want {
+		t.Errorf("default PrivateKeyPath = %q, want %q", got, want)
+	}
+	d.DNSTT = &DNSTTConfig{PrivateKey: "/opt/k"}
+	if got := d.PrivateKeyPath(); got != "/opt/k" {
+		t.Errorf("configured PrivateKeyPath = %q", got)
+	}
+	v := &TunnelConfig{Tag: "v1", Transport: TransportVayDNS, VayDNS: &VayDNSConfig{PrivateKey: "/opt/v"}}
+	if got := v.PrivateKeyPath(); got != "/opt/v" {
+		t.Errorf("vaydns PrivateKeyPath = %q", got)
+	}
+	s := &TunnelConfig{Tag: "s1", Transport: TransportSlipstream}
+	if got, want := s.CertPath(), filepath.Join(TunnelsDir, "s1", "cert.pem"); got != want {
+		t.Errorf("default CertPath = %q, want %q", got, want)
+	}
+	s.Slipstream = &SlipstreamConfig{Cert: "/opt/c.pem"}
+	if got := s.CertPath(); got != "/opt/c.pem" {
+		t.Errorf("configured CertPath = %q", got)
+	}
+}

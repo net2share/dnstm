@@ -234,3 +234,141 @@ func TestGenerateInDir(t *testing.T) {
 		t.Errorf("public key path = %q, want %q", info.PublicKeyPath, filepath.Join(tmpDir, "server.pub"))
 	}
 }
+
+func TestPublicKeyFromPrivate_MatchesGenerate(t *testing.T) {
+	dir := t.TempDir()
+	info, err := GenerateInDir(dir)
+	if err != nil {
+		t.Fatalf("GenerateInDir: %v", err)
+	}
+	priv, err := ReadPrivateKey(info.PrivateKeyPath)
+	if err != nil {
+		t.Fatalf("ReadPrivateKey: %v", err)
+	}
+	derived, err := PublicKeyFromPrivate(priv)
+	if err != nil {
+		t.Fatalf("PublicKeyFromPrivate: %v", err)
+	}
+	if derived != info.PublicKey {
+		t.Errorf("derived public key %q does not match generated %q", derived, info.PublicKey)
+	}
+}
+
+func TestGetOrCreateInDir_PrivateKeyOnly_DerivesPublicAndPreservesPrivate(t *testing.T) {
+	dir := t.TempDir()
+	orig, err := GenerateInDir(dir)
+	if err != nil {
+		t.Fatalf("GenerateInDir: %v", err)
+	}
+	privBefore, _ := os.ReadFile(orig.PrivateKeyPath)
+	if err := os.Remove(orig.PublicKeyPath); err != nil {
+		t.Fatalf("remove pub: %v", err)
+	}
+
+	info, err := GetOrCreateInDir(dir)
+	if err != nil {
+		t.Fatalf("GetOrCreateInDir: %v", err)
+	}
+	if info.PublicKey != orig.PublicKey {
+		t.Errorf("public key changed: %q -> %q", orig.PublicKey, info.PublicKey)
+	}
+	privAfter, _ := os.ReadFile(orig.PrivateKeyPath)
+	if string(privAfter) != string(privBefore) {
+		t.Error("existing private key was overwritten")
+	}
+	pubOnDisk, err := ReadPublicKey(orig.PublicKeyPath)
+	if err != nil || pubOnDisk != orig.PublicKey {
+		t.Errorf("server.pub not restored: %q, %v", pubOnDisk, err)
+	}
+}
+
+func TestGetOrCreateInDir_MismatchedPublicKeyIsRewritten(t *testing.T) {
+	dir := t.TempDir()
+	orig, err := GenerateInDir(dir)
+	if err != nil {
+		t.Fatalf("GenerateInDir: %v", err)
+	}
+	wrong := strings.Repeat("ab", 32)
+	if err := os.WriteFile(orig.PublicKeyPath, []byte(wrong+"\n"), 0644); err != nil {
+		t.Fatalf("write pub: %v", err)
+	}
+	info, err := GetOrCreateInDir(dir)
+	if err != nil {
+		t.Fatalf("GetOrCreateInDir: %v", err)
+	}
+	if info.PublicKey != orig.PublicKey {
+		t.Errorf("returned %q, want key derived from private %q", info.PublicKey, orig.PublicKey)
+	}
+	if got, _ := ReadPublicKey(orig.PublicKeyPath); got != orig.PublicKey {
+		t.Errorf("server.pub = %q, want %q", got, orig.PublicKey)
+	}
+}
+
+func TestGetOrCreateInDir_InvalidPrivateKeyIsNotOverwritten(t *testing.T) {
+	dir := t.TempDir()
+	privPath := filepath.Join(dir, PrivateKeyFile)
+	if err := os.WriteFile(privPath, []byte("not-a-key\n"), 0600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if _, err := GetOrCreateInDir(dir); err == nil {
+		t.Fatal("expected an error for a malformed existing private key")
+	}
+	data, _ := os.ReadFile(privPath)
+	if string(data) != "not-a-key\n" {
+		t.Errorf("malformed private key was replaced: %q", data)
+	}
+}
+
+func TestReadPublicKey_EdgeCases(t *testing.T) {
+	valid := strings.Repeat("0a", 32)
+	cases := []struct {
+		name    string
+		content string
+		want    string
+		wantErr bool
+	}{
+		{"empty file", "", "", true},
+		{"no trailing newline", valid, valid, false},
+		{"crlf", valid + "\r\n", valid, false},
+		{"uppercase hex", strings.ToUpper(valid) + "\n", valid, false},
+		{"too short", "abcd\n", "", true},
+		{"not hex", strings.Repeat("zz", 32) + "\n", "", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "server.pub")
+			if err := os.WriteFile(p, []byte(tc.content), 0644); err != nil {
+				t.Fatalf("write: %v", err)
+			}
+			got, err := ReadPublicKey(p)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error, got %q", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestGenerate_LeavesNoTempFiles(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := GenerateInDir(dir); err != nil {
+		t.Fatalf("GenerateInDir: %v", err)
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if strings.Contains(e.Name(), ".tmp-") {
+			t.Errorf("temporary file left behind: %s", e.Name())
+		}
+	}
+	if len(entries) != 2 {
+		t.Errorf("expected exactly server.key and server.pub, got %d entries", len(entries))
+	}
+}

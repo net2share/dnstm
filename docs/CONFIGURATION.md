@@ -389,13 +389,19 @@ The `config load` command provides a quick way to deploy a complete configuratio
 
 ### Behavior
 
-1. **Cleanup**: Existing tunnel services are stopped and removed
-2. **Validation**: Config file is validated before applying
-3. **Crypto Material**:
-   - If cert/key paths are provided, they are validated (must exist and be readable by dnstm user)
-   - If no paths provided, certificates (Slipstream) or keys (DNSTT) are auto-generated
-4. **Services**: Tunnel services are created and the router is started automatically
-5. **Output**: Displays connection info (fingerprints/public keys) and file paths
+Loading replaces the running setup with the file's configuration:
+
+1. **Validation**: Defaults are applied and the config is validated. User-provided key files must exist and be readable by the dnstm user. Nothing on the system changes if this fails.
+2. **Crypto material**: Each tunnel's keys live in `/etc/dnstm/tunnels/<tag>/`.
+   - Existing keys there are reused, so clients of tunnels that keep their tag keep working.
+   - Missing keys are generated (for example, when loading on another server).
+   - Paths to files outside that directory are used as-is and never deleted.
+3. **Services**: Services of tunnels no longer in the file are removed, units are written, and the router is started.
+4. **Rollback**: If writing units or starting the router fails, the previous configuration and services are restored.
+5. **Cleanup**: Only after the router starts are the key directories of removed tunnels deleted.
+6. **Output**: Displays connection info (fingerprints/public keys) and file paths
+
+To rotate a tunnel's keys, remove the tunnel and add it again.
 
 ### Example Workflow
 
