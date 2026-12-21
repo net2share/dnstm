@@ -79,9 +79,33 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 		cmd.Flags().BoolP(action.Confirm.ForceFlag, "f", false, "Skip confirmation")
 	}
 
-	// Submenus have no RunE — Cobra shows help/usage automatically
+	// A submenu shows its help; anything after it must be one of its
+	// commands. (Cobra would show the help and exit 0 for a typo.)
 	if action.IsSubmenu {
+		cmd.Args = func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 || args[0] == "help" {
+				return nil
+			}
+			return fmt.Errorf("unknown command %q for %q%s", args[0], cmd.CommandPath(), suggestionsFor(cmd, args[0]))
+		}
+		cmd.RunE = func(cmd *cobra.Command, args []string) error {
+			return cmd.Help()
+		}
 		return cmd
+	}
+
+	// Positional arguments are only those the usage line names; anything
+	// else (such as a tag without --tag) is an error rather than ignored.
+	_, maxArgs := positionalArgs(action.Use)
+	cmd.Args = func(cmd *cobra.Command, args []string) error {
+		if len(args) <= maxArgs {
+			return nil // a missing required one is reported by the handler
+		}
+		hint := ""
+		if cmd.Flags().Lookup("tag") != nil {
+			hint = " (name the tunnel or backend with --tag/-t)"
+		}
+		return fmt.Errorf("unexpected argument %q for %q%s", args[maxArgs], cmd.CommandPath(), hint)
 	}
 
 	// Set up the run function
@@ -246,4 +270,32 @@ func checkFlagValue(ctx *actions.Context, input actions.InputField) error {
 		}
 	}
 	return nil
+}
+
+// positionalArgs counts the positional arguments a command's usage line
+// names: "<name>" is required, "[name]" optional.
+func positionalArgs(use string) (required, total int) {
+	fields := strings.Fields(use)
+	for _, f := range fields[min(1, len(fields)):] {
+		switch {
+		case strings.HasPrefix(f, "<"):
+			required++
+			total++
+		case strings.HasPrefix(f, "["):
+			total++
+		}
+	}
+	return required, total
+}
+
+// suggestionsFor formats cobra's suggestions for a mistyped subcommand.
+func suggestionsFor(cmd *cobra.Command, typed string) string {
+	if cmd.SuggestionsMinimumDistance <= 0 {
+		cmd.SuggestionsMinimumDistance = 2 // cobra's default for its own suggestions
+	}
+	s := cmd.SuggestionsFor(typed)
+	if len(s) == 0 {
+		return ""
+	}
+	return "\n\nDid you mean this?\n\t" + strings.Join(s, "\n\t")
 }
