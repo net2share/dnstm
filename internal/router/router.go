@@ -2,6 +2,7 @@ package router
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 
@@ -68,10 +69,9 @@ func (r *Router) startSingleMode() error {
 		return fmt.Errorf("active tunnel '%s' not found", active)
 	}
 
-	// Clear any stale NAT rules (transport binds directly to external IP, no NAT needed)
-	network.ClearNATOnly()
-	// Ensure firewall allows port 53
-	network.AllowPort53()
+	if err := network.AllowPort53(); err != nil {
+		log.Printf("[warning] failed to open port 53 in the firewall: %v", err)
+	}
 
 	// Start the tunnel
 	if err := tunnel.Start(); err != nil {
@@ -90,10 +90,9 @@ func (r *Router) startMultiMode() error {
 		}
 	}
 
-	// Clear any stale NAT rules (DNS router binds directly to external IP)
-	network.ClearNATOnly()
-	// Ensure firewall allows port 53
-	network.AllowPort53()
+	if err := network.AllowPort53(); err != nil {
+		log.Printf("[warning] failed to open port 53 in the firewall: %v", err)
+	}
 
 	// Start all enabled tunnels FIRST (before dnsrouter)
 	for tag, tunnel := range r.tunnels {
@@ -414,10 +413,6 @@ func Initialize() error {
 			return fmt.Errorf("failed to set ownership of %s: %w", dir, err)
 		}
 	}
-
-	// Clear any stale NAT rules from previous configurations
-	// The new architecture doesn't use NAT - transports bind directly to external IP
-	network.ClearNATOnly()
 
 	// Create default config if not exists
 	if !config.ConfigExists() {

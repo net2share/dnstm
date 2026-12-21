@@ -79,8 +79,7 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 	// Step 7: Remove firewall rules
 	currentStep++
 	output.Step(currentStep, totalSteps, "Removing firewall rules...")
-	network.ClearNATOnly()
-	network.RemoveAllFirewallRules()
+	network.RemovePort53Rules()
 	output.Status("Firewall rules removed")
 
 	output.Success("Uninstallation complete!")

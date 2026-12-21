@@ -44,17 +44,28 @@ func (s *Service) CreateService() error {
 }
 
 // Start starts the DNS router service.
+// Start enables and starts the DNS router, so it also comes back at boot.
 func (s *Service) Start() error {
+	if err := s.Enable(); err != nil {
+		return err
+	}
 	return service.StartService(ServiceName)
 }
 
 // Stop stops the DNS router service.
+// Stop stops and disables the DNS router.
 func (s *Service) Stop() error {
-	return service.StopService(ServiceName)
+	if err := service.StopService(ServiceName); err != nil {
+		return err
+	}
+	return s.Disable()
 }
 
-// Restart restarts the DNS router service.
+// Restart enables and restarts the DNS router.
 func (s *Service) Restart() error {
+	if err := s.Enable(); err != nil {
+		return err
+	}
 	return service.RestartService(ServiceName)
 }
 

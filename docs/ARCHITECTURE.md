@@ -145,7 +145,4 @@ Supports:
 - firewalld
 - iptables (direct)
 
-Configures:
-
-- Port 53 UDP/TCP for DNS
-- Transport ports (5310+ for multi-mode backends)
+Opens port 53 UDP/TCP for DNS (IPv4 and IPv6). Transport ports (5310+) listen on 127.0.0.1 and need no rule. See [Firewall Rules](CONFIGURATION.md#firewall-rules).

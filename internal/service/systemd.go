@@ -150,8 +150,11 @@ func DisableService(serviceName string) error {
 	return runSystemctl("disable", serviceName)
 }
 
-// StartService starts a systemd service.
+// StartService starts a systemd service. A failed state and its start-rate
+// counter are reset first: an explicit start (often one of several config
+// changes in a row) must not be refused by the limit meant for crash loops.
 func StartService(serviceName string) error {
+	_ = runSystemctl("reset-failed", serviceName)
 	return runSystemctl("start", serviceName)
 }
 
@@ -160,8 +163,10 @@ func StopService(serviceName string) error {
 	return runSystemctl("stop", serviceName)
 }
 
-// RestartService restarts a systemd service.
+// RestartService restarts a systemd service, resetting its failed state and
+// start-rate counter first (see StartService).
 func RestartService(serviceName string) error {
+	_ = runSystemctl("reset-failed", serviceName)
 	return runSystemctl("restart", serviceName)
 }
 

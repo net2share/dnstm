@@ -142,9 +142,10 @@ func (r *Router) switchToSingleMode() error {
 		}
 	}
 
-	// 6. Remove NAT rules (no longer needed - transport binds directly)
-	network.ClearNATOnly()
-	network.AllowPort53()
+	// 6. Ensure the firewall allows port 53
+	if err := network.AllowPort53(); err != nil {
+		log.Printf("[warning] failed to open port 53 in the firewall: %v", err)
+	}
 
 	// 7. Update config mode
 	r.config.Route.Mode = "single"
@@ -218,9 +219,10 @@ func (r *Router) switchToMultiMode() error {
 		}
 	}
 
-	// 3. Remove NAT firewall rules but keep port 53 open for dnsrouter
-	network.ClearNATOnly()
-	network.AllowPort53()
+	// 3. Ensure the firewall allows port 53 for the DNS router
+	if err := network.AllowPort53(); err != nil {
+		log.Printf("[warning] failed to open port 53 in the firewall: %v", err)
+	}
 
 	// 4. Update config mode and enable all tunnels
 	r.config.Route.Mode = "multi"

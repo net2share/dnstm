@@ -342,6 +342,8 @@ Directory permissions:
 
 ## Firewall Rules
 
+dnstm opens port 53 (UDP and TCP) in the active firewall on install and every router start, and removes it on uninstall. It adds nothing else: no NAT rules and no firewall reloads.
+
 ### UFW
 
 ```bash
@@ -351,9 +353,20 @@ ufw allow 53/tcp
 
 ### firewalld
 
+Applied to both the runtime and the permanent configuration:
+
 ```bash
-firewall-cmd --permanent --add-port=53/udp
-firewall-cmd --permanent --add-port=53/tcp
+firewall-cmd --add-port=53/udp --add-port=53/tcp
+firewall-cmd --permanent --add-port=53/udp --add-port=53/tcp
+```
+
+### iptables
+
+Inserted once for IPv4 and IPv6, marked with the comment `dnstm`, and saved only where the host already persists rules (`netfilter-persistent` or `/etc/sysconfig/iptables`):
+
+```bash
+iptables -I INPUT -p udp --dport 53 -m comment --comment dnstm -j ACCEPT
+iptables -I INPUT -p tcp --dport 53 -m comment --comment dnstm -j ACCEPT
 ```
 
 ## Binaries

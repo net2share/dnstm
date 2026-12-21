@@ -162,7 +162,6 @@ func HandleInstall(ctx *actions.Context) error {
 	// Step 6: Configure firewall
 	ctx.Output.Println()
 	ctx.Output.Info("Configuring firewall...")
-	network.ClearNATOnly()
 	if err := network.AllowPort53(); err != nil {
 		ctx.Output.Warning("Firewall configuration: " + err.Error())
 	} else {
