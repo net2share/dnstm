@@ -509,11 +509,7 @@ func runActionWithArgs(actionID string, args []string) error {
 		return err
 	}
 
-	if action.Handler == nil {
-		return fmt.Errorf("no handler for action %s", actionID)
-	}
-
-	return action.Handler(ctx)
+	return action.Run(ctx)
 }
 
 // runBackendMenu shows the backend submenu with special handling for list navigation.
@@ -721,10 +717,10 @@ func runBackendAuthMenu(tag string, backend *config.BackendConfig) error {
 		ctx.Values["tag"] = tag
 		ctx.Values["disable"] = true
 		action := actions.Get(actions.ActionBackendAuth)
-		if action == nil || action.Handler == nil {
-			return fmt.Errorf("backend auth handler not found")
+		if action == nil {
+			return fmt.Errorf("backend auth action not found")
 		}
-		return action.Handler(ctx)
+		return action.Run(ctx)
 	case "enable", "change":
 		return runBackendAction(actions.ActionBackendAuth, tag)
 	}

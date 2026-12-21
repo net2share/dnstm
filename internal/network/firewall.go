@@ -1,10 +1,12 @@
 package network
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -19,27 +21,40 @@ const (
 )
 
 func DetectFirewall() FirewallType {
-	if _, err := exec.LookPath("firewall-cmd"); err == nil {
-		cmd := exec.Command("systemctl", "is-active", "firewalld")
-		if err := cmd.Run(); err == nil {
-			return FirewallFirewalld
-		}
+	if firewalldActive() {
+		return FirewallFirewalld
 	}
-
-	if _, err := exec.LookPath("ufw"); err == nil {
-		cmd := exec.Command("ufw", "status")
-		cmd.Env = append(os.Environ(), "LC_ALL=C")
-		output, err := cmd.Output()
-		if err == nil && strings.Contains(string(output), "Status: active") {
-			return FirewallUFW
-		}
+	if ufwActive() {
+		return FirewallUFW
 	}
-
 	if _, err := exec.LookPath("iptables"); err == nil {
 		return FirewallIptables
 	}
-
 	return FirewallNone
+}
+
+func firewalldActive() bool {
+	if _, err := exec.LookPath("firewall-cmd"); err != nil {
+		return false
+	}
+	return exec.Command("systemctl", "is-active", "--quiet", "firewalld").Run() == nil
+}
+
+func ufwInstalled() bool {
+	_, err := exec.LookPath("ufw")
+	return err == nil
+}
+
+func ufwActive() bool {
+	if !ufwInstalled() {
+		return false
+	}
+	cmd := exec.Command("ufw", "status")
+	// ufw is Python: gettext reads LANGUAGE before LC_ALL, so clear it too to
+	// get the English status line.
+	cmd.Env = append(os.Environ(), "LC_ALL=C", "LANGUAGE=")
+	out, err := cmd.Output()
+	return err == nil && strings.Contains(string(out), "Status: active")
 }
 
 // ruleComment marks the iptables rules dnstm adds, so they can be found again.
@@ -51,8 +66,8 @@ var port53Rules = [][]string{
 	{"INPUT", "-p", "tcp", "--dport", "53", "-m", "comment", "--comment", ruleComment, "-j", "ACCEPT"},
 }
 
-// AllowPort53 opens port 53 (UDP and TCP, IPv4 and IPv6) in the active
-// firewall. It is idempotent and touches nothing else: no NAT, no reloads.
+// AllowPort53 opens port 53 (UDP and TCP) in the active firewall. It is
+// idempotent and touches nothing else: no NAT, no reloads.
 func AllowPort53() error {
 	switch DetectFirewall() {
 	case FirewallFirewalld:
@@ -64,62 +79,106 @@ func AllowPort53() error {
 		}
 		return run("firewall-cmd", append([]string{"--permanent"}, ports...)...)
 	case FirewallUFW:
-		for _, rule := range []string{"53/udp", "53/tcp"} {
-			if err := run("ufw", "allow", rule); err != nil {
-				return err
-			}
-		}
+		return ufwPort53("allow")
 	case FirewallIptables:
-		for _, bin := range iptablesBinaries() {
-			for _, rule := range port53Rules {
-				if exec.Command(bin, append([]string{"-C"}, rule...)...).Run() == nil {
-					continue
-				}
-				if err := run(bin, append([]string{"-I"}, rule...)...); err != nil {
-					return err
-				}
-			}
+		// An installed but inactive ufw gets the rules too, so enabling it
+		// later does not close port 53.
+		if ufwInstalled() {
+			_ = ufwPort53("allow")
 		}
-		saveIptablesRules()
+		return iptablesPort53(true)
 	}
 	return nil
 }
 
-// RemovePort53Rules removes what AllowPort53 added.
+// RemovePort53Rules removes what AllowPort53 added, from every firewall
+// that may hold it.
 func RemovePort53Rules() {
-	switch DetectFirewall() {
-	case FirewallFirewalld:
+	if firewalldActive() {
 		ports := []string{"--remove-port=53/udp", "--remove-port=53/tcp"}
 		_ = run("firewall-cmd", ports...)
 		_ = run("firewall-cmd", append([]string{"--permanent"}, ports...)...)
-	case FirewallUFW:
-		for _, rule := range []string{"53/udp", "53/tcp"} {
-			_ = run("ufw", "delete", "allow", rule)
-		}
-	case FirewallIptables:
-		for _, bin := range iptablesBinaries() {
-			for _, rule := range port53Rules {
-				for exec.Command(bin, append([]string{"-C"}, rule...)...).Run() == nil {
-					if run(bin, append([]string{"-D"}, rule...)...) != nil {
-						break
-					}
-				}
-			}
-		}
-		saveIptablesRules()
 	}
+	if ufwInstalled() {
+		_ = ufwPort53("delete")
+	}
+	_ = iptablesPort53(false)
 }
 
-// iptablesBinaries returns the iptables commands available (IPv4, IPv6).
-func iptablesBinaries() []string {
-	var bins []string
-	for _, bin := range []string{"iptables", "ip6tables"} {
-		if _, err := exec.LookPath(bin); err == nil {
-			bins = append(bins, bin)
+// ufwPort53 runs "ufw allow" or "ufw delete allow" for port 53.
+func ufwPort53(verb string) error {
+	args := []string{"allow"}
+	if verb == "delete" {
+		args = []string{"delete", "allow"}
+	}
+	for _, rule := range []string{"53/udp", "53/tcp"} {
+		if err := run("ufw", append(args, rule)...); err != nil {
+			return err
 		}
 	}
-	return bins
+	return nil
 }
+
+// iptablesPort53 adds the port-53 rules once, or removes every copy, for
+// IPv4 and (when the host has it) IPv6. It carries on past a failure so one
+// family cannot block the other, and saves only if something changed.
+func iptablesPort53(add bool) error {
+	var errs []error
+	changed := false
+	for _, bin := range []string{"iptables", "ip6tables"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			continue
+		}
+		// IPv6 may be disabled (ipv6.disable=1) or unsupported in a
+		// container; then there is nothing to open.
+		if bin == "ip6tables" && exec.Command(bin, "-w", "-S", "INPUT").Run() != nil {
+			continue
+		}
+		for _, rule := range port53Rules {
+			for {
+				present, err := hasRule(bin, rule)
+				if err != nil {
+					errs = append(errs, err)
+					break
+				}
+				if present == add {
+					break
+				}
+				op := "-D"
+				if add {
+					op = "-I"
+				}
+				if err := run(bin, append([]string{"-w", op}, rule...)...); err != nil {
+					errs = append(errs, err)
+					break
+				}
+				changed = true
+			}
+		}
+	}
+	if changed {
+		saveIptablesRules()
+	}
+	return errors.Join(errs...)
+}
+
+// hasRule reports whether rule is in the chain. iptables -C exits 1 when
+// the rule is missing; anything else (a held xtables lock, a missing match
+// module) is an error, not "missing".
+func hasRule(bin string, rule []string) (bool, error) {
+	out, err := exec.Command(bin, append([]string{"-w", "-C"}, rule...)...).CombinedOutput()
+	if err == nil {
+		return true, nil
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return false, nil
+	}
+	return false, fmt.Errorf("%s -C %s: %w: %s", bin, strings.Join(rule, " "), err, strings.TrimSpace(string(out)))
+}
+
+// sysconfigDir is where iptables-services keeps its saved rules.
+var sysconfigDir = "/etc/sysconfig"
 
 // saveIptablesRules persists the current rules where the host already
 // persists them (netfilter-persistent or iptables-services); otherwise it
@@ -129,10 +188,8 @@ func saveIptablesRules() {
 		_ = exec.Command("netfilter-persistent", "save").Run()
 		return
 	}
-	for bin, path := range map[string]string{
-		"iptables-save":  "/etc/sysconfig/iptables",
-		"ip6tables-save": "/etc/sysconfig/ip6tables",
-	} {
+	for bin, name := range map[string]string{"iptables-save": "iptables", "ip6tables-save": "ip6tables"} {
+		path := filepath.Join(sysconfigDir, name)
 		if _, err := os.Stat(path); err != nil {
 			continue
 		}

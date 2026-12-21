@@ -2,7 +2,6 @@ package router
 
 import (
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 
@@ -11,6 +10,7 @@ import (
 	"github.com/net2share/dnstm/internal/dnsrouter"
 	"github.com/net2share/dnstm/internal/keys"
 	"github.com/net2share/dnstm/internal/network"
+	"github.com/net2share/dnstm/internal/notice"
 	"github.com/net2share/dnstm/internal/system"
 )
 
@@ -70,7 +70,7 @@ func (r *Router) startSingleMode() error {
 	}
 
 	if err := network.AllowPort53(); err != nil {
-		log.Printf("[warning] failed to open port 53 in the firewall: %v", err)
+		notice.Warnf("failed to open port 53 in the firewall: %v", err)
 	}
 
 	// Start the tunnel
@@ -91,7 +91,7 @@ func (r *Router) startMultiMode() error {
 	}
 
 	if err := network.AllowPort53(); err != nil {
-		log.Printf("[warning] failed to open port 53 in the firewall: %v", err)
+		notice.Warnf("failed to open port 53 in the firewall: %v", err)
 	}
 
 	// Start all enabled tunnels FIRST (before dnsrouter)

@@ -77,11 +77,11 @@ Central configuration managing:
 
 ### DNS Router Service (`dnstm-dnsrouter`)
 
-Runs in multi-mode only. Listens on port 53 and routes DNS queries to appropriate tunnels.
+Runs in multi-mode only. Listens on port 53 and routes DNS queries to appropriate tunnels. It is enabled while multi mode runs, so it comes back at boot, and disabled when it stops or the mode switches to single.
 
 ### Tunnel Services (`dnstm-<tag>`)
 
-Individual systemd services for each configured tunnel. Each runs on an auto-allocated port (5310+).
+Individual systemd services for each configured tunnel. Each runs on an auto-allocated port (5310+). A running tunnel is enabled, so it comes back at boot; a stopped one is disabled.
 
 ### Crypto Material (per-tunnel)
 
@@ -145,4 +145,4 @@ Supports:
 - firewalld
 - iptables (direct)
 
-Opens port 53 UDP/TCP for DNS (IPv4 and IPv6). Transport ports (5310+) listen on 127.0.0.1 and need no rule. See [Firewall Rules](CONFIGURATION.md#firewall-rules).
+Opens port 53 UDP/TCP for DNS. Transport ports (5310+) listen on 127.0.0.1 and need no rule. See [Firewall Rules](CONFIGURATION.md#firewall-rules).

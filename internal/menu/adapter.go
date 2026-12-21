@@ -172,11 +172,7 @@ func RunAction(actionID string) error {
 		return err
 	}
 
-	if action.Handler == nil {
-		return fmt.Errorf("no handler for action %s", action.ID)
-	}
-
-	return action.Handler(ctx)
+	return action.Run(ctx)
 }
 
 // collectInputs collects action inputs interactively via TUI forms.
