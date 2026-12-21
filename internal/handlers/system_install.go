@@ -78,34 +78,34 @@ func HandleInstall(ctx *actions.Context) error {
 
 	// Step 0: Ensure dnstm binary is installed at the standard path
 	if err := ensureDnstmInstalled(ctx); err != nil {
-		return fmt.Errorf("failed to install dnstm binary: %w", err)
+		return failProgress(ctx, fmt.Errorf("failed to install dnstm binary: %w", err))
 	}
 
 	// Step 1: Create dnstm user
 	ctx.Output.Info("Creating dnstm user...")
 	if err := system.CreateDnstmUser(); err != nil {
-		return fmt.Errorf("failed to create dnstm user: %w", err)
+		return failProgress(ctx, fmt.Errorf("failed to create dnstm user: %w", err))
 	}
 	ctx.Output.Status("dnstm user ready")
 
 	// Step 2: Initialize router
 	ctx.Output.Info("Initializing router...")
 	if err := router.Initialize(); err != nil {
-		return fmt.Errorf("failed to initialize router: %w", err)
+		return failProgress(ctx, fmt.Errorf("failed to initialize router: %w", err))
 	}
 	ctx.Output.Status("Router initialized")
 
 	// Step 3: Set operating mode and ensure built-in backends
 	cfg, err := config.Load()
 	if err != nil {
-		return fmt.Errorf("failed to load config: %w", err)
+		return failProgress(ctx, fmt.Errorf("failed to load config: %w", err))
 	}
 	if setMode != "" {
 		cfg.Route.Mode = setMode
 	}
 	cfg.EnsureBuiltinBackends()
 	if err := cfg.Save(); err != nil {
-		return fmt.Errorf("failed to save config: %w", err)
+		return failProgress(ctx, fmt.Errorf("failed to save config: %w", err))
 	}
 	mode := cfg.Route.Mode
 	if mode == "" {
@@ -130,7 +130,7 @@ func HandleInstall(ctx *actions.Context) error {
 
 	for _, bin := range transport.RequiredBinaries() {
 		if err := transport.EnsureInstalled(bin, statusFn); err != nil {
-			return err
+			return failProgress(ctx, err)
 		}
 	}
 	if err := transport.EnsureInstalled(binary.BinarySSHTunUser, statusFn); err != nil {
@@ -171,7 +171,7 @@ func HandleInstall(ctx *actions.Context) error {
 	if switchTo != "" {
 		ctx.Output.Info(fmt.Sprintf("Switching to %s...", GetModeDisplayName(switchTo)))
 		if err := switchModeServices(ctx, cfg, switchTo); err != nil {
-			return fmt.Errorf("reinstalled, but the mode switch failed: %w", err)
+			return failProgress(ctx, fmt.Errorf("reinstalled, but the mode switch failed: %w", err))
 		}
 		ctx.Output.Status(fmt.Sprintf("Switched to %s", GetModeDisplayName(switchTo)))
 	}
@@ -264,7 +264,7 @@ func installMissingBinaries(ctx *actions.Context, missing []string) error {
 
 	for _, name := range missing {
 		if err := transport.EnsureInstalled(binary.BinaryType(name), statusFn); err != nil {
-			return err
+			return failProgress(ctx, err)
 		}
 	}
 

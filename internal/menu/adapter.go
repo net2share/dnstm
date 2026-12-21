@@ -232,6 +232,7 @@ func collectInputs(ctx *actions.Context, action *actions.Action) error {
 					Description: description,
 					Placeholder: input.Placeholder,
 					Value:       defaultVal,
+					Password:    input.Type == actions.InputTypePassword,
 				})
 				if err != nil {
 					return err

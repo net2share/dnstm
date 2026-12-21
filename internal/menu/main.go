@@ -4,7 +4,6 @@ package menu
 import (
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +19,9 @@ import (
 
 // errCancelled is returned when user cancels/backs out.
 var errCancelled = errors.New("cancelled")
+
+// errExitMenu ends the menu: after an uninstall, or after dnstm updated itself.
+var errExitMenu = errors.New("exit menu")
 
 // InitTUI sets up the TUI environment. Must be called before any interactive menu.
 func InitTUI() {
@@ -41,11 +43,14 @@ var (
 	updateCheckStarted bool
 )
 
-const updateCheckTimeout = 15 * time.Second
+// updateCheckWait is how long the first menu waits for the update check. A
+// slow or blocked GitHub must not hold up the menu: the banner then shows on
+// a later render, once the check finishes.
+const updateCheckWait = 2 * time.Second
 
 // checkForUpdatesBanner returns a banner message if updates are available.
-// On first call, runs a background check and waits up to timeout.
-// On subsequent calls, returns cached result immediately.
+// On first call, starts a background check and waits up to updateCheckWait.
+// On subsequent calls, returns the cached result immediately.
 func checkForUpdatesBanner() string {
 	updateCheckMutex.Lock()
 
@@ -75,7 +80,7 @@ func checkForUpdatesBanner() string {
 		// Wait for the check to complete or timeout
 		select {
 		case <-done:
-		case <-time.After(updateCheckTimeout):
+		case <-time.After(updateCheckWait):
 		}
 
 		// Return whatever we have
@@ -120,8 +125,8 @@ func formatUpdateBanner(report *updater.UpdateReport) string {
 // buildTunnelSummary builds a summary string for the main menu header.
 func buildTunnelSummary() string {
 	cfg, err := config.Load()
-	if err != nil || cfg == nil {
-		return ""
+	if err != nil {
+		return "⚠ Cannot read the configuration: " + err.Error()
 	}
 
 	total := len(cfg.Tunnels)
@@ -195,6 +200,9 @@ func runMainMenu() error {
 		if errors.Is(err, errCancelled) {
 			continue
 		}
+		if errors.Is(err, errExitMenu) {
+			return nil
+		}
 		if err != nil {
 			_ = tui.ShowMessage(tui.AppMessage{Type: "error", Message: err.Error()})
 		}
@@ -222,6 +230,9 @@ func handleMainMenuChoice(choice string) error {
 		return errCancelled
 	case actions.ActionUpdate:
 		if err := RunAction(actions.ActionUpdate); err != nil {
+			if errors.Is(err, actions.ErrRestartRequired) {
+				return errExitMenu
+			}
 			if err == errCancelled {
 				return errCancelled
 			}
@@ -241,8 +252,7 @@ func handleMainMenuChoice(choice string) error {
 			}
 			return err
 		}
-		tui.EndSession()
-		os.Exit(0)
+		return errExitMenu
 	}
 	return nil
 }
@@ -255,8 +265,11 @@ func runTunnelMenu() error {
 		}
 
 		// Load tunnels and show inline list
-		cfg, _ := config.Load()
-		if cfg != nil && len(cfg.Tunnels) > 0 {
+		cfg, err := config.Load()
+		if err != nil {
+			return fmt.Errorf("cannot read the configuration: %w", err)
+		}
+		if len(cfg.Tunnels) > 0 {
 			options = append(options, tui.MenuOption{Separator: true})
 			for _, t := range cfg.Tunnels {
 				tunnel := router.NewTunnel(&t)
@@ -433,8 +446,11 @@ func runBackendMenu() error {
 		}
 
 		// Load backends and show inline list
-		cfg, _ := config.Load()
-		if cfg != nil && len(cfg.Backends) > 0 {
+		cfg, err := config.Load()
+		if err != nil {
+			return fmt.Errorf("cannot read the configuration: %w", err)
+		}
+		if len(cfg.Backends) > 0 {
 			options = append(options, tui.MenuOption{Separator: true})
 			for _, b := range cfg.Backends {
 				typeName := config.GetBackendTypeDisplayName(b.Type)
