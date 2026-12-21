@@ -47,8 +47,8 @@ func TestExecLine(t *testing.T) {
 }
 
 func TestCheckUnitPath(t *testing.T) {
-	ok := []string{"/etc/dnstm/tunnels/a/server.key", "/opt/k-1/key.pem", "/opt/100%/k"}
-	bad := []string{"relative/k", "/opt/../etc/k", "/opt//k", "/opt/k/", "/opt/my key", "/opt/k\n", `/opt/"k"`, `/opt/k\x`, "/opt/'k'"}
+	ok := []string{"/etc/dnstm/tunnels/a/server.key", "/opt/k-1/key.pem", "/opt/100%/k", "/opt/ünï/k"}
+	bad := []string{"relative/k", "/opt/../etc/k", "/opt//k", "/opt/k/", "/opt/my key", "/opt/k\n", `/opt/"k"`, `/opt/k\x`, "/opt/'k'", "/opt/\xe4/k", "/opt/\uFFFF/k"}
 	for _, p := range ok {
 		if err := CheckUnitPath(p); err != nil {
 			t.Errorf("CheckUnitPath(%q) = %v, want nil", p, err)

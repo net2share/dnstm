@@ -23,8 +23,11 @@ func QuoteExecArg(s string) string {
 	for i := 0; i < len(s); {
 		if s[i] >= utf8.RuneSelf {
 			r, size := utf8.DecodeRuneInString(s[i:])
-			if r == utf8.RuneError && size == 1 {
-				fmt.Fprintf(&b, `\x%02x`, s[i])
+			if (r == utf8.RuneError && size == 1) || isNoncharacter(r) {
+				// systemd rejects these; \x escapes deliver the raw bytes.
+				for _, c := range []byte(s[i : i+size]) {
+					fmt.Fprintf(&b, `\x%02x`, c)
+				}
 			} else {
 				b.WriteString(s[i : i+size])
 			}
@@ -50,6 +53,27 @@ func QuoteExecArg(s string) string {
 	}
 	b.WriteByte('"')
 	return b.String()
+}
+
+// isNoncharacter reports whether r is a Unicode noncharacter (U+FDD0-U+FDEF,
+// or U+xFFFE/U+xFFFF in any plane). Go accepts them as valid UTF-8, but
+// systemd and D-Bus do not.
+func isNoncharacter(r rune) bool {
+	return (r >= 0xFDD0 && r <= 0xFDEF) || r&0xFFFE == 0xFFFE
+}
+
+// IsUnitSafeUTF8 reports whether s is valid UTF-8 without noncharacters, so
+// systemd and D-Bus accept it verbatim.
+func IsUnitSafeUTF8(s string) bool {
+	if !utf8.ValidString(s) {
+		return false
+	}
+	for _, r := range s {
+		if isNoncharacter(r) {
+			return false
+		}
+	}
+	return true
 }
 
 // ExecLine renders an argv as the value of ExecStart=.
@@ -85,6 +109,9 @@ func CheckUnitPath(p string) error {
 		if c <= ' ' || c == 0x7f || c == '"' || c == '\'' || c == '\\' {
 			return fmt.Errorf("path contains an unsupported character: %q", p)
 		}
+	}
+	if !IsUnitSafeUTF8(p) {
+		return fmt.Errorf("path is not valid UTF-8 or contains noncharacters: %q", p)
 	}
 	return nil
 }

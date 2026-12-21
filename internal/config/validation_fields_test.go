@@ -23,9 +23,10 @@ func TestValidateDomain(t *testing.T) {
 
 func TestValidateHostPort(t *testing.T) {
 	ok := []string{"127.0.0.1:22", "[::1]:1080", "localhost:8080", "backend.internal:443",
-		"my_ssh:22", "[fe80::1%eth0]:22", "host.example.com.:22"}
+		"my_ssh:22", "[fe80::1%eth0]:22", "[fe80::1%enp1s0.100]:22", "host.example.com.:22"}
 	bad := []string{"127.0.0.1", "127.0.0.1:0", "127.0.0.1:65536", "127.0.0.1:ssh", "127.0.0.1:+22", ":22",
-		"127.0.0.1:22\nExecStartPre=+/bin/sh", "bad host:22"}
+		"127.0.0.1:22\nExecStartPre=+/bin/sh", "bad host:22",
+		"[fe80::1%\nExecStartPre=+/bin/sh -c id]:22", "[fe80::1%a b]:22", "[::1%]:22", "127.0.0.1%eth0:22"}
 	for _, a := range ok {
 		if err := validateHostPort(a); err != nil {
 			t.Errorf("validateHostPort(%q) = %v", a, err)
@@ -61,8 +62,9 @@ func TestValidate_RejectsUnitBreakingValues(t *testing.T) {
 			c.Tunnels[0].Transport = TransportVayDNS
 			c.Tunnels[0].VayDNS = &VayDNSConfig{Fallback: "8.8.8.8"}
 		},
-		"domain":                func(c *Config) { c.Tunnels[0].Domain = "bad domain" },
-		"socks password latin1": func(c *Config) { c.Backends[0].Socks = &SocksConfig{User: "u", Password: "p\xe4ss"} },
+		"domain":                 func(c *Config) { c.Tunnels[0].Domain = "bad domain" },
+		"socks password latin1":  func(c *Config) { c.Backends[0].Socks = &SocksConfig{User: "u", Password: "p\xe4ss"} },
+		"socks password nonchar": func(c *Config) { c.Backends[0].Socks = &SocksConfig{User: "u", Password: "p\ufffeq"} },
 	}
 	for name, mutate := range cases {
 		c := base()

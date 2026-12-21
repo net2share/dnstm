@@ -7,12 +7,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/net2share/dnstm/internal/service"
 )
 
-var tagRegex = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]*$`)
+var (
+	tagRegex           = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]*$`)
+	interfaceNameRegex = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,15}$`)
+)
 
 // Validate checks the configuration for errors.
 func (c *Config) Validate() error {
@@ -369,8 +371,12 @@ func validateHostPort(s string) error {
 	if host == "" {
 		return fmt.Errorf("%q: host is required", s)
 	}
-	// An IPv6 address may carry a zone (fe80::1%eth0).
-	if ip, _, _ := strings.Cut(host, "%"); net.ParseIP(ip) != nil {
+	// An IPv6 address may carry a zone naming an interface (fe80::1%eth0).
+	addr, zone, hasZone := strings.Cut(host, "%")
+	if ip := net.ParseIP(addr); ip != nil {
+		if hasZone && (ip.To4() != nil || !interfaceNameRegex.MatchString(zone)) {
+			return fmt.Errorf("%q: invalid IPv6 zone", s)
+		}
 		return nil
 	}
 	for _, l := range strings.Split(strings.TrimSuffix(host, "."), ".") {
@@ -381,11 +387,11 @@ func validateHostPort(s string) error {
 	return nil
 }
 
-// validateCredential rejects credentials that are not valid UTF-8 or contain
-// control characters.
+// validateCredential rejects credentials that systemd cannot carry in a unit:
+// invalid UTF-8, Unicode noncharacters, and control characters.
 func validateCredential(field, s string) error {
-	if !utf8.ValidString(s) {
-		return fmt.Errorf("%s must be valid UTF-8", field)
+	if !service.IsUnitSafeUTF8(s) {
+		return fmt.Errorf("%s must be valid UTF-8 without noncharacters", field)
 	}
 	for i := 0; i < len(s); i++ {
 		if c := s[i]; c < 0x20 || c == 0x7f {
