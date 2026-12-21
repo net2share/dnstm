@@ -30,7 +30,7 @@ type testBackend struct {
 	ids  []uint16
 }
 
-func newBackend(t *testing.T, tag string, silent bool) *testBackend {
+func startBackend(t *testing.T, tag string, silent bool) *testBackend {
 	t.Helper()
 	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
@@ -93,8 +93,8 @@ func ask(t *testing.T, c *net.UDPConn, id uint16, name string) []byte {
 }
 
 func TestRoutesLongestSuffixFirst(t *testing.T) {
-	parent := newBackend(t, "parent", false)
-	child := newBackend(t, "child", false)
+	parent := startBackend(t, "parent", false)
+	child := startBackend(t, "child", false)
 	r := startRouter(t, []Route{{"example.com", parent.addr()}, {"T.Example.com.", child.addr()}})
 	c := client(t, r)
 
@@ -106,7 +106,7 @@ func TestRoutesLongestSuffixFirst(t *testing.T) {
 }
 
 func TestRestoresClientTransactionID(t *testing.T) {
-	b := newBackend(t, "x", false)
+	b := startBackend(t, "x", false)
 	r := startRouter(t, []Route{{"t.example.com", b.addr()}})
 
 	// Two clients with the same transaction ID in flight at once each get
@@ -139,7 +139,7 @@ func TestRestoresClientTransactionID(t *testing.T) {
 }
 
 func TestDropsUnroutedAndMalformed(t *testing.T) {
-	b := newBackend(t, "x", false)
+	b := startBackend(t, "x", false)
 	r := startRouter(t, []Route{{"t.example.com", b.addr()}})
 	c := client(t, r)
 	c.Write(query(1, "other.example.org"))
@@ -154,7 +154,7 @@ func TestDropsUnroutedAndMalformed(t *testing.T) {
 // decode) must not hold a goroutine, buffer or socket per query, and the
 // pending entries must expire.
 func TestSilentBackendFloodIsBounded(t *testing.T) {
-	b := newBackend(t, "x", true)
+	b := startBackend(t, "x", true)
 	r := NewRouter("127.0.0.1:0", []Route{{"t.example.com", b.addr()}}, "")
 	r.SetTimeout(300 * time.Millisecond)
 	if err := r.Start(); err != nil {
@@ -187,20 +187,17 @@ func TestSilentBackendFloodIsBounded(t *testing.T) {
 	}
 }
 
-func newTestBackend() *backend {
-	return &backend{slots: make([]pendingQuery, maxPending), base: 0xfff0}
-}
+func newTestBackend() *backend { return newBackend("test", nil) }
 
-// When every ID is in use, the oldest pending query gives up its ID, so a
-// flood cannot keep newer queries out.
+// IDs are reused only when every ID is pending: then the oldest pending
+// query gives up its ID, so a flood cannot keep newer queries out.
 func TestFullBackendEvictsOldest(t *testing.T) {
 	b := newTestBackend()
 	client := &net.UDPAddr{}
-	deadline := time.Now().Add(time.Minute).UnixNano()
 	seen := make(map[uint16]bool)
 	var first uint16
 	for i := 0; i < maxPending; i++ {
-		id, evicted := b.register(uint16(i), client, 1, deadline)
+		id, evicted := b.register(uint16(i), client, 1, time.Minute)
 		if evicted || seen[id] {
 			t.Fatalf("register #%d: id=%d evicted=%v duplicate=%v", i, id, evicted, seen[id])
 		}
@@ -209,22 +206,47 @@ func TestFullBackendEvictsOldest(t *testing.T) {
 		}
 		seen[id] = true
 	}
-	id, evicted := b.register(0xbeef, client, 2, deadline)
+	id, evicted := b.register(0xbeef, client, 2, time.Minute)
 	if !evicted || id != first {
 		t.Fatalf("past the cap: id=%d evicted=%v, want the oldest ID %d evicted", id, evicted, first)
 	}
 	if pq, ok := b.take(id, 2); !ok || pq.id != 0xbeef {
 		t.Fatalf("the newest query is not the one pending under ID %d", id)
 	}
-	if b.pending != maxPending-1 {
-		t.Errorf("pending = %d, want %d", b.pending, maxPending-1)
+	if b.pending != maxPending-1 || b.freeLen != 1 {
+		t.Errorf("pending = %d, free = %d, want %d and 1", b.pending, b.freeLen, maxPending-1)
 	}
-	// The ring wraps: expiring everything leaves it empty and usable.
-	if n := b.expire(deadline + 1); n != maxPending-1 || b.pending != 0 {
-		t.Fatalf("expired %d (pending %d), want %d (0)", n, b.pending, maxPending-1)
+	if n := b.expire(time.Minute); n != maxPending-1 || b.pending != 0 || b.freeLen != maxPending {
+		t.Fatalf("expired %d (pending %d, free %d), want all", n, b.pending, b.freeLen)
 	}
-	if _, evicted := b.register(1, client, 1, deadline); evicted {
-		t.Error("evicted from an empty ring")
+}
+
+// Answered queries free their IDs, so a busy backend that answers never
+// evicts, however many queries pass through; freed IDs are reused last.
+func TestAnsweredQueriesNeverEvict(t *testing.T) {
+	b := newTestBackend()
+	client := &net.UDPAddr{}
+	held, _ := b.register(1, client, 1, time.Hour) // a long poll
+	for i := 0; i < 3*maxPending; i++ {
+		id, evicted := b.register(2, client, 2, time.Hour)
+		if evicted {
+			t.Fatalf("evicted after %d answered queries", i)
+		}
+		if id == held {
+			t.Fatalf("reused the held query's ID")
+		}
+		b.take(id, 2)
+	}
+	if _, ok := b.take(held, 1); !ok {
+		t.Fatal("the held query was lost")
+	}
+	// The ID just freed is the last one handed out again.
+	freed, _ := b.register(3, client, 3, time.Hour)
+	b.take(freed, 3)
+	for i := 0; i < maxPending-1; i++ {
+		if id, _ := b.register(4, client, 4, time.Hour); id == freed {
+			t.Fatalf("freed ID reused after %d others, want %d", i, maxPending-1)
+		}
 	}
 }
 
@@ -233,8 +255,7 @@ func TestFullBackendEvictsOldest(t *testing.T) {
 func TestLateAnswerToReusedIDIsDropped(t *testing.T) {
 	b := newTestBackend()
 	client := &net.UDPAddr{}
-	deadline := time.Now().Add(time.Minute).UnixNano()
-	id, _ := b.register(7, client, 111, deadline)
+	id, _ := b.register(7, client, 111, time.Minute)
 	if _, ok := b.take(id, 222); ok {
 		t.Fatal("took a query for an answer to another question")
 	}
@@ -247,20 +268,25 @@ func TestLateAnswerToReusedIDIsDropped(t *testing.T) {
 }
 
 // Expiry walks queries in the order they were sent and stops at the first
-// one still in time; answered queries leave holes it skips.
+// one still in time; answered queries are unlinked from anywhere in the list.
 func TestExpireInOrder(t *testing.T) {
 	b := newTestBackend()
 	client := &net.UDPAddr{}
-	ids := make([]uint16, 4)
+	ids := make([]uint16, 5)
 	for i := range ids {
-		ids[i], _ = b.register(0, client, 1, int64(10*(i+1)))
+		ids[i], _ = b.register(0, client, 1, time.Duration(10*(i+1)))
 	}
-	b.take(ids[1], 1)
+	b.take(ids[1], 1) // middle
+	b.take(ids[4], 1) // newest
 	if n := b.expire(25); n != 1 {
-		t.Fatalf("expired %d, want 1 (the 10 deadline; 20 was answered)", n)
+		t.Fatalf("expired %d, want 1 (deadline 10; 20 was answered)", n)
 	}
-	if n := b.expire(40); n != 2 || b.pending != 0 {
-		t.Fatalf("expired %d (pending %d), want 2 (0)", n, b.pending)
+	b.take(ids[2], 1) // oldest
+	if n := b.expire(40); n != 1 || b.pending != 0 {
+		t.Fatalf("expired %d (pending %d), want 1 (0)", n, b.pending)
+	}
+	if b.freeLen != maxPending {
+		t.Errorf("free = %d, want %d", b.freeLen, maxPending)
 	}
 }
 
@@ -282,7 +308,7 @@ func TestQuestionKeyIgnoresCaseAndCompression(t *testing.T) {
 }
 
 func TestDropsResponsesAndOtherOpcodes(t *testing.T) {
-	b := newBackend(t, "x", false)
+	b := startBackend(t, "x", false)
 	r := startRouter(t, []Route{{"t.example.com", b.addr()}})
 	c := client(t, r)
 	resp := query(1, "a.t.example.com")
@@ -306,6 +332,40 @@ func TestStartTwiceFails(t *testing.T) {
 	r := startRouter(t, nil)
 	if err := r.Start(); err == nil {
 		t.Error("second Start succeeded")
+	}
+	r.Stop()
+	if err := r.Start(); err == nil {
+		t.Error("Start after Stop succeeded")
+	}
+}
+
+// A backend's junk shorter than a header is dropped, and an answer without
+// a question section is matched by ID.
+func TestShortAndQuestionlessAnswers(t *testing.T) {
+	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	go func() {
+		buf := make([]byte, MaxPacketSize)
+		for {
+			n, from, err := conn.ReadFromUDP(buf)
+			if err != nil {
+				return
+			}
+			conn.WriteToUDP(buf[:5], from) // junk
+			answer := append([]byte{}, buf[:12]...)
+			answer[2] |= 0x80
+			answer[4], answer[5] = 0, 0 // QDCOUNT 0
+			conn.WriteToUDP(append(answer, "bare"...), from)
+			_ = n
+		}
+	}()
+	r := startRouter(t, []Route{{"t.example.com", conn.LocalAddr().String()}})
+	got := ask(t, client(t, r), 0x7777, "q.t.example.com")
+	if binary.BigEndian.Uint16(got) != 0x7777 || !strings.HasSuffix(string(got), "bare") {
+		t.Errorf("got %q, want the question-less answer under ID 0x7777", got)
 	}
 }
 
