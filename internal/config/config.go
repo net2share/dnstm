@@ -3,7 +3,6 @@ package config
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/user"
@@ -94,18 +93,6 @@ func (c *Config) Normalize() {
 // NormalizeDomain trims surrounding whitespace and one trailing dot.
 func NormalizeDomain(s string) string {
 	return strings.TrimSuffix(strings.TrimSpace(s), ".")
-}
-
-// LoadOrDefault reads the configuration from disk, or returns a default config if not found.
-func LoadOrDefault() (*Config, error) {
-	cfg, err := Load()
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return Default(), nil
-		}
-		return nil, err
-	}
-	return cfg, nil
 }
 
 // Save validates the configuration and writes it to the system location.

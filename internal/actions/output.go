@@ -3,8 +3,6 @@ package actions
 // OutputWriter defines the interface for action output.
 // This abstracts the output mechanism so handlers work in both CLI and TUI.
 type OutputWriter interface {
-	// Print outputs a line of text.
-	Print(msg string)
 	// Printf outputs formatted text.
 	Printf(format string, args ...interface{})
 	// Println outputs a line with newline.
@@ -29,8 +27,6 @@ type OutputWriter interface {
 	// KV formats a key-value pair.
 	KV(key, value string) string
 
-	// Table outputs a table with headers and rows.
-	Table(headers []string, rows [][]string)
 	// Separator outputs a horizontal separator line.
 	Separator(length int)
 
@@ -46,8 +42,6 @@ type OutputWriter interface {
 	EndProgress()
 	// DismissProgress closes the progress view immediately without waiting.
 	DismissProgress()
-	// IsProgressActive returns true if a progress view is currently active.
-	IsProgressActive() bool
 }
 
 // InfoConfig configures an info display.
@@ -73,23 +67,11 @@ type InfoRow struct {
 
 // Standard symbols for output.
 const (
-	SymbolSuccess = "✓"
 	SymbolError   = "✗"
-	SymbolWarning = "⚠"
-	SymbolInfo    = "ℹ"
 	SymbolRunning = "●"
 	SymbolStopped = "○"
 	SymbolArrow   = "→"
 	SymbolBranch  = "└─"
-)
-
-// Standard column widths for tables.
-const (
-	ColWidthName   = 16
-	ColWidthType   = 24
-	ColWidthPort   = 8
-	ColWidthDomain = 20
-	ColWidthStatus = 10
 )
 
 // GetPickerOptions retrieves picker options from context after PickerFunc is called.

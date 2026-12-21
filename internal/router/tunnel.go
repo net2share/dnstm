@@ -71,19 +71,9 @@ func (t *Tunnel) GetLogs(lines int) (string, error) {
 	return service.GetServiceLogs(t.ServiceName, lines)
 }
 
-// GetStatus returns the systemctl status output.
-func (t *Tunnel) GetStatus() (string, error) {
-	return service.GetServiceStatus(t.ServiceName)
-}
-
 // IsActive checks if the tunnel is currently running.
 func (t *Tunnel) IsActive() bool {
 	return service.IsServiceActive(t.ServiceName)
-}
-
-// IsServiceEnabled checks if the tunnel service is enabled to start on boot.
-func (t *Tunnel) IsServiceEnabled() bool {
-	return service.IsServiceEnabled(t.ServiceName)
 }
 
 // IsInstalled checks if the tunnel service is installed.

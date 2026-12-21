@@ -55,44 +55,6 @@ func NewE2EEnv(t *testing.T) *E2EEnv {
 	return env
 }
 
-// StartProcess starts a process and tracks it for cleanup.
-func (e *E2EEnv) StartProcess(name string, args ...string) (*exec.Cmd, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	cmd := exec.Command(name, args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("failed to start %s: %w", name, err)
-	}
-
-	e.Processes = append(e.Processes, cmd)
-	return cmd, nil
-}
-
-// StartBackgroundProcess starts a process in the background with output capture.
-func (e *E2EEnv) StartBackgroundProcess(name string, args ...string) (*exec.Cmd, io.ReadCloser, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	cmd := exec.Command(name, args...)
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, nil, err
-	}
-
-	cmd.Stderr = cmd.Stdout
-
-	if err := cmd.Start(); err != nil {
-		return nil, nil, fmt.Errorf("failed to start %s: %w", name, err)
-	}
-
-	e.Processes = append(e.Processes, cmd)
-	return cmd, stdout, nil
-}
-
 // Cleanup stops all running processes.
 func (e *E2EEnv) Cleanup() {
 	e.mu.Lock()
@@ -109,11 +71,6 @@ func (e *E2EEnv) Cleanup() {
 // WaitForPort waits for a port to become available.
 func (e *E2EEnv) WaitForPort(port int, timeout time.Duration) error {
 	return testutil.WaitForPort(port, timeout)
-}
-
-// WaitForPortClosed waits for a port to close.
-func (e *E2EEnv) WaitForPortClosed(port int, timeout time.Duration) error {
-	return testutil.WaitForPortClosed(port, timeout)
 }
 
 // WaitForUDPPort waits for a UDP port to become available (server listening).

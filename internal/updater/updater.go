@@ -47,15 +47,6 @@ func (r *UpdateReport) HasUpdates() bool {
 	return r.DnstmUpdate != nil || len(r.BinaryUpdates) > 0
 }
 
-// UpdateCount returns the total number of available updates.
-func (r *UpdateReport) UpdateCount() int {
-	count := len(r.BinaryUpdates)
-	if r.DnstmUpdate != nil {
-		count++
-	}
-	return count
-}
-
 // StatusFunc is a callback for reporting status messages.
 type StatusFunc func(message string)
 

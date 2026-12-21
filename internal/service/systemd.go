@@ -241,34 +241,6 @@ func RemoveService(serviceName string) error {
 	return DaemonReload()
 }
 
-// SetServicePermissions sets permissions for service files.
-func SetServicePermissions(user, group string, privateKeyFile, publicKeyFile, configDir string) error {
-	ownership := user + ":" + group
-
-	if privateKeyFile != "" {
-		if err := syscmd.Command("chown", ownership, privateKeyFile).Run(); err != nil {
-			return fmt.Errorf("failed to chown private key: %w", err)
-		}
-		if err := syscmd.Command("chmod", "600", privateKeyFile).Run(); err != nil {
-			return fmt.Errorf("failed to chmod private key: %w", err)
-		}
-	}
-	if publicKeyFile != "" {
-		if err := syscmd.Command("chown", ownership, publicKeyFile).Run(); err != nil {
-			return fmt.Errorf("failed to chown public key: %w", err)
-		}
-		if err := syscmd.Command("chmod", "644", publicKeyFile).Run(); err != nil {
-			return fmt.Errorf("failed to chmod public key: %w", err)
-		}
-	}
-
-	if err := syscmd.Command("chown", "-R", ownership, configDir).Run(); err != nil {
-		return fmt.Errorf("failed to chown config directory: %w", err)
-	}
-
-	return nil
-}
-
 // DaemonReload reloads systemd daemon.
 func DaemonReload() error {
 	return syscmd.Command("systemctl", "daemon-reload").Run()

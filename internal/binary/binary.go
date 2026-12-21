@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/net2share/dnstm/internal/log"
 	"github.com/net2share/go-corelib/binman"
 	"golang.org/x/sys/cpu"
 )
@@ -39,7 +38,6 @@ type BinaryDef struct {
 	URLPattern    string              // Download URL pattern with {version}, {os}, {arch} placeholders
 	PinnedVersion string              // Expected version for this dnstm release
 	Archive       bool                // If true, URL points to a tar.xz archive
-	ArchiveDir    string              // Directory inside archive where binary is located
 	Platforms     map[string][]string // Supported os -> []arch
 	SkipUpdate    bool                // If true, skip in update process
 	ChecksumURL   string              // URL pattern for checksum file (empty = skip verification)
@@ -250,15 +248,13 @@ const (
 
 // Manager handles binary resolution and downloading.
 type Manager struct {
-	bm     *binman.Manager
-	binDir string
+	bm *binman.Manager
 }
 
 // NewManager creates a new binary manager with a specific directory.
 func NewManager(binDir string) *Manager {
 	return &Manager{
-		bm:     binman.NewManager(binDir),
-		binDir: binDir,
+		bm: binman.NewManager(binDir),
 	}
 }
 
@@ -325,7 +321,6 @@ func (m *Manager) EnsureInstalled(binType BinaryType) (string, error) {
 		return "", fmt.Errorf("failed to install %s: %w", binType, err)
 	}
 
-	log.Debug("binary %s: available at %s", binType, path)
 	return path, nil
 }
 
@@ -347,11 +342,6 @@ func (m *Manager) DownloadVersion(binType BinaryType, version string) error {
 // EnsureDir creates the binary directory if it doesn't exist.
 func (m *Manager) EnsureDir() error {
 	return m.bm.EnsureDir()
-}
-
-// BinDir returns the binary directory path.
-func (m *Manager) BinDir() string {
-	return m.binDir
 }
 
 // GetDef returns the binary definition for a binary type.

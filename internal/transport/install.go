@@ -6,7 +6,6 @@ import (
 
 	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/config"
-	"github.com/net2share/dnstm/internal/log"
 )
 
 // StatusFunc is a callback for reporting installation status messages.
@@ -99,11 +98,10 @@ func IsSSHTunUserInstalled() bool {
 // EnsureInstalled downloads binType if it is missing, reporting through
 // statusFn, which may be nil.
 func EnsureInstalled(binType binary.BinaryType, statusFn StatusFunc) error {
-	path, err := binary.NewDefaultManager().EnsureInstalled(binType)
+	_, err := binary.NewDefaultManager().EnsureInstalled(binType)
 	if err != nil {
 		return err
 	}
-	log.Debug("%s installed at %s", binType, path)
 	if statusFn != nil {
 		statusFn(fmt.Sprintf("%s installed", binType))
 	}

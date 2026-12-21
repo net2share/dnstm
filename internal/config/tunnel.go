@@ -162,15 +162,6 @@ func (t *TunnelConfig) IsVayDNS() bool {
 	return t.Transport == TransportVayDNS
 }
 
-// GetTransportTypes returns all available transport types.
-func GetTransportTypes() []TransportType {
-	return []TransportType{
-		TransportSlipstream,
-		TransportDNSTT,
-		TransportVayDNS,
-	}
-}
-
 // GetTransportTypeDisplayName returns a human-readable name for a transport type.
 func GetTransportTypeDisplayName(t TransportType) string {
 	switch t {

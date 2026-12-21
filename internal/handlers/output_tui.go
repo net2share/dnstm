@@ -26,15 +26,6 @@ func NewTUIOutput() *TUIOutput {
 	return &TUIOutput{}
 }
 
-// Print outputs a line of text.
-func (t *TUIOutput) Print(msg string) {
-	if t.progressView != nil {
-		t.add(tui.ProgressLineText, msg)
-		return
-	}
-	fmt.Print(msg)
-}
-
 // Printf outputs formatted text.
 func (t *TUIOutput) Printf(format string, args ...interface{}) {
 	if t.progressView != nil {
@@ -130,71 +121,6 @@ func (t *TUIOutput) KV(key, value string) string {
 	return tui.KV(key+": ", value)
 }
 
-// Table outputs a table with headers and rows.
-func (t *TUIOutput) Table(headers []string, rows [][]string) {
-	// Calculate column widths based on content
-	widths := make([]int, len(headers))
-	for i, h := range headers {
-		widths[i] = len(h)
-	}
-	for _, row := range rows {
-		for i, cell := range row {
-			if i < len(widths) && len(cell) > widths[i] {
-				widths[i] = len(cell)
-			}
-		}
-	}
-
-	// Build format string
-	var formatParts []string
-	for _, w := range widths {
-		formatParts = append(formatParts, fmt.Sprintf("%%-%ds", w+2))
-	}
-	format := strings.Join(formatParts, "")
-
-	if t.progressView != nil {
-		// In progress view, output as text
-		headerArgs := make([]interface{}, len(headers))
-		for i, h := range headers {
-			headerArgs[i] = h
-		}
-		t.add(tui.ProgressLineText, fmt.Sprintf(format, headerArgs...))
-		for _, row := range rows {
-			rowArgs := make([]interface{}, len(row))
-			for i, cell := range row {
-				rowArgs[i] = cell
-			}
-			t.add(tui.ProgressLineText, fmt.Sprintf(format, rowArgs...))
-		}
-		return
-	}
-
-	format += "\n"
-
-	// Print headers
-	headerArgs := make([]interface{}, len(headers))
-	for i, h := range headers {
-		headerArgs[i] = h
-	}
-	fmt.Printf(format, headerArgs...)
-
-	// Print separator
-	total := 0
-	for _, w := range widths {
-		total += w + 2
-	}
-	t.Separator(total)
-
-	// Print rows
-	for _, row := range rows {
-		rowArgs := make([]interface{}, len(row))
-		for i, cell := range row {
-			rowArgs[i] = cell
-		}
-		fmt.Printf(format, rowArgs...)
-	}
-}
-
 // Separator outputs a horizontal separator line.
 func (t *TUIOutput) Separator(length int) {
 	if t.progressView != nil {
@@ -280,11 +206,6 @@ func (t *TUIOutput) DismissProgress() {
 		t.progressView.Dismiss()
 		t.progressView, t.lines = nil, nil
 	}
-}
-
-// IsProgressActive returns true if a progress view is currently active.
-func (t *TUIOutput) IsProgressActive() bool {
-	return t.progressView != nil
 }
 
 // Verify TUIOutput implements OutputWriter.

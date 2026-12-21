@@ -193,9 +193,7 @@ The mock is not wired into production code: handlers and the router call systemd
 import "github.com/net2share/dnstm/internal/testutil"
 
 port, err := testutil.AllocatePort()
-ports, err := testutil.AllocatePorts(3)
 err := testutil.WaitForPort(port, 5*time.Second)
-err := testutil.WaitForPortClosed(port, 5*time.Second)
 ```
 
 ### Test Environment
@@ -206,15 +204,10 @@ import "github.com/net2share/dnstm/internal/testutil"
 env := testutil.NewTestEnv(t)
 
 // Write config
-cfg := env.DefaultConfig()
 env.WriteConfig(cfg)
 
 // Read config
 loaded, err := env.ReadConfig()
-
-// Create dummy certs/keys
-certPath, keyPath := env.CreateDummyCert("example.com")
-pubPath, privPath := env.CreateDummyKey("example.com")
 ```
 
 ## Action System

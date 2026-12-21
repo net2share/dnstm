@@ -33,20 +33,8 @@ var (
 	// ErrBackendInUse indicates the backend is in use by tunnels.
 	ErrBackendInUse = errors.New("backend in use by tunnels")
 
-	// ErrInvalidMode indicates an invalid operating mode.
-	ErrInvalidMode = errors.New("invalid operating mode")
-
-	// ErrNoTunnels indicates no tunnels are configured.
-	ErrNoTunnels = errors.New("no tunnels configured")
-
-	// ErrNoBackends indicates no backends are configured.
-	ErrNoBackends = errors.New("no backends configured")
-
 	// ErrSingleModeOnly indicates the action is only available in single mode.
 	ErrSingleModeOnly = errors.New("only available in single-tunnel mode")
-
-	// ErrMultiModeOnly indicates the action is only available in multi mode.
-	ErrMultiModeOnly = errors.New("only available in multi-tunnel mode")
 )
 
 // ActionError represents a structured error with a hint.
@@ -77,15 +65,6 @@ func NewActionError(message, hint string) *ActionError {
 	return &ActionError{
 		Message: message,
 		Hint:    hint,
-	}
-}
-
-// WrapError wraps an error with a message and hint.
-func WrapError(err error, message, hint string) *ActionError {
-	return &ActionError{
-		Message: message,
-		Hint:    hint,
-		Err:     err,
 	}
 }
 
@@ -162,14 +141,5 @@ func SingleModeOnlyError() *ActionError {
 		Message: "this command is only available in single-tunnel mode",
 		Hint:    "Use 'dnstm router mode single' to switch modes first",
 		Err:     ErrSingleModeOnly,
-	}
-}
-
-// NoBackendsError creates an error for no backends configured.
-func NoBackendsError() *ActionError {
-	return &ActionError{
-		Message: "no backends configured",
-		Hint:    "Use 'dnstm backend add' to create one",
-		Err:     ErrNoBackends,
 	}
 }
