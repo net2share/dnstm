@@ -8,6 +8,8 @@ import (
 	"math/rand/v2"
 	"net"
 
+	"github.com/net2share/dnstm/internal/binary"
+	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/notice"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/system"
@@ -17,19 +19,19 @@ const (
 	// ServiceName is the proxy's systemd unit. Its suffix is reserved as a
 	// tunnel tag, since tunnel units are dnstm-<tag>.
 	ServiceName = "dnstm-socks"
-	dnstmPath   = "/usr/local/bin/dnstm"
 )
 
 // CreateService writes the proxy's unit. It runs as the dnstm user, which
-// can read the config file.
+// can read the config file, but not the tunnels' keys.
 func CreateService() error {
 	return service.CreateGenericService(&service.ServiceConfig{
-		Name:          ServiceName,
-		Description:   "DNSTM SOCKS5 proxy",
-		User:          system.DnstmUser,
-		Group:         system.DnstmUser,
-		Command:       []string{dnstmPath, "socks", "serve"},
-		ReadOnlyPaths: []string{"/etc/dnstm"},
+		Name:              ServiceName,
+		Description:       "DNSTM SOCKS5 proxy",
+		User:              system.DnstmUser,
+		Group:             system.DnstmUser,
+		Command:           []string{binary.DnstmPath, "socks", "serve"},
+		ReadOnlyPaths:     []string{config.ConfigDir},
+		InaccessiblePaths: []string{config.TunnelsDir},
 	})
 }
 
@@ -61,10 +63,7 @@ func Remove() error {
 	if service.IsServiceRunning(ServiceName) {
 		_ = service.StopService(ServiceName)
 	}
-	if service.IsServiceEnabled(ServiceName) {
-		_ = service.DisableService(ServiceName)
-	}
-	return service.RemoveService(ServiceName)
+	return service.RemoveService(ServiceName) // also disables it
 }
 
 // FindAvailablePort finds a free loopback TCP port in 10000-59999.

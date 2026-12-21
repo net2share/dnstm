@@ -304,3 +304,24 @@ func TestBuiltinSocksMustBeLoopback(t *testing.T) {
 		}
 	}
 }
+
+func TestBuiltinSocksCredentials(t *testing.T) {
+	long := strings.Repeat("x", 256)
+	for name, c := range map[string]struct {
+		auth *SocksConfig
+		ok   bool
+	}{
+		"none":              {nil, true},
+		"both":              {&SocksConfig{User: "u", Password: "p"}, true},
+		"user only":         {&SocksConfig{User: "u"}, false},
+		"password only":     {&SocksConfig{Password: "p"}, false},
+		"user too long":     {&SocksConfig{User: long, Password: "p"}, false},
+		"password too long": {&SocksConfig{User: "u", Password: long}, false},
+		"255 bytes":         {&SocksConfig{User: long[:255], Password: long[:255]}, true},
+	} {
+		b := &BackendConfig{Tag: BuiltinSocksTag, Type: BackendSOCKS, Address: "127.0.0.1:1080", Socks: c.auth}
+		if err := b.CheckBuiltinSocks(); (err == nil) != c.ok {
+			t.Errorf("%s: CheckBuiltinSocks() = %v, want ok=%v", name, err, c.ok)
+		}
+	}
+}

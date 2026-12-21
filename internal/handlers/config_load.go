@@ -3,11 +3,10 @@ package handlers
 import (
 	"errors"
 	"fmt"
-	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 
@@ -174,6 +173,7 @@ func HandleConfigLoad(ctx *actions.Context) error {
 // a file. It is shared by config load and config validate so the two agree.
 func prepareLoadedConfig(cfg, prevCfg *config.Config) error {
 	resolveProxyPort(cfg, prevCfg)
+	keepBuiltinSocks(cfg, prevCfg)
 
 	// Add built-in backends so tunnels may reference them.
 	cfg.EnsureBuiltinBackends()
@@ -193,17 +193,37 @@ func resolveProxyPort(cfg, prevCfg *config.Config) {
 	if cfg.Proxy.Port != 0 {
 		return
 	}
-	if b := cfg.GetBackendByTag("socks"); b != nil && b.Type == config.BackendSOCKS {
-		if host, portStr, err := net.SplitHostPort(b.Address); err == nil && host == "127.0.0.1" {
-			if port, err := strconv.Atoi(portStr); err == nil && port > 0 {
-				cfg.Proxy.Port = port
-				return
-			}
+	if b := cfg.GetBackendByTag(config.BuiltinSocksTag); b != nil && b.IsBuiltinSocks() {
+		if ap, err := netip.ParseAddrPort(b.Address); err == nil && ap.Addr().IsLoopback() && ap.Port() > 0 {
+			cfg.Proxy.Port = int(ap.Port())
+			return
 		}
 	}
 	if prevCfg != nil && prevCfg.Proxy.Port != 0 {
 		cfg.Proxy.Port = prevCfg.Proxy.Port
 	}
+}
+
+// keepBuiltinSocks carries the server's built-in SOCKS backend, credentials
+// included, into a config that does not define one, so clients keep working
+// instead of facing freshly generated credentials.
+func keepBuiltinSocks(cfg, prevCfg *config.Config) {
+	if prevCfg == nil || cfg.GetBackendByTag(config.BuiltinSocksTag) != nil {
+		return
+	}
+	prev := prevCfg.GetBackendByTag(config.BuiltinSocksTag)
+	if prev == nil || !prev.IsBuiltinSocks() {
+		return
+	}
+	b := *prev
+	if prev.Socks != nil {
+		auth := *prev.Socks
+		b.Socks = &auth
+	}
+	if cfg.Proxy.Port != 0 {
+		b.Address = fmt.Sprintf("127.0.0.1:%d", cfg.Proxy.Port)
+	}
+	cfg.Backends = append([]config.BackendConfig{b}, cfg.Backends...)
 }
 
 // managedKeyPaths returns the canonical key paths dnstm uses for a tunnel.
@@ -563,6 +583,13 @@ func removeDirs(dirs []string) {
 // printConnectionInfo shows what clients need for each tunnel.
 func printConnectionInfo(ctx *actions.Context, cfg *config.Config) {
 	ctx.Output.Info("Connection Info:")
+	if b := cfg.GetBackendByTag(config.BuiltinSocksTag); b != nil && b.IsBuiltinSocks() {
+		if b.HasSocksAuth() {
+			ctx.Output.Printf("\n  SOCKS proxy: user %s (password: dnstm backend status -t socks)\n", b.Socks.User)
+		} else {
+			ctx.Output.Printf("\n  SOCKS proxy: no authentication (turn it on with 'dnstm backend auth -t socks')\n")
+		}
+	}
 	for i := range cfg.Tunnels {
 		t := &cfg.Tunnels[i]
 		ctx.Output.Printf("\n  %s (%s):\n", t.Tag, t.Domain)

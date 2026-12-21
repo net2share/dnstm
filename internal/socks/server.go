@@ -6,6 +6,7 @@
 package socks
 
 import (
+	"container/list"
 	"context"
 	"crypto/subtle"
 	"encoding/binary"
@@ -14,6 +15,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"os"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -21,15 +23,28 @@ import (
 	"time"
 )
 
-// Defaults for Server fields left zero.
+// Defaults for Server fields left zero. The default MaxConns depends on the
+// server's memory (DefaultMaxConns).
 const (
-	DefaultMaxConns         = 8192
-	DefaultHandshakeTimeout = 30 * time.Second
+	DefaultMaxHandshakes    = 256
+	DefaultHandshakeTimeout = 10 * time.Second
 	DefaultDialTimeout      = 30 * time.Second
+)
+
+// Relay limits; variables so tests can shorten them.
+var (
+	// idleTimeout ends a relay with no data either way for this long.
+	idleTimeout = 10 * time.Minute
 	// halfCloseIdle bounds how long a connection that one side has closed
 	// for writing may stay idle in the other direction.
 	halfCloseIdle = 2 * time.Minute
+	// writeTimeout ends a relay whose peer accepts no data for this long.
+	writeTimeout = 2 * time.Minute
 )
+
+const relayBufSize = 16 << 10
+
+var relayBufs = sync.Pool{New: func() any { b := make([]byte, relayBufSize); return &b }}
 
 // Reply codes (RFC 1928 section 6).
 const (
@@ -60,7 +75,11 @@ type Server struct {
 	// User and Password, when both are set, are required from clients.
 	User, Password string
 	// MaxConns caps concurrent client connections; more are closed at once.
-	MaxConns         int
+	MaxConns int
+	// MaxHandshakes caps connections not yet through the handshake (method
+	// selection, authentication and request); a new one closes the oldest,
+	// so slow clients cannot crowd out others.
+	MaxHandshakes    int
 	HandshakeTimeout time.Duration
 	DialTimeout      time.Duration
 	// Logf receives one line per refused or failed connection. It should
@@ -71,21 +90,13 @@ type Server struct {
 	// Allowed. Tests override it to reach loopback servers.
 	allowed func(netip.Addr) bool
 
-	mu     sync.Mutex
-	ln     net.Listener
-	conns  map[net.Conn]struct{}
-	active atomic.Int64
-	closed bool
-	wg     sync.WaitGroup
-}
-
-// ListenAndServe listens on the TCP address addr and serves until Close.
-func (s *Server) ListenAndServe(addr string) error {
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		return err
-	}
-	return s.Serve(ln)
+	mu          sync.Mutex
+	ln          net.Listener
+	conns       map[net.Conn]struct{}
+	handshaking *list.List // of net.Conn, oldest first
+	active      atomic.Int64
+	closed      bool
+	wg          sync.WaitGroup
 }
 
 // Serve accepts connections on ln until Close. It returns nil after Close.
@@ -98,11 +109,12 @@ func (s *Server) Serve(ln net.Listener) error {
 	}
 	s.ln = ln
 	s.conns = make(map[net.Conn]struct{})
+	s.handshaking = list.New()
 	s.mu.Unlock()
 
 	maxConns := int64(s.MaxConns)
 	if maxConns <= 0 {
-		maxConns = DefaultMaxConns
+		maxConns = int64(DefaultMaxConns())
 	}
 	for {
 		c, err := ln.Accept()
@@ -130,7 +142,6 @@ func (s *Server) Serve(ln net.Listener) error {
 			c.Close()
 			return nil
 		}
-		s.wg.Add(1)
 		go func() {
 			defer s.wg.Done()
 			defer s.untrack(c)
@@ -167,6 +178,7 @@ func (s *Server) track(c net.Conn) bool {
 	}
 	s.conns[c] = struct{}{}
 	s.active.Add(1)
+	s.wg.Add(1) // under mu, so Close cannot miss it
 	return true
 }
 
@@ -183,6 +195,29 @@ func (s *Server) logf(kind, format string, args ...any) {
 	}
 }
 
+// startHandshake records c as handshaking, closing the oldest handshaking
+// connection if there are too many. endHandshake(e) ends the record.
+func (s *Server) startHandshake(c net.Conn) *list.Element {
+	limit := s.MaxHandshakes
+	if limit <= 0 {
+		limit = DefaultMaxHandshakes
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.handshaking.Len() >= limit {
+		oldest := s.handshaking.Remove(s.handshaking.Front()).(net.Conn)
+		oldest.Close()
+		s.logf("evict", "%d handshakes pending; closing the oldest, from %s", limit, oldest.RemoteAddr())
+	}
+	return s.handshaking.PushBack(c)
+}
+
+func (s *Server) endHandshake(e *list.Element) {
+	s.mu.Lock()
+	s.handshaking.Remove(e) // no-op if already evicted
+	s.mu.Unlock()
+}
+
 func (s *Server) handle(c net.Conn) {
 	defer c.Close()
 	timeout := s.HandshakeTimeout
@@ -190,37 +225,52 @@ func (s *Server) handle(c net.Conn) {
 		timeout = DefaultHandshakeTimeout
 	}
 	c.SetDeadline(time.Now().Add(timeout))
-
-	if err := s.negotiate(c); err != nil {
-		s.logf("auth", "%s: %v", c.RemoteAddr(), err)
-		return
-	}
-	host, port, err := readRequest(c)
+	e := s.startHandshake(c)
+	host, port, err := s.handshake(c)
+	s.endHandshake(e)
 	if err != nil {
-		var rerr replyError
-		if errors.As(err, &rerr) {
-			reply(c, byte(rerr), nil)
-		}
-		s.logf("request", "%s: %v", c.RemoteAddr(), err)
 		return
 	}
 
+	// The dial has its own timeout; the reply must still be accepted.
+	c.SetDeadline(time.Time{})
+	c.SetWriteDeadline(time.Now().Add(writeTimeout))
 	target, err := s.dial(host, port)
 	if err != nil {
-		reply(c, replyCode(err), nil)
+		reply(c, replyCode(err))
 		kind := "dial"
 		if errors.Is(err, errBlocked) {
 			kind = "blocked"
+			if lerr := localAddrs.lastError(); lerr != nil {
+				s.logf("ifaddrs", "cannot list this server's addresses: %v", lerr)
+			}
 		}
-		s.logf(kind, "%s: %s: %v", c.RemoteAddr(), net.JoinHostPort(host, port), err)
+		s.logf(kind, "%s: %q port %s: %v", c.RemoteAddr(), host, port, err)
 		return
 	}
 	defer target.Close()
-	if err := reply(c, repSucceeded, target.LocalAddr()); err != nil {
+	if err := reply(c, repSucceeded); err != nil {
 		return
 	}
-	c.SetDeadline(time.Time{})
 	relay(c, target)
+}
+
+// handshake negotiates authentication and reads the request, logging and
+// answering what fails.
+func (s *Server) handshake(c net.Conn) (host, port string, err error) {
+	if err := s.negotiate(c); err != nil {
+		s.logf("auth", "%s: %v", c.RemoteAddr(), err)
+		return "", "", err
+	}
+	host, port, err = readRequest(c)
+	if err != nil {
+		var rerr replyError
+		if errors.As(err, &rerr) {
+			reply(c, byte(rerr))
+		}
+		s.logf("request", "%s: %v", c.RemoteAddr(), err)
+	}
+	return host, port, err
 }
 
 // negotiate selects the authentication method and authenticates.
@@ -376,43 +426,49 @@ func replyCode(err error) byte {
 	return repGeneralFailure
 }
 
-// reply writes a reply with the bound address (zero when nil).
-func reply(c net.Conn, code byte, bound net.Addr) error {
-	ap := netip.AddrPortFrom(netip.IPv4Unspecified(), 0)
-	if tcp, ok := bound.(*net.TCPAddr); ok {
-		ap = tcp.AddrPort()
-	}
-	ip := ap.Addr().Unmap()
-	b := []byte{5, code, 0, atypIPv4}
-	if ip.Is6() {
-		b[3] = atypIPv6
-	}
-	b = append(b, ip.AsSlice()...)
-	b = binary.BigEndian.AppendUint16(b, ap.Port())
-	_, err := c.Write(b)
+// reply writes a reply. Its bound address is always 0.0.0.0:0: clients of a
+// CONNECT proxy do not need it, and it would reveal the server's addresses.
+func reply(c net.Conn, code byte) error {
+	_, err := c.Write([]byte{5, code, 0, atypIPv4, 0, 0, 0, 0, 0, 0})
 	return err
 }
 
 // relay copies data both ways until both directions end. When one side
 // stops sending, the other is told (half-close) and may go on sending, but
-// not stay idle longer than halfCloseIdle.
+// not stay idle longer than halfCloseIdle. A relay also ends when no data
+// moves either way for idleTimeout, or a peer accepts none for writeTimeout.
 func relay(client, target net.Conn) {
 	var half atomic.Bool
+	var last atomic.Int64 // when data last moved, in UnixNano
+	last.Store(time.Now().UnixNano())
+	idle := func() time.Duration {
+		if half.Load() {
+			return halfCloseIdle
+		}
+		return idleTimeout
+	}
+
 	errc := make(chan error, 2)
 	pipe := func(dst, src net.Conn) {
-		buf := make([]byte, 32<<10)
+		bufp := relayBufs.Get().(*[]byte)
+		defer relayBufs.Put(bufp)
+		buf := *bufp
 		for {
+			src.SetReadDeadline(time.Now().Add(idle()))
 			n, err := src.Read(buf)
 			if n > 0 {
-				if half.Load() {
-					src.SetReadDeadline(time.Now().Add(halfCloseIdle))
-				}
+				last.Store(time.Now().UnixNano())
+				dst.SetWriteDeadline(time.Now().Add(writeTimeout))
 				if _, werr := dst.Write(buf[:n]); werr != nil {
 					errc <- werr
 					return
 				}
 			}
 			if err != nil {
+				// Quiet this way, but data may be moving the other way.
+				if errors.Is(err, os.ErrDeadlineExceeded) && time.Since(time.Unix(0, last.Load())) < idle() {
+					continue
+				}
 				if err == io.EOF {
 					if cw, ok := dst.(interface{ CloseWrite() error }); ok {
 						cw.CloseWrite()

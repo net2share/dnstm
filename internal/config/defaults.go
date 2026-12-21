@@ -196,7 +196,7 @@ func (c *Config) EnsureBuiltinBackends() {
 	hasSSH := false
 
 	for _, b := range c.Backends {
-		if b.Tag == BuiltinSocksTag && b.Type == BackendSOCKS {
+		if b.IsBuiltinSocks() {
 			hasSocks = true
 		}
 		if b.Tag == "ssh" && b.Type == BackendSSH {
@@ -231,7 +231,7 @@ func (c *Config) EnsureBuiltinBackends() {
 // UpdateSocksBackendPort updates the socks backend port to match the proxy port.
 func (c *Config) UpdateSocksBackendPort(port int) {
 	for i := range c.Backends {
-		if c.Backends[i].Tag == BuiltinSocksTag && c.Backends[i].Type == BackendSOCKS {
+		if c.Backends[i].IsBuiltinSocks() {
 			c.Backends[i].Address = fmt.Sprintf("127.0.0.1:%d", port)
 			return
 		}

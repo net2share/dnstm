@@ -146,14 +146,18 @@ func renderUnit(cfg *ServiceConfig) (string, error) {
 
 	var paths strings.Builder
 	for _, set := range []struct {
-		key   string
-		paths []string
-	}{{"ReadOnlyPaths", cfg.ReadOnlyPaths}, {"ReadWritePaths", cfg.ReadWritePaths}} {
+		key, prefix string
+		paths       []string
+	}{
+		{"ReadOnlyPaths", "", cfg.ReadOnlyPaths},
+		{"ReadWritePaths", "", cfg.ReadWritePaths},
+		{"InaccessiblePaths", "-", cfg.InaccessiblePaths}, // "-": ignore if missing
+	} {
 		for _, p := range set.paths {
 			if err := CheckUnitPath(p); err != nil {
 				return "", fmt.Errorf("service %s: %s: %w", cfg.Name, set.key, err)
 			}
-			fmt.Fprintf(&paths, "%s=%s\n", set.key, escapeSpecifiers(p))
+			fmt.Fprintf(&paths, "%s=%s%s\n", set.key, set.prefix, escapeSpecifiers(p))
 		}
 	}
 

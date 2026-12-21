@@ -33,6 +33,12 @@ type ShadowsocksConfig struct {
 	Password string `json:"password"`
 }
 
+// IsBuiltinSocks reports whether b is the built-in SOCKS backend, served by
+// 'dnstm socks serve'.
+func (b *BackendConfig) IsBuiltinSocks() bool {
+	return b.Tag == BuiltinSocksTag && b.Type == BackendSOCKS
+}
+
 // HasSocksAuth returns true if SOCKS5 authentication is configured.
 func (b *BackendConfig) HasSocksAuth() bool {
 	return b.Socks != nil && b.Socks.User != "" && b.Socks.Password != ""

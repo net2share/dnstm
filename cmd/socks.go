@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"log"
 	"net"
-	"net/netip"
 	"os"
 	"os/signal"
 	"syscall"
@@ -41,13 +40,13 @@ func runSocksServe(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
 	b := cfg.GetBackendByTag(config.BuiltinSocksTag)
-	if b == nil || b.Type != config.BackendSOCKS {
+	if b == nil || !b.IsBuiltinSocks() {
 		return fmt.Errorf("no built-in %q backend in the config", config.BuiltinSocksTag)
 	}
-	// Without a password anyone who can reach the port can use the proxy:
-	// it must not be reachable from outside.
-	if ap, err := netip.ParseAddrPort(b.Address); err != nil || !ap.Addr().IsLoopback() {
-		return fmt.Errorf("the built-in SOCKS proxy listens only on a loopback address, not %q", b.Address)
+	// Refuse rather than serve open: half-set credentials, or an address
+	// reachable from outside.
+	if err := b.CheckBuiltinSocks(); err != nil {
+		return err
 	}
 
 	logs := &ratelog.Logger{}

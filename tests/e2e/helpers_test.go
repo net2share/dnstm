@@ -126,7 +126,6 @@ func (e *E2EEnv) AllocatePort() (int, error) {
 	return testutil.AllocatePort()
 }
 
-// TestSOCKSProxy tests connectivity through a SOCKS5 proxy.
 // StartSOCKSServer runs dnstm's SOCKS5 server on a free loopback port and
 // returns the port.
 func (e *E2EEnv) StartSOCKSServer(t *testing.T) int {
@@ -141,6 +140,7 @@ func (e *E2EEnv) StartSOCKSServer(t *testing.T) int {
 	return ln.Addr().(*net.TCPAddr).Port
 }
 
+// TestSOCKSProxy tests connectivity through a SOCKS5 proxy.
 func (e *E2EEnv) TestSOCKSProxy(socksAddr string, targetURL string) error {
 	// Create a SOCKS5 dialer
 	dialer, err := NewSOCKS5Dialer(socksAddr)

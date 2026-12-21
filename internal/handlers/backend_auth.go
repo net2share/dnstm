@@ -49,8 +49,8 @@ func HandleBackendAuth(ctx *actions.Context) error {
 	}
 
 	// dnstm serves only the built-in backend; the proxy rereads the config
-	// when it restarts.
-	if tag == config.BuiltinSocksTag && proxy.IsInstalled() {
+	// when it restarts. A stopped proxy stays stopped.
+	if backend.IsBuiltinSocks() && proxy.IsRunning() {
 		if err := proxy.Restart(); err != nil {
 			return fmt.Errorf("saved, but restarting the SOCKS proxy failed: %w", err)
 		}

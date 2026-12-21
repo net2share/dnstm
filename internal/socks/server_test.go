@@ -40,6 +40,20 @@ func TestAllowed(t *testing.T) {
 		"2002:c0a8:0101::1":    false, // 6to4 of 192.168.1.1
 		"fd00:ec2::254":        false, // AWS IPv6 metadata (ULA)
 		"2001:db8::1":          false,
+		"3fff::1":              false, // documentation
+		"5f00::1":              false, // SRv6, not global unicast
+		"2001::1":              false, // Teredo
+		"2001:2::1":            false, // benchmarking
+		"100:0:0:1::1":         false, // dummy prefix
+		"::1.2.3.4":            false, // IPv4-compatible
+		"192.88.99.1":          false,
+		"168.63.129.16":        false, // Azure host endpoint
+		"2a00:1450:4001::99":   true,
+		// A zone defeats prefix matching: refuse every zoned address.
+		"2a00:1450:4001::99%lo":  false,
+		"2606:4700:4700::1111%1": false,
+		"fe80::1%eth0":           false,
+		"::1%lo":                 false,
 	} {
 		if got := Allowed(netip.MustParseAddr(addr)); got != want {
 			t.Errorf("Allowed(%s) = %v, want %v", addr, got, want)
@@ -151,7 +165,11 @@ func connect(t *testing.T, proxy, user, pass string, atyp byte, host string, por
 	if rep[3] == atypIPv6 {
 		n = 16
 	}
-	io.ReadFull(c, make([]byte, n+2))
+	bound := make([]byte, n+2)
+	io.ReadFull(c, bound)
+	if rep[3] != atypIPv4 || !bytes.Equal(bound, make([]byte, n+2)) {
+		t.Errorf("reply reveals a bound address: type %d, %x", rep[3], bound)
+	}
 	c.SetDeadline(time.Time{})
 	return c, rep[1]
 }
@@ -205,7 +223,8 @@ func TestRefusedDestinations(t *testing.T) {
 		{atypIPv4, "10.1.2.3"},
 		{atypIPv6, "::1"},
 		{atypIPv6, "::ffff:127.0.0.1"},
-		{atypDomain, "localhost"}, // a name resolving to loopback
+		{atypDomain, "localhost"},               // a name resolving to loopback
+		{atypDomain, "2606:4700:4700::1111%lo"}, // a zoned literal
 	} {
 		if _, code := connect(t, proxy, "", "", c.atyp, c.host, port, cmdConnect); code != repNotAllowed {
 			t.Errorf("%s: reply %d, want %d (not allowed)", c.host, code, repNotAllowed)
@@ -293,5 +312,110 @@ func TestCloseEndsEverything(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if g := runtime.NumGoroutine(); g > before+2 {
 		t.Errorf("goroutines: %d before connections, %d after Close", before, g)
+	}
+}
+
+func TestHandshakeEvictsTheOldest(t *testing.T) {
+	host, port := splitHostPort(t, echoServer(t))
+	proxy := startServer(t, &Server{MaxHandshakes: 2}, true)
+	var silent []net.Conn
+	for range 2 {
+		c, err := net.Dial("tcp", proxy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		silent = append(silent, c)
+		time.Sleep(50 * time.Millisecond) // keep them in order
+	}
+	if _, code := connect(t, proxy, "", "", atypIPv4, host, port, cmdConnect); code != repSucceeded {
+		t.Fatalf("a client behind silent ones: reply %d", code)
+	}
+	silent[0].SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := silent[0].Read(make([]byte, 1)); err != io.EOF {
+		t.Errorf("oldest silent connection: read %v, want it closed (EOF)", err)
+	}
+	silent[1].SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	if _, err := silent[1].Read(make([]byte, 1)); err == nil || err == io.EOF {
+		t.Errorf("newer silent connection: read %v, want it still open", err)
+	}
+}
+
+// shorten sets a relay limit for one test.
+func shorten(t *testing.T, v *time.Duration, d time.Duration) {
+	old := *v
+	*v = d
+	t.Cleanup(func() { *v = old })
+}
+
+// targetServer runs serve on each connection to a loopback listener.
+func targetServer(t *testing.T, serve func(net.Conn)) (string, uint16) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() { defer c.Close(); serve(c) }()
+		}
+	}()
+	return splitHostPort(t, ln.Addr().String())
+}
+
+func TestRelayEndsWhenThePeerStopsReading(t *testing.T) {
+	shorten(t, &writeTimeout, 300*time.Millisecond)
+	ended := make(chan struct{})
+	host, port := targetServer(t, func(c net.Conn) {
+		buf := make([]byte, 64<<10)
+		for {
+			if _, err := c.Write(buf); err != nil {
+				close(ended)
+				return
+			}
+		}
+	})
+	proxy := startServer(t, &Server{}, true)
+	if _, code := connect(t, proxy, "", "", atypIPv4, host, port, cmdConnect); code != repSucceeded {
+		t.Fatalf("reply %d", code)
+	}
+	// The client reads nothing.
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the relay outlived a client that reads nothing")
+	}
+}
+
+func TestRelayIdleTimeout(t *testing.T) {
+	shorten(t, &idleTimeout, 300*time.Millisecond)
+	// Data moving one way only keeps the relay up; then silence ends it.
+	host, port := targetServer(t, func(c net.Conn) {
+		for range 8 {
+			time.Sleep(100 * time.Millisecond)
+			if _, err := c.Write([]byte{'x'}); err != nil {
+				return
+			}
+		}
+		time.Sleep(10 * time.Second)
+	})
+	proxy := startServer(t, &Server{}, true)
+	c, code := connect(t, proxy, "", "", atypIPv4, host, port, cmdConnect)
+	if code != repSucceeded {
+		t.Fatalf("reply %d", code)
+	}
+	c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	start := time.Now()
+	got, err := io.ReadAll(c)
+	if err != nil || len(got) != 8 {
+		t.Fatalf("read %d bytes, err %v; want 8 and the relay closed", len(got), err)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("relay closed after %v of silence", d)
 	}
 }

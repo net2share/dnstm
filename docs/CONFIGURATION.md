@@ -75,17 +75,7 @@
 
 ### SOCKS5 Backend
 
-Forward traffic to a SOCKS5 proxy. The built-in `socks` backend is served by dnstm itself (the `dnstm-socks` service, `dnstm socks serve`), which reads its address and credentials from this file. It allows only CONNECT and refuses destinations on the server and in private and special-purpose ranges (loopback, link-local and cloud metadata, RFC 1918, CGNAT, ULA and similar), checked on the address it connects to. Install picks a free loopback port and generates a user and password.
-
-```json
-{
-  "tag": "socks",
-  "type": "socks",
-  "address": "127.0.0.1:1080"
-}
-```
-
-With optional username/password authentication:
+Forward traffic to a SOCKS5 proxy. The built-in `socks` backend is served by dnstm itself (the `dnstm-socks` service, `dnstm socks serve`), which reads its address and credentials from this file and cannot read the tunnels' keys. It allows only CONNECT and refuses destinations on the server and in private and special-purpose ranges (loopback, link-local and cloud metadata, RFC 1918, CGNAT, ULA, non-global IPv6 and similar), checked on the address it connects to. A connection with no data either way for 10 minutes is closed. Install picks a free loopback port and generates a user and password:
 
 ```json
 {
@@ -93,13 +83,15 @@ With optional username/password authentication:
   "type": "socks",
   "address": "127.0.0.1:1080",
   "socks": {
-    "user": "myuser",
-    "password": "mypass"
+    "user": "dnstm",
+    "password": "generated-password"
   }
 }
 ```
 
-Authentication can also be configured via CLI: `dnstm backend auth -t socks --user myuser --password mypass`, or turned off with `--disable`. The config file is readable only by root and the `dnstm` group (mode 0640), since it holds these credentials.
+Without `socks`, the proxy needs no authentication; it still listens only on loopback. A config loaded without a `socks` backend keeps the server's current one, credentials included.
+
+Authentication can also be configured via CLI: `dnstm backend auth -t socks --user myuser --password mypass`, or turned off with `--disable`. User and password are at most 255 bytes each. The config file is readable only by root and the `dnstm` group (mode 0640), since it holds these credentials.
 
 ### SSH Backend
 
