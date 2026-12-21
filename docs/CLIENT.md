@@ -47,7 +47,6 @@ This shows:
 - Port
 - Certificate fingerprint (Slipstream)
 - Public key (DNSTT, VayDNS)
-- Password and method (Shadowsocks)
 - User and password (SOCKS backend; generated at install)
 
 ## Certificate/Key Files
@@ -64,10 +63,11 @@ Certificate and key files are stored per-tunnel on the server:
 
 ```bash
 # On server
-dnstm tunnel status -t <tag>
+dnstm tunnel status -t <tag>        # domain
+dnstm backend status -t <backend>   # Shadowsocks password and method
 ```
 
-Note the domain, password, and encryption method.
+Note the domain, password, and encryption method. `dnstm tunnel share -t <tag>` also gives all of them in one client config URL.
 
 ### 2. Copy Certificate
 

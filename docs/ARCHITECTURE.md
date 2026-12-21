@@ -138,7 +138,8 @@ All services run under the `dnstm` system user with:
 - `ProtectSystem=strict`
 - `ProtectHome=true`
 - `NoNewPrivileges=true`
-- `AmbientCapabilities=CAP_NET_BIND_SERVICE`
+
+Services that bind port 53 (the DNS router, and the active tunnel in single mode) also get `AmbientCapabilities=CAP_NET_BIND_SERVICE`.
 
 ## Firewall Integration
 

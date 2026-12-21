@@ -1,6 +1,6 @@
 # CLI Reference
 
-All commands require root privileges (`sudo`).
+All commands except `config validate` require root privileges (`sudo`).
 
 ## Interactive Menu
 
@@ -10,9 +10,9 @@ Run without arguments for the interactive menu:
 sudo dnstm
 ```
 
-Every other command runs without prompts. Group commands (`dnstm tunnel`, `dnstm backend`, `dnstm router`, `dnstm config`) list their subcommands. Commands that remove things (`tunnel remove`, `backend remove`, `uninstall`) need `--force`. `update` without `--force` only lists the available updates.
+Every other command runs without prompts, except `ssh-users`, which opens the interactive SSH user manager. Group commands (`dnstm tunnel`, `dnstm backend`, `dnstm router`, `dnstm config`) list their subcommands. Commands that remove things (`tunnel remove`, `backend remove`, `uninstall`) need `--force`. `update` without `--force` only lists the available updates.
 
-A missing required flag or argument is an error that shows the command's usage.
+A missing required flag or argument is an error.
 
 ## Install Command
 
@@ -27,7 +27,7 @@ dnstm install --force --mode multi         # Reinstall and switch to multi-tunne
 
 | Flag            | Description                                                                                       |
 | --------------- | ------------------------------------------------------------------------------------------------- |
-| `--force`, `-f` | Reinstall over an existing install                                                                |
+| `--force`       | Reinstall over an existing install                                                                |
 | `--mode`, `-m`  | Operating mode: `single` (default for a new install) or `multi`. A reinstall keeps the current mode; a different `--mode` switches it, as `dnstm router mode` does |
 
 This command:
@@ -91,7 +91,7 @@ dnstm tunnel add -t my-tunnel \
 | `--port`, `-p`      | Port number (auto-allocated if not specified)                      |
 | `--mtu`             | MTU for DNSTT/VayDNS (default: 1232)                               |
 | `--dnstt-compat`    | VayDNS: enable dnstt-compatible wire format                        |
-| `--clientid-size`   | VayDNS: client ID size in bytes (1-8, default: 2)                  |
+| `--clientid-size`   | VayDNS: client ID size in bytes (positive, default: 2)             |
 | `--idle-timeout`    | VayDNS: idle timeout duration (default: 10s, 2m with dnstt-compat) |
 | `--keepalive`       | VayDNS: keepalive interval (default: 2s, 10s with dnstt-compat)    |
 | `--fallback`        | VayDNS: UDP fallback endpoint for non-DNS packets                  |
@@ -284,7 +284,7 @@ dnstm update --binaries                # Only update transport binaries
 
 The update process:
 
-- Checks GitHub for a newer dnstm release, verifies it against the release's SHA-256 checksum and replaces `/usr/local/bin/dnstm`; a running DNS router is restarted on the new binary
+- Checks GitHub for a newer dnstm release, verifies it against the release's SHA-256 checksum and replaces `/usr/local/bin/dnstm`; a running DNS router and SOCKS proxy are restarted on the new binary
 - Compares installed transport binaries with the versions this dnstm pins and installs newer ones the same way, verified where the project publishes checksums
 - Services keep running while files download; each new file replaces the old one in a single step, and only running services that use an updated binary are restarted
 - A failed download or checksum leaves the installed binary and its services untouched

@@ -324,7 +324,7 @@ Port 53 is used by:
 Services run as `dnstm` system user:
 
 - UID: auto-allocated
-- Home: none
+- Home directory: not created
 - Shell: `/usr/sbin/nologin`
 
 Directory permissions:
