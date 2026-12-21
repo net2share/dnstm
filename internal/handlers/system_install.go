@@ -26,6 +26,9 @@ func init() {
 // HandleInstall performs system installation.
 func HandleInstall(ctx *actions.Context) error {
 	force := ctx.GetBool("force")
+	if !binary.CPUSupported() {
+		return fmt.Errorf("this CPU cannot run dnstm's 32-bit ARM builds: they need ARMv7 with VFPv3")
+	}
 	// A reinstall keeps the upgrade state: steps that failed must still run.
 	newInstall := !router.IsInitialized()
 

@@ -10,6 +10,9 @@ import (
 )
 
 func TestGetPath_EnvVarOverride(t *testing.T) {
+	if !CPUSupported() {
+		t.Skip("no builds for this CPU")
+	}
 	mgr := NewManager(t.TempDir())
 
 	// Create a fake binary
@@ -117,6 +120,9 @@ func TestChecksumURLs(t *testing.T) {
 }
 
 func TestPlatformSupport(t *testing.T) {
+	if !CPUSupported() {
+		t.Skip("no builds for this CPU")
+	}
 	mgr := NewManager(t.TempDir())
 
 	// VayDNS has builds for every platform dnstm supports. Not found is

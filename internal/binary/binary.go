@@ -3,7 +3,6 @@ package binary
 
 import (
 	"fmt"
-	"golang.org/x/sys/cpu"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/net2share/dnstm/internal/log"
 	"github.com/net2share/go-corelib/binman"
+	"golang.org/x/sys/cpu"
 )
 
 // BinaryType identifies a binary.
@@ -203,6 +203,9 @@ func CPUSupported() bool {
 
 // Platform names this machine as the docs and releases do, e.g. linux/armv7.
 func Platform() string {
+	if !CPUSupported() {
+		return runtime.GOOS + "/arm without VFPv3"
+	}
 	return runtime.GOOS + "/" + ReleaseArch()
 }
 
@@ -315,8 +318,8 @@ func (m *Manager) EnsureInstalled(binType BinaryType) (string, error) {
 	}
 
 	bd := toBinmanDef(def)
-	if !m.bm.IsPlatformSupported(bd) {
-		return "", fmt.Errorf("binary %s not supported on %s/%s", binType, runtime.GOOS, runtime.GOARCH)
+	if !m.bm.IsPlatformSupported(bd) || !CPUSupported() {
+		return "", fmt.Errorf("binary %s not supported on %s", binType, Platform())
 	}
 
 	path, err := m.bm.EnsureInstalled(bd, nil)
@@ -336,8 +339,8 @@ func (m *Manager) DownloadVersion(binType BinaryType, version string) error {
 	}
 
 	bd := toBinmanDef(def)
-	if !m.bm.IsPlatformSupported(bd) {
-		return fmt.Errorf("binary %s not supported on %s/%s", binType, runtime.GOOS, runtime.GOARCH)
+	if !m.bm.IsPlatformSupported(bd) || !CPUSupported() {
+		return fmt.Errorf("binary %s not supported on %s", binType, Platform())
 	}
 
 	return m.bm.Download(bd, version, nil)

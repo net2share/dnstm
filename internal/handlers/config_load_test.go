@@ -215,7 +215,6 @@ func TestConfigLoadKeepsSocksCredentials(t *testing.T) {
 	}}}
 
 	cfg := &config.Config{Tunnels: []config.TunnelConfig{vaydnsTunnel("t1")}}
-	cfg.Tunnels[0].DNSTT = nil
 	if err := prepareLoadedConfig(cfg, prev); err != nil {
 		t.Fatal(err)
 	}
