@@ -12,5 +12,8 @@ func init() {
 // HandleUninstall performs a full system uninstall.
 func HandleUninstall(ctx *actions.Context) error {
 	// Note: Confirmation is handled by the adapter before calling the handler
-	return installer.PerformFullUninstall(ctx.Output, ctx.IsInteractive)
+	if err := installer.PerformFullUninstall(ctx.Output, ctx.IsInteractive); err != nil {
+		return failProgress(ctx, err)
+	}
+	return nil
 }

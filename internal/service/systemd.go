@@ -252,5 +252,11 @@ func RemoveService(serviceName string) error {
 
 // DaemonReload reloads systemd daemon.
 func DaemonReload() error {
-	return syscmd.Command("systemctl", "daemon-reload").Run()
+	if out, err := syscmd.Command("systemctl", "daemon-reload").CombinedOutput(); err != nil {
+		if msg := strings.TrimSpace(string(out)); msg != "" {
+			return fmt.Errorf("systemctl daemon-reload: %s (%w)", msg, err)
+		}
+		return fmt.Errorf("systemctl daemon-reload: %w", err)
+	}
+	return nil
 }

@@ -43,13 +43,18 @@ func UserExists(username string) bool {
 	return err == nil
 }
 
-// RemoveSystemUser removes a system user.
-func RemoveSystemUser(username string) {
+// RemoveSystemUser removes a system user, if it exists.
+func RemoveSystemUser(username string) error {
 	if _, err := user.Lookup(username); err != nil {
-		return
+		return nil
 	}
-
-	syscmd.Command("userdel", username).Run()
+	if out, err := syscmd.Command("userdel", username).CombinedOutput(); err != nil {
+		if msg := strings.TrimSpace(string(out)); msg != "" {
+			return fmt.Errorf("%s (%w)", msg, err)
+		}
+		return fmt.Errorf("userdel %s: %w", username, err)
+	}
+	return nil
 }
 
 // CreateDnstmUser creates the shared dnstm system user.
@@ -57,9 +62,9 @@ func CreateDnstmUser() error {
 	return CreateSystemUser(DnstmUser)
 }
 
-// RemoveDnstmUser removes the dnstm user unconditionally.
-func RemoveDnstmUser() {
-	RemoveSystemUser(DnstmUser)
+// RemoveDnstmUser removes the dnstm user.
+func RemoveDnstmUser() error {
+	return RemoveSystemUser(DnstmUser)
 }
 
 // ChownToDnstm changes ownership of a file or directory to the dnstm user.

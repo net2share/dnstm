@@ -94,8 +94,10 @@ func AllowPort53() error {
 }
 
 // RemovePort53Rules removes what AllowPort53 added, from every firewall
-// that may hold it.
-func RemovePort53Rules() {
+// that may hold it. Only iptables failures are returned: firewalld and ufw
+// also fail when the rule is not there, which is the usual case for all but
+// one of them.
+func RemovePort53Rules() error {
 	if firewalldActive() {
 		ports := []string{"--remove-port=53/udp", "--remove-port=53/tcp"}
 		_ = run("firewall-cmd", ports...)
@@ -104,7 +106,7 @@ func RemovePort53Rules() {
 	if ufwInstalled() {
 		_ = ufwPort53("delete")
 	}
-	_ = iptablesPort53(false)
+	return iptablesPort53(false)
 }
 
 // ufwPort53 runs "ufw allow" or "ufw delete allow" for port 53, for both
@@ -129,6 +131,19 @@ var lockWait = []string{"-w", "5"}
 // iptables cannot loop forever.
 const maxCopies = 100
 
+// chainReadable reports whether bin can list the INPUT chain. A held xtables
+// lock is an error: the chain is there, but busy.
+func chainReadable(bin string) (bool, error) {
+	out, err := syscmd.Command(bin, append(lockWait, "-S", "INPUT")...).CombinedOutput()
+	if err == nil {
+		return true, nil
+	}
+	if msg := strings.TrimSpace(string(out)); strings.Contains(msg, "xtables lock") {
+		return false, fmt.Errorf("%s: %s", bin, msg)
+	}
+	return false, nil
+}
+
 // iptablesPort53 adds the port-53 rules once, or removes every copy, for
 // IPv4 and (when the host has it) IPv6. It carries on past a failure so one
 // family cannot block the other, and saves only if something changed.
@@ -140,9 +155,17 @@ func iptablesPort53(add bool) error {
 			continue
 		}
 		// IPv6 may be disabled (ipv6.disable=1) or unsupported in a
-		// container; then there is nothing to open.
-		if bin == "ip6tables" && syscmd.Command(bin, append(lockWait, "-S", "INPUT")...).Run() != nil {
-			continue
+		// container; then there is nothing to open. Likewise nothing can
+		// have been added where the chain cannot be read (an unprivileged
+		// container), so there is nothing to remove.
+		if bin == "ip6tables" || !add {
+			usable, err := chainReadable(bin)
+			if err != nil {
+				errs = append(errs, err)
+			}
+			if !usable {
+				continue
+			}
 		}
 		for _, rule := range port53Rules {
 			if add {
@@ -157,13 +180,17 @@ func iptablesPort53(add bool) error {
 				continue
 			}
 			// Remove every copy: delete until iptables finds none.
-			for i := 0; i < maxCopies; i++ {
+			for i := 0; ; i++ {
 				present, err := hasRule(bin, rule)
 				if err != nil {
 					errs = append(errs, err)
 					break
 				}
 				if !present {
+					break
+				}
+				if i == maxCopies {
+					errs = append(errs, fmt.Errorf("%s: %q is still there after %d deletions", bin, strings.Join(rule, " "), maxCopies))
 					break
 				}
 				if err := run(bin, append(append(lockWait, "-D"), rule...)...); err != nil {
