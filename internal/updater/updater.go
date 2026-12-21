@@ -130,7 +130,7 @@ func checkBinaryUpdates(manifest *VersionManifest) []BinaryUpdate {
 // dnstm binary (DnstmServices) keep the old one until restarted.
 func PerformSelfUpdate(latestVersion string, statusFn StatusFunc) error {
 	if !binary.CPUSupported() {
-		return fmt.Errorf("no dnstm release runs on this CPU: the %s build needs ARMv7 with VFPv3", binary.Platform())
+		return fmt.Errorf("no dnstm release runs on this CPU: the 32-bit ARM builds need ARMv7 with VFPv3")
 	}
 	asset := fmt.Sprintf("https://github.com/net2share/dnstm/releases/download/{version}/dnstm-%s-%s", runtime.GOOS, binary.ReleaseArch())
 	return binman.SelfUpdate(binman.SelfUpdateConfig{

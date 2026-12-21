@@ -209,6 +209,9 @@ func TestPrepareLoadedConfigRefusesUnavailableTransports(t *testing.T) {
 }
 
 func TestConfigLoadKeepsSocksCredentials(t *testing.T) {
+	if err := transport.Available(config.TransportVayDNS); err != nil {
+		t.Skip(err)
+	}
 	prev := &config.Config{Proxy: config.ProxyConfig{Port: 20962}, Backends: []config.BackendConfig{{
 		Tag: "socks", Type: config.BackendSOCKS, Address: "127.0.0.1:20962",
 		Socks: &config.SocksConfig{User: "dnstm", Password: "kept"},
