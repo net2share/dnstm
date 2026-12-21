@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,13 +42,13 @@ func HandleTunnelAdd(ctx *actions.Context) error {
 
 func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 	// Select transport type
+	var transportMenu []tui.MenuOption
+	for _, o := range actions.TransportOptions() {
+		transportMenu = append(transportMenu, tui.MenuOption{Label: o.Label, Value: o.Value})
+	}
 	transportType, err := tui.RunMenu(tui.MenuConfig{
-		Title: "Transport Type",
-		Options: []tui.MenuOption{
-			{Label: "VayDNS", Value: string(config.TransportVayDNS)},
-			{Label: "DNSTT", Value: string(config.TransportDNSTT)},
-			{Label: "Slipstream", Value: string(config.TransportSlipstream)},
-		},
+		Title:   "Transport Type",
+		Options: transportMenu,
 	})
 	if err != nil {
 		return err
@@ -512,13 +513,9 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 		tunnelCfg.VayDNS.Fallback = strings.TrimSpace(tunnelCfg.VayDNS.Fallback)
 	}
 
-	// Check for duplicate domain in multi mode
-	if cfg.IsMultiMode() {
-		for _, t := range cfg.Tunnels {
-			if t.Domain == tunnelCfg.Domain {
-				return fmt.Errorf("domain '%s' is already used by tunnel '%s' (duplicate domains not allowed in multi mode)", tunnelCfg.Domain, t.Tag)
-			}
-		}
+	// Validate the resulting configuration before changing anything on the system.
+	if err := validateWithTunnel(cfg, tunnelCfg); err != nil {
+		return err
 	}
 
 	// Check if we need to switch to multi mode
@@ -648,34 +645,24 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	// Step 6: Save config
 	currentStep++
 	ctx.Output.Step(currentStep, totalSteps, "Saving configuration...")
-	enabled := true
-	tunnelCfg.Enabled = &enabled
-	cfg.Tunnels = append(cfg.Tunnels, *tunnelCfg)
-
-	// Handle mode-specific config
-	if cfg.IsSingleMode() {
-		if cfg.Route.Active == "" {
-			cfg.Route.Active = tunnelCfg.Tag
-		}
-	} else {
-		if cfg.Route.Default == "" {
-			cfg.Route.Default = tunnelCfg.Tag
-		}
-	}
+	appendTunnel(cfg, *tunnelCfg)
 
 	if err := cfg.Save(); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 	ctx.Output.Status("Configuration saved")
 
-	// Start the tunnel (and regenerate DNS router in multi mode)
-	if err := enableAndStartTunnel(ctx, cfg, tunnel); err != nil {
-		ctx.Output.Warning("Failed to start tunnel: " + err.Error())
+	// In single mode only the active tunnel runs; the others wait for 'router switch'.
+	if cfg.IsSingleMode() && cfg.Route.Active != tunnelCfg.Tag {
+		ctx.Output.Success(fmt.Sprintf("Tunnel '%s' created (not active)", tunnelCfg.Tag))
 	} else {
+		// Start the tunnel (and restart the DNS router in multi mode)
+		if err := enableAndStartTunnel(ctx, cfg, tunnel); err != nil {
+			return fmt.Errorf("tunnel '%s' was created but failed to start: %w", tunnelCfg.Tag, err)
+		}
 		ctx.Output.Status("Tunnel started")
+		ctx.Output.Success(fmt.Sprintf("Tunnel '%s' created and started!", tunnelCfg.Tag))
 	}
-
-	ctx.Output.Success(fmt.Sprintf("Tunnel '%s' created and started!", tunnelCfg.Tag))
 	ctx.Output.Println()
 
 	// Show connection info
@@ -761,4 +748,31 @@ func writeTunnelUnit(tunnelCfg *config.TunnelConfig, backend *config.BackendConf
 		return fmt.Errorf("failed to build service: %w", err)
 	}
 	return result.CreateService(router.GetServiceName(tunnelCfg.Tag))
+}
+
+// appendTunnel adds a new tunnel to cfg as it is saved: enabled, and set as
+// the active (single mode) or default (multi mode) tunnel if none is set.
+func appendTunnel(cfg *config.Config, t config.TunnelConfig) {
+	enabled := true
+	t.Enabled = &enabled
+	cfg.Tunnels = append(cfg.Tunnels, t)
+	if cfg.IsSingleMode() {
+		if cfg.Route.Active == "" {
+			cfg.Route.Active = t.Tag
+		}
+	} else if cfg.Route.Default == "" {
+		cfg.Route.Default = t.Tag
+	}
+}
+
+// validateWithTunnel validates cfg as it would be after adding t, without
+// modifying cfg.
+func validateWithTunnel(cfg *config.Config, t *config.TunnelConfig) error {
+	candidate := *cfg
+	candidate.Tunnels = slices.Clone(cfg.Tunnels)
+	appendTunnel(&candidate, *t)
+	if err := candidate.Validate(); err != nil {
+		return fmt.Errorf("invalid tunnel: %w", err)
+	}
+	return nil
 }

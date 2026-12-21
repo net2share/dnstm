@@ -420,6 +420,11 @@ func TunnelPicker(ctx *Context) (string, error) {
 func TransportOptions() []SelectOption {
 	return []SelectOption{
 		{
+			Label:       "VayDNS",
+			Value:       string(config.TransportVayDNS),
+			Description: "DNS tunnel with configurable record types (vaydns-server)",
+		},
+		{
 			Label:       "Slipstream",
 			Value:       string(config.TransportSlipstream),
 			Description: "High-performance DNS tunnel with TLS",
