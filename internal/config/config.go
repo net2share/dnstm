@@ -193,7 +193,7 @@ func Default() *Config {
 			Level: "info",
 		},
 		Listen: ListenConfig{
-			Address: "0.0.0.0:53",
+			Address: DefaultListenAddress,
 		},
 		Backends: []BackendConfig{},
 		Tunnels:  []TunnelConfig{},

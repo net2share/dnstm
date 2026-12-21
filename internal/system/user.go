@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"os"
 	"os/user"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/net2share/dnstm/internal/syscmd"
@@ -106,39 +108,77 @@ func ChownDirToDnstm(path string) error {
 	return nil
 }
 
-// CanDnstmUserReadFile checks if the dnstm user can read the specified file.
-// Returns true if the file exists and is readable by the dnstm user.
-func CanDnstmUserReadFile(path string) (bool, error) {
+// serviceHiddenDirs are directories dnstm's services cannot see: the units set
+// ProtectHome=yes (/home, /root, /run/user) and PrivateTmp=yes (their own /tmp
+// and /var/tmp).
+var serviceHiddenDirs = []string{"/home", "/root", "/run/user", "/tmp", "/var/tmp"}
+
+// CheckDnstmUserCanRead returns why a dnstm service could not read path, or
+// nil if it can: the file must be readable by the dnstm user, every directory
+// above it searchable, and none of them hidden from the services.
+func CheckDnstmUserCanRead(path string) error {
 	u, err := user.Lookup(DnstmUser)
 	if err != nil {
-		return false, fmt.Errorf("user %s not found: %w", DnstmUser, err)
+		return fmt.Errorf("user %s not found: %w", DnstmUser, err)
 	}
-
-	info, err := os.Stat(path)
+	uid, err := strconv.Atoi(u.Uid)
 	if err != nil {
-		return false, err
+		return fmt.Errorf("invalid uid: %w", err)
 	}
+	gid, err := strconv.Atoi(u.Gid)
+	if err != nil {
+		return fmt.Errorf("invalid gid: %w", err)
+	}
+	return checkReadableBy(path, uid, gid, serviceHiddenDirs)
+}
 
-	// Get file owner info
-	stat, ok := info.Sys().(*syscall.Stat_t)
+func checkReadableBy(path string, uid, gid int, hidden []string) error {
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
+	if real, err = filepath.Abs(real); err != nil {
+		return err
+	}
+	for _, d := range hidden {
+		if real == d || strings.HasPrefix(real, d+"/") {
+			return fmt.Errorf("%s is under %s, which dnstm's services cannot see", path, d)
+		}
+	}
+	info, err := os.Stat(real)
+	if err != nil {
+		return err
+	}
+	if !permits(info, uid, gid, 04) {
+		return fmt.Errorf("the %s user cannot read %s", DnstmUser, real)
+	}
+	for dir := filepath.Dir(real); ; dir = filepath.Dir(dir) {
+		info, err := os.Stat(dir)
+		if err != nil {
+			return err
+		}
+		if !permits(info, uid, gid, 01) {
+			return fmt.Errorf("the %s user cannot enter %s", DnstmUser, dir)
+		}
+		if dir == "/" {
+			return nil
+		}
+	}
+}
+
+// permits reports whether uid/gid has the permission bit (04 read, 01
+// execute) on a file, by its owner, group and other bits.
+func permits(info os.FileInfo, uid, gid int, bit os.FileMode) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
-		return false, fmt.Errorf("failed to get file stat")
+		return false
 	}
-
-	uid, _ := strconv.Atoi(u.Uid)
-	gid, _ := strconv.Atoi(u.Gid)
-	mode := info.Mode()
-
-	// Check if dnstm user owns the file
-	if int(stat.Uid) == uid {
-		return mode&0400 != 0, nil // Owner read permission
+	mode := info.Mode().Perm()
+	switch {
+	case int(st.Uid) == uid:
+		return mode&(bit<<6) != 0
+	case int(st.Gid) == gid:
+		return mode&(bit<<3) != 0
 	}
-
-	// Check if dnstm group owns the file
-	if int(stat.Gid) == gid {
-		return mode&0040 != 0, nil // Group read permission
-	}
-
-	// Check world read permission
-	return mode&0004 != 0, nil
+	return mode&bit != 0
 }

@@ -19,6 +19,10 @@ const (
 // DefaultVayDNSQueueSize is the VayDNS queue size used when none is set.
 const DefaultVayDNSQueueSize = 512
 
+// DefaultListenAddress is where the DNS router listens when the config does
+// not say: port 53 on the server's external IP.
+const DefaultListenAddress = "0.0.0.0:53"
+
 func (c *Config) ApplyDefaults() {
 	// Log defaults
 	if c.Log.Level == "" {
@@ -31,7 +35,7 @@ func (c *Config) ApplyDefaults() {
 
 	// Listen defaults
 	if c.Listen.Address == "" {
-		c.Listen.Address = "0.0.0.0:53"
+		c.Listen.Address = DefaultListenAddress
 	}
 
 	// Route defaults

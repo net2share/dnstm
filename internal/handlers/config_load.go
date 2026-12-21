@@ -82,6 +82,7 @@ func HandleConfigLoad(ctx *actions.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to parse config file: %w", err)
 	}
+	warnUnknownKeys(ctx, filePath)
 
 	// The current config, if readable. Used for the proxy port and to know
 	// which tunnels the load removes.
@@ -322,12 +323,8 @@ func checkReadableByDnstm(tag, path string) error {
 	if _, err := os.Stat(path); err != nil {
 		return fmt.Errorf("tunnel '%s': key file not found: %s", tag, path)
 	}
-	canRead, err := system.CanDnstmUserReadFile(path)
-	if err != nil {
-		return fmt.Errorf("tunnel '%s': failed to check permissions of %s: %w", tag, path, err)
-	}
-	if !canRead {
-		return fmt.Errorf("tunnel '%s': the dnstm user cannot read %s", tag, path)
+	if err := system.CheckDnstmUserCanRead(path); err != nil {
+		return fmt.Errorf("tunnel '%s': %w", tag, err)
 	}
 	return nil
 }

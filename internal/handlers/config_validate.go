@@ -3,6 +3,7 @@ package handlers
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
@@ -39,6 +40,7 @@ func HandleConfigValidate(ctx *actions.Context) error {
 	}
 
 	ctx.Output.Status("JSON syntax: OK")
+	warnUnknownKeys(ctx, filePath)
 
 	// Run the same preparation and config-level checks as config load.
 	// (Load additionally checks the system: user-provided key files and
@@ -90,4 +92,16 @@ func HandleConfigValidate(ctx *actions.Context) error {
 	ctx.Output.Println()
 
 	return nil
+}
+
+// warnUnknownKeys warns about keys in a config file that dnstm has no setting
+// for. Loading drops them, so a misspelt key would otherwise go unnoticed.
+func warnUnknownKeys(ctx *actions.Context, path string) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	if keys, err := config.UnknownKeys(data); err == nil && len(keys) > 0 {
+		ctx.Output.Warning("Unknown keys, ignored: " + strings.Join(keys, ", "))
+	}
 }
