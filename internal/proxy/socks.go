@@ -22,7 +22,7 @@ const (
 )
 
 // CreateService writes the proxy's unit. It runs as the dnstm user, which
-// can read the config file, but not the tunnels' keys.
+// can read the config file; the tunnels' key directory is hidden from it.
 func CreateService() error {
 	return service.CreateGenericService(&service.ServiceConfig{
 		Name:              ServiceName,

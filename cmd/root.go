@@ -2,6 +2,7 @@
 package cmd
 
 import (
+	"bufio"
 	"fmt"
 	"os"
 	"strings"
@@ -33,7 +34,11 @@ var rootCmd = &cobra.Command{
 		if err := osdetect.RequireRoot(); err != nil {
 			return err
 		}
-		runPendingUpgrades()
+		if runPendingUpgrades() {
+			// The menu would hide what the upgrade reported.
+			fmt.Fprint(os.Stderr, "Press Enter to open the menu...")
+			bufio.NewReader(os.Stdin).ReadString('\n')
+		}
 		menu.InitTUI()
 		return menu.RunInteractive()
 	},

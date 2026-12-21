@@ -3,6 +3,8 @@ package actions
 import (
 	"errors"
 	"fmt"
+
+	"github.com/net2share/dnstm/internal/config"
 )
 
 // Common errors for action handling.
@@ -89,9 +91,13 @@ func WrapError(err error, message, hint string) *ActionError {
 
 // TunnelNotFoundError creates a tunnel not found error.
 func TunnelNotFoundError(tag string) *ActionError {
+	hint := "Use 'dnstm tunnel list' to see available tunnels"
+	if config.IsReservedTag(tag) {
+		hint = fmt.Sprintf("dnstm now reserves '%s', so an upgrade renamed a tunnel of that tag to '%s-tunnel'. %s", tag, tag, hint)
+	}
 	return &ActionError{
 		Message: fmt.Sprintf("tunnel '%s' not found", tag),
-		Hint:    "Use 'dnstm tunnel list' to see available tunnels",
+		Hint:    hint,
 		Err:     ErrTunnelNotFound,
 	}
 }

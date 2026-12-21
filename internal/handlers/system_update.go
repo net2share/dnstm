@@ -4,11 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/binary"
+	"github.com/net2share/dnstm/internal/syscmd"
 	"github.com/net2share/dnstm/internal/updater"
 	"github.com/net2share/dnstm/internal/version"
 	"github.com/net2share/go-corelib/tui"
@@ -211,7 +211,9 @@ func displayUpdateReport(ctx *actions.Context, report *updater.UpdateReport) {
 // runNewUpgrades runs the upgrade steps of the new dnstm binary, which
 // bring this server in line with it, and shows what they report.
 func runNewUpgrades(ctx *actions.Context) error {
-	out, err := exec.Command(binary.DnstmPath, "apply-upgrades").CombinedOutput()
+	// In its own process group, like every child: a held signal must not
+	// reach it.
+	out, err := syscmd.Command(binary.DnstmPath, "apply-upgrades").CombinedOutput()
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		if line != "" {
 			ctx.Output.Println(line)

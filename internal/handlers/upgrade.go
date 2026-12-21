@@ -4,13 +4,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
 	"github.com/net2share/dnstm/internal/actions"
+	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/dnsrouter"
 	"github.com/net2share/dnstm/internal/proxy"
@@ -30,8 +33,24 @@ var upgradeSteps = []upgradeStep{
 
 type upgradeStep struct {
 	name string
-	run  func(out actions.OutputWriter) error
+	run  func(out UpgradeOutput) error
 }
+
+// UpgradeOutput receives what upgrade steps report.
+type UpgradeOutput interface {
+	Status(msg string)
+	Info(msg string)
+}
+
+// NoteWriter is an UpgradeOutput that writes plain lines, so upgrade notes
+// can go to stderr and never mix with a command's output (config export).
+type NoteWriter struct {
+	W     io.Writer
+	Wrote bool
+}
+
+func (n *NoteWriter) Status(msg string) { n.Wrote = true; fmt.Fprintln(n.W, "• "+msg) }
+func (n *NoteWriter) Info(msg string)   { n.Wrote = true; fmt.Fprintln(n.W, "ℹ "+msg) }
 
 // upgradeStatePath records how many upgrade steps have run. A server set up
 // before upgrade steps existed has none.
@@ -42,10 +61,11 @@ type upgradeState struct {
 }
 
 // RunPendingUpgrades runs the upgrade steps this server has not run yet. It
-// does nothing unless dnstm is installed and this is root. Signals are held
+// does nothing unless dnstm is installed, this is root, and this binary is
+// the installed one: the steps set up services that run it. Signals are held
 // while steps run; RaiseHeldSignal delivers one afterwards.
-func RunPendingUpgrades(out actions.OutputWriter) error {
-	if os.Geteuid() != 0 || !config.ConfigExists() {
+func RunPendingUpgrades(out UpgradeOutput) error {
+	if os.Geteuid() != 0 || !config.ConfigExists() || !isInstalledBinary() {
 		return nil
 	}
 	// Another dnstm may be upgrading: wait for it.
@@ -54,8 +74,11 @@ func RunPendingUpgrades(out actions.OutputWriter) error {
 		return err
 	}
 	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return err
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		out.Info("Waiting for another dnstm to finish upgrading this server...")
+		if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+			return err
+		}
 	}
 
 	applied, err := upgradesApplied()
@@ -75,6 +98,17 @@ func RunPendingUpgrades(out actions.OutputWriter) error {
 	return nil
 }
 
+// isInstalledBinary reports whether this process runs binary.DnstmPath.
+func isInstalledBinary() bool {
+	exe, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	self, err1 := os.Stat(exe)
+	installed, err2 := os.Stat(binary.DnstmPath)
+	return err1 == nil && err2 == nil && os.SameFile(self, installed)
+}
+
 // MarkUpgradesApplied records every upgrade step as run: a new install has
 // nothing to upgrade.
 func MarkUpgradesApplied() error {
@@ -82,68 +116,113 @@ func MarkUpgradesApplied() error {
 }
 
 func upgradesApplied() (int, error) {
-	data, err := os.ReadFile(upgradeStatePath)
-	if errors.Is(err, fs.ErrNotExist) {
-		return 0, nil
-	}
-	if err != nil {
-		return 0, err
-	}
 	var st upgradeState
-	if err := json.Unmarshal(data, &st); err != nil {
-		return 0, fmt.Errorf("%s: %w", upgradeStatePath, err)
+	found, err := readJSON(upgradeStatePath, &st)
+	if err != nil || !found {
+		return 0, err
 	}
 	return st.Applied, nil
 }
 
 func saveUpgradesApplied(n int) error {
-	data, err := json.Marshal(upgradeState{Applied: n})
+	return writeJSON(upgradeStatePath, upgradeState{Applied: n})
+}
+
+// readJSON reads path into v; a missing file is not an error.
+func readJSON(path string, v any) (found bool, err error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := json.Unmarshal(data, v); err != nil {
+		return false, fmt.Errorf("%s: %w", path, err)
+	}
+	return true, nil
+}
+
+func writeJSON(path string, v any) error {
+	data, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	tmp := upgradeStatePath + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, upgradeStatePath)
+	return config.WriteFileAtomic(path, append(data, '\n'), 0644)
 }
+
+// tunnelRename is one tunnel of a rename, with its unit's state before.
+type tunnelRename struct {
+	Old, New         string
+	Running, Enabled bool
+}
+
+// renamePlanPath holds a rename in progress, so a retry finishes it with the
+// same tags and unit states.
+var renamePlanPath = filepath.Join(config.ConfigDir, "upgrade-renames.json")
 
 // renameReservedTunnels gives a new tag to tunnels whose tag dnstm now
 // reserves for its own services (tunnel units are dnstm-<tag>).
-func renameReservedTunnels(out actions.OutputWriter) error {
+func renameReservedTunnels(out UpgradeOutput) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
-	renames := make(map[string]string)
-	for _, t := range cfg.Tunnels {
-		if config.IsReservedTag(t.Tag) {
-			renames[t.Tag] = freeTunnelTag(cfg, t.Tag+"-tunnel", renames)
+	var plan []tunnelRename
+	found, err := readJSON(renamePlanPath, &plan)
+	if err != nil {
+		return err
+	}
+	if !found {
+		if plan = planRenames(cfg); len(plan) == 0 {
+			return nil
+		}
+		if err := writeJSON(renamePlanPath, plan); err != nil {
+			return err
 		}
 	}
-	if len(renames) == 0 {
-		return nil
+	if err := applyRenames(out, cfg, plan); err != nil {
+		return err
 	}
-	return renameTunnels(out, cfg, renames)
+	return os.Remove(renamePlanPath)
 }
 
-// freeTunnelTag returns base, or base-2, base-3, ..., whichever no tunnel,
-// pending rename or tunnel directory uses.
-func freeTunnelTag(cfg *config.Config, base string, renames map[string]string) string {
-	taken := func(tag string) bool {
-		if cfg.GetTunnelByTag(tag) != nil {
-			return true
+// unitRunState reports whether a unit is running and enabled; a seam for tests.
+var unitRunState = func(unit string) (running, enabled bool) {
+	return service.IsServiceRunning(unit), service.IsServiceEnabled(unit)
+}
+
+// planRenames picks a new tag for each tunnel with a reserved tag, and
+// records its unit's state.
+func planRenames(cfg *config.Config) []tunnelRename {
+	var plan []tunnelRename
+	for _, t := range cfg.Tunnels {
+		if !config.IsReservedTag(t.Tag) {
+			continue
 		}
-		for _, v := range renames {
-			if v == tag {
-				return true
-			}
+		taken := func(tag string) bool {
+			return cfg.GetTunnelByTag(tag) != nil || slices.ContainsFunc(plan, func(r tunnelRename) bool { return r.New == tag })
 		}
+		running, enabled := unitRunState(router.GetServiceName(t.Tag))
+		plan = append(plan, tunnelRename{
+			Old:     t.Tag,
+			New:     freeTunnelTag(t.Tag+"-tunnel", taken),
+			Running: running,
+			Enabled: enabled,
+		})
+	}
+	return plan
+}
+
+// freeTunnelTag returns base, or base-2, base-3, ..., whichever is not taken
+// and has no tunnel directory (an orphaned one must not be reused).
+func freeTunnelTag(base string, taken func(string) bool) string {
+	free := func(tag string) bool {
 		_, err := os.Stat(filepath.Join(config.TunnelsDir, tag))
-		return err == nil
+		return !taken(tag) && errors.Is(err, fs.ErrNotExist)
 	}
 	tag := base
-	for i := 2; taken(tag); i++ {
+	for i := 2; !free(tag); i++ {
 		tag = fmt.Sprintf("%s-%d", base, i)
 	}
 	return tag
@@ -171,105 +250,160 @@ func retagTunnel(t *config.TunnelConfig, tag string) {
 	}
 }
 
-// renameTunnels renames tunnels (old tag to new): their config, directory
-// and unit, which keeps its enabled and running state. Clients do not see
-// tags, so they are unaffected.
-func renameTunnels(out actions.OutputWriter, cfg *config.Config, renames map[string]string) error {
-	type unitState struct{ running, enabled bool }
-	states := make(map[string]unitState, len(renames))
-	for old := range renames {
-		unit := router.GetServiceName(old)
-		states[old] = unitState{service.IsServiceRunning(unit), service.IsServiceEnabled(unit)}
-	}
-
-	// Rename in the config first, and check the result before changing
-	// anything on the system.
-	for i := range cfg.Tunnels {
-		if tag, ok := renames[cfg.Tunnels[i].Tag]; ok {
-			retagTunnel(&cfg.Tunnels[i], tag)
+// applyRenames carries out a rename plan: config, key directories, then
+// units, which keep their enabled and running state. Each part skips what
+// an earlier attempt did. Clients do not see tags, so they are unaffected.
+func applyRenames(out UpgradeOutput, cfg *config.Config, plan []tunnelRename) error {
+	changed := false
+	for _, r := range plan {
+		if t := cfg.GetTunnelByTag(r.Old); t != nil {
+			retagTunnel(t, r.New)
+			changed = true
+		}
+		if cfg.Route.Active == r.Old {
+			cfg.Route.Active = r.New
+		}
+		if cfg.Route.Default == r.Old {
+			cfg.Route.Default = r.New
 		}
 	}
-	if tag, ok := renames[cfg.Route.Active]; ok {
-		cfg.Route.Active = tag
+	if changed {
+		if err := cfg.Validate(); err != nil {
+			return fmt.Errorf("the config with tunnels renamed is invalid: %w", err)
+		}
 	}
-	if tag, ok := renames[cfg.Route.Default]; ok {
-		cfg.Route.Default = tag
+	for _, r := range plan {
+		oldDir := filepath.Join(config.TunnelsDir, r.Old)
+		if _, err := os.Stat(oldDir); err == nil {
+			if err := os.Rename(oldDir, filepath.Join(config.TunnelsDir, r.New)); err != nil {
+				return fmt.Errorf("failed to move the keys of tunnel %s: %w", r.Old, err)
+			}
+		}
 	}
-	if err := cfg.Validate(); err != nil {
-		return fmt.Errorf("the config with tunnels renamed is invalid: %w", err)
+	if changed {
+		if err := cfg.Save(); err != nil {
+			return err
+		}
 	}
 
-	for old, tag := range renames {
-		// A tunnel tagged dnsrouter shared its unit with the DNS router,
-		// which keeps it.
-		if unit := router.GetServiceName(old); unit != dnsrouter.ServiceName {
-			if states[old].running {
-				if err := service.StopService(unit); err != nil {
-					return fmt.Errorf("failed to stop %s: %w", unit, err)
+	routerUnitRestored := false
+	for _, r := range plan {
+		oldUnit := router.GetServiceName(r.Old)
+		switch {
+		case oldUnit == dnsrouter.ServiceName:
+			// The tunnel's unit had replaced the DNS router's: stop it and
+			// put the router's back.
+			if service.IsServiceRunning(oldUnit) {
+				if err := service.StopService(oldUnit); err != nil {
+					return fmt.Errorf("failed to stop %s: %w", oldUnit, err)
 				}
 			}
-			if err := service.RemoveService(unit); err != nil {
+			if err := dnsrouter.NewService().CreateService(); err != nil {
+				return err
+			}
+			routerUnitRestored = true
+		case service.IsServiceInstalled(oldUnit):
+			if service.IsServiceRunning(oldUnit) {
+				if err := service.StopService(oldUnit); err != nil {
+					return fmt.Errorf("failed to stop %s: %w", oldUnit, err)
+				}
+			}
+			if err := service.RemoveService(oldUnit); err != nil {
 				return err
 			}
 		}
-		err := os.Rename(filepath.Join(config.TunnelsDir, old), filepath.Join(config.TunnelsDir, tag))
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("failed to move the keys of tunnel %s: %w", old, err)
-		}
-	}
-	if err := cfg.Save(); err != nil {
-		return err
-	}
 
-	for old, tag := range renames {
-		t := cfg.GetTunnelByTag(tag)
+		t := cfg.GetTunnelByTag(r.New)
+		if t == nil {
+			return fmt.Errorf("tunnel %s (was %s) is not in the config", r.New, r.Old)
+		}
 		backend := cfg.GetBackendByTag(t.Backend)
 		if backend == nil {
 			return actions.BackendNotFoundError(t.Backend)
 		}
 		if err := createTunnelService(t, backend, tunnelServiceMode(cfg, t)); err != nil {
-			return fmt.Errorf("tunnel %s: %w", tag, err)
+			return fmt.Errorf("tunnel %s: %w", r.New, err)
 		}
-		unit := router.GetServiceName(tag)
-		if states[old].enabled {
+		unit := router.GetServiceName(r.New)
+		if r.Enabled {
 			if err := service.EnableService(unit); err != nil {
 				return err
 			}
 		}
-		if states[old].running {
+		if r.Running {
 			if err := service.StartService(unit); err != nil {
 				return err
 			}
 		}
-		out.Status(fmt.Sprintf("Renamed tunnel %s to %s: dnstm now reserves '%s' for its own services. Clients are unaffected.", old, tag, old))
+		out.Status(fmt.Sprintf("Renamed tunnel %s to %s: dnstm now reserves '%s' for its own services. Clients are unaffected.", r.Old, r.New, r.Old))
 	}
-	// The DNS router reads the tunnels from the config when it starts.
-	if !cfg.IsSingleMode() && service.IsServiceRunning(dnsrouter.ServiceName) {
-		return service.RestartService(dnsrouter.ServiceName)
+
+	// The DNS router reads the tunnels from the config when it starts; in
+	// single mode it does not run.
+	svc := dnsrouter.NewService()
+	switch {
+	case cfg.IsSingleMode() && routerUnitRestored:
+		return svc.Disable()
+	case cfg.IsSingleMode():
+		return nil
+	case routerUnitRestored || svc.IsActive():
+		if err := svc.Enable(); err != nil {
+			return err
+		}
+		return svc.Restart()
 	}
 	return nil
 }
 
 // replaceMicrosocks moves the socks backend from microsocks to the built-in
-// proxy, on the same port with the same credentials (or none), running if
-// microsocks was.
-func replaceMicrosocks(out actions.OutputWriter) error {
+// proxy, on the same port with the same credentials (or none), running and
+// enabled as microsocks was. microsocks stays until the built-in proxy has
+// started and stayed up.
+func replaceMicrosocks(out UpgradeOutput) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
-	// Rewritten as the proxy needs it: readable by the dnstm group only.
+	// microsocks listened on 127.0.0.1:<proxy port>, whatever the backend
+	// said; the built-in proxy listens on the backend's address.
+	b := cfg.GetBackendByTag(config.BuiltinSocksTag)
+	if b != nil && b.IsBuiltinSocks() && cfg.Proxy.Port != 0 {
+		b.Address = fmt.Sprintf("127.0.0.1:%d", cfg.Proxy.Port)
+	}
+	// Saved as the proxy needs it: readable by the dnstm group only.
 	if err := cfg.Save(); err != nil {
 		return err
 	}
 
 	if proxy.MicrosocksInstalled() {
-		running := proxy.MicrosocksRunning()
+		running, enabled := proxy.MicrosocksRunning(), proxy.MicrosocksEnabled()
 		if err := proxy.CreateService(); err != nil {
 			return err
 		}
-		// Enabled before microsocks goes, so a retry knows to start it.
+		// The two share the port. Even if microsocks was stopped, start
+		// the built-in proxy once to check it works.
 		if running {
+			if err := proxy.StopMicrosocks(); err != nil {
+				return err
+			}
+		}
+		err := service.StartService(proxy.ServiceName)
+		if err == nil {
+			err = checkRunning([]string{proxy.ServiceName})
+		}
+		if err != nil {
+			_ = service.StopService(proxy.ServiceName)
+			if running {
+				_ = proxy.StartMicrosocks()
+			}
+			return fmt.Errorf("the built-in SOCKS proxy did not start, so microsocks stays: %w", err)
+		}
+		if !running {
+			if err := service.StopService(proxy.ServiceName); err != nil {
+				return err
+			}
+		}
+		if running || enabled {
 			if err := service.EnableService(proxy.ServiceName); err != nil {
 				return err
 			}
@@ -281,8 +415,12 @@ func replaceMicrosocks(out actions.OutputWriter) error {
 		if !running {
 			state = "stopped, as microsocks was"
 		}
-		out.Status(fmt.Sprintf("Replaced microsocks with the built-in SOCKS proxy on port %d (%s)", cfg.Proxy.Port, state))
-		if b := cfg.GetBackendByTag(config.BuiltinSocksTag); b != nil && !b.HasSocksAuth() {
+		where := fmt.Sprintf("port %d", cfg.Proxy.Port)
+		if b != nil {
+			where = b.Address
+		}
+		out.Status(fmt.Sprintf("Replaced microsocks with the built-in SOCKS proxy on %s (%s)", where, state))
+		if b != nil && !b.HasSocksAuth() {
 			out.Info("SOCKS authentication is off, as before. To require it: dnstm backend auth -t socks --user USER --password PASSWORD")
 		}
 	}
@@ -291,9 +429,6 @@ func replaceMicrosocks(out actions.OutputWriter) error {
 		if err := m.Save(); err != nil {
 			return err
 		}
-	}
-	if proxy.IsInstalled() && service.IsServiceEnabled(proxy.ServiceName) && !proxy.IsRunning() {
-		return proxy.Start()
 	}
 	return nil
 }

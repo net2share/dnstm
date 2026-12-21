@@ -52,11 +52,35 @@ func TestRetagTunnel(t *testing.T) {
 func TestFreeTunnelTag(t *testing.T) {
 	td := useTempTunnelsDir(t)
 	cfg := &config.Config{Tunnels: []config.TunnelConfig{dnsttTunnel("socks", ""), dnsttTunnel("socks-tunnel", "")}}
+	taken := func(tag string) bool { return cfg.GetTunnelByTag(tag) != nil }
 	os.MkdirAll(filepath.Join(td, "socks-tunnel-2"), 0750) // an orphaned directory
-	if got := freeTunnelTag(cfg, "socks-tunnel", nil); got != "socks-tunnel-3" {
+	if got := freeTunnelTag("socks-tunnel", taken); got != "socks-tunnel-3" {
 		t.Errorf("got %s, want socks-tunnel-3", got)
 	}
-	if got := freeTunnelTag(cfg, "x-tunnel", map[string]string{"x": "x-tunnel"}); got != "x-tunnel-2" {
-		t.Errorf("a pending rename's tag was reused: %s", got)
+}
+
+func TestPlanRenamesSurvivesARetry(t *testing.T) {
+	useTempTunnelsDir(t)
+	renamePlanPath = filepath.Join(t.TempDir(), "upgrade-renames.json")
+	oldState := unitRunState
+	unitRunState = func(string) (bool, bool) { return false, false }
+	t.Cleanup(func() {
+		renamePlanPath = filepath.Join(config.ConfigDir, "upgrade-renames.json")
+		unitRunState = oldState
+	})
+
+	cfg := &config.Config{Tunnels: []config.TunnelConfig{dnsttTunnel("socks", ""), dnsttTunnel("dnsrouter", ""), dnsttTunnel("t1", "")}}
+	plan := planRenames(cfg)
+	if len(plan) != 2 || plan[0].New != "socks-tunnel" || plan[1].New != "dnsrouter-tunnel" {
+		t.Fatalf("plan: %+v", plan)
+	}
+	// A retry reads the plan saved before anything changed, not a new one.
+	plan[0].Running, plan[0].Enabled = true, true
+	if err := writeJSON(renamePlanPath, plan); err != nil {
+		t.Fatal(err)
+	}
+	var again []tunnelRename
+	if found, err := readJSON(renamePlanPath, &again); err != nil || !found || again[0] != plan[0] {
+		t.Errorf("saved plan: %+v, %v, %v", again, found, err)
 	}
 }

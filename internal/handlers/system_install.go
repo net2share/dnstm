@@ -26,6 +26,8 @@ func init() {
 // HandleInstall performs system installation.
 func HandleInstall(ctx *actions.Context) error {
 	force := ctx.GetBool("force")
+	// A reinstall keeps the upgrade state: steps that failed must still run.
+	newInstall := !router.IsInitialized()
 
 	// Check if already installed
 	if router.IsInitialized() && !force {
@@ -142,9 +144,11 @@ func HandleInstall(ctx *actions.Context) error {
 	if err := createVersionManifest(ctx); err != nil {
 		ctx.Output.Warning("Failed to create version manifest: " + err.Error())
 	}
-	// This install is current: no upgrade step applies to it.
-	if err := MarkUpgradesApplied(); err != nil {
-		ctx.Output.Warning("Failed to record the upgrade state: " + err.Error())
+	// A new install is current: no upgrade step applies to it.
+	if newInstall {
+		if err := MarkUpgradesApplied(); err != nil {
+			ctx.Output.Warning("Failed to record the upgrade state: " + err.Error())
+		}
 	}
 
 	ctx.Output.Success("Installation complete!")

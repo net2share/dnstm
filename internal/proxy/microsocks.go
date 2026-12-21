@@ -26,13 +26,31 @@ func MicrosocksRunning() bool {
 	return service.IsServiceRunning(microsocksService)
 }
 
+// MicrosocksEnabled reports whether microsocks starts at boot.
+func MicrosocksEnabled() bool {
+	return service.IsServiceEnabled(microsocksService)
+}
+
+// StopMicrosocks stops microsocks.
+func StopMicrosocks() error {
+	if err := service.StopService(microsocksService); err != nil {
+		return fmt.Errorf("failed to stop microsocks: %w", err)
+	}
+	return nil
+}
+
+// StartMicrosocks starts microsocks again.
+func StartMicrosocks() error {
+	return service.StartService(microsocksService)
+}
+
 // RemoveMicrosocks stops and removes the microsocks unit and binary, if
 // present.
 func RemoveMicrosocks() error {
 	if MicrosocksInstalled() {
 		if MicrosocksRunning() {
-			if err := service.StopService(microsocksService); err != nil {
-				return fmt.Errorf("failed to stop microsocks: %w", err)
+			if err := StopMicrosocks(); err != nil {
+				return err
 			}
 		}
 		if err := service.RemoveService(microsocksService); err != nil {

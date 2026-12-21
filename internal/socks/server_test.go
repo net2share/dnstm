@@ -3,11 +3,14 @@ package socks
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"net/netip"
+	"os"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -417,5 +420,40 @@ func TestRelayIdleTimeout(t *testing.T) {
 	}
 	if d := time.Since(start); d > 3*time.Second {
 		t.Errorf("relay closed after %v of silence", d)
+	}
+}
+
+// trickleConn accepts at most step bytes per Write, then reports a write
+// timeout, as a socket whose peer drains slowly does; with step 0 it
+// accepts nothing.
+type trickleConn struct {
+	net.Conn
+	step int
+	got  []byte
+}
+
+func (c *trickleConn) SetWriteDeadline(time.Time) error { return nil }
+
+func (c *trickleConn) Write(b []byte) (int, error) {
+	n := min(len(b), c.step)
+	c.got = append(c.got, b[:n]...)
+	if n < len(b) {
+		return n, os.ErrDeadlineExceeded
+	}
+	return n, nil
+}
+
+func TestWriteAllKeepsASlowReader(t *testing.T) {
+	var last atomic.Int64
+	slow := &trickleConn{step: 100}
+	payload := bytes.Repeat([]byte("x"), relayBufSize)
+	if err := writeAll(slow, payload, &last); err != nil || !bytes.Equal(slow.got, payload) {
+		t.Errorf("a peer accepting a little at a time: %v, %d of %d bytes", err, len(slow.got), len(payload))
+	}
+	if last.Load() == 0 {
+		t.Error("progress did not count as activity")
+	}
+	if err := writeAll(&trickleConn{step: 0}, payload, &last); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("a peer accepting nothing: %v, want the write timeout", err)
 	}
 }

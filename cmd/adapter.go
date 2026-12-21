@@ -85,7 +85,9 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 
 	// Set up the run function
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		runPendingUpgrades()
+		if action.ID != actions.ActionUninstall {
+			runPendingUpgrades()
+		}
 
 		// Check root requirement
 		if action.RequiresRoot {

@@ -26,8 +26,8 @@ import (
 // Defaults for Server fields left zero. The default MaxConns depends on the
 // server's memory (DefaultMaxConns).
 const (
-	DefaultMaxHandshakes    = 256
-	DefaultHandshakeTimeout = 10 * time.Second
+	DefaultMaxHandshakes    = 1024
+	DefaultHandshakeTimeout = 30 * time.Second // two round trips of a slow tunnel
 	DefaultDialTimeout      = 30 * time.Second
 )
 
@@ -39,7 +39,10 @@ var (
 	// for writing may stay idle in the other direction.
 	halfCloseIdle = 2 * time.Minute
 	// writeTimeout ends a relay whose peer accepts no data for this long.
-	writeTimeout = 2 * time.Minute
+	// Over loopback the kernel reopens a full window only once about 64 KiB
+	// is free, so a tunnel draining a stream slowly can accept nothing for
+	// minutes while still reading.
+	writeTimeout = 10 * time.Minute
 )
 
 const relayBufSize = 16 << 10
@@ -82,8 +85,8 @@ type Server struct {
 	MaxHandshakes    int
 	HandshakeTimeout time.Duration
 	DialTimeout      time.Duration
-	// Logf receives one line per refused or failed connection. It should
-	// rate-limit; nil discards.
+	// Logf receives one line per refused or failed connection, without the
+	// destination. It should rate-limit; nil discards.
 	Logf func(kind, format string, args ...any)
 
 	// allowed decides whether a destination may be dialled; nil means
@@ -91,6 +94,8 @@ type Server struct {
 	allowed func(netip.Addr) bool
 
 	mu          sync.Mutex
+	ctx         context.Context // cancelled by Close, ending pending dials
+	cancel      context.CancelFunc
 	ln          net.Listener
 	conns       map[net.Conn]struct{}
 	handshaking *list.List // of net.Conn, oldest first
@@ -108,6 +113,7 @@ func (s *Server) Serve(ln net.Listener) error {
 		return errors.New("socks: server closed or already serving")
 	}
 	s.ln = ln
+	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.conns = make(map[net.Conn]struct{})
 	s.handshaking = list.New()
 	s.mu.Unlock()
@@ -161,6 +167,7 @@ func (s *Server) Close() error {
 	var err error
 	if s.ln != nil {
 		err = s.ln.Close()
+		s.cancel()
 	}
 	for c := range s.conns {
 		c.Close()
@@ -237,7 +244,8 @@ func (s *Server) handle(c net.Conn) {
 	c.SetWriteDeadline(time.Now().Add(writeTimeout))
 	target, err := s.dial(host, port)
 	if err != nil {
-		reply(c, replyCode(err))
+		code := replyCode(err)
+		reply(c, code)
 		kind := "dial"
 		if errors.Is(err, errBlocked) {
 			kind = "blocked"
@@ -245,7 +253,8 @@ func (s *Server) handle(c net.Conn) {
 				s.logf("ifaddrs", "cannot list this server's addresses: %v", lerr)
 			}
 		}
-		s.logf(kind, "%s: %q port %s: %v", c.RemoteAddr(), host, port, err)
+		// Destinations are not logged: they would record where users go.
+		s.logf(kind, "%s: connect refused: %s", c.RemoteAddr(), replyText[code])
 		return
 	}
 	defer target.Close()
@@ -404,9 +413,17 @@ func (s *Server) dial(host, port string) (net.Conn, error) {
 			return nil
 		},
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(s.ctx, timeout)
 	defer cancel()
 	return d.DialContext(ctx, "tcp", net.JoinHostPort(host, port))
+}
+
+var replyText = map[byte]string{
+	repGeneralFailure:     "connection failed",
+	repNotAllowed:         "destination not allowed",
+	repNetworkUnreachable: "network unreachable",
+	repHostUnreachable:    "host unreachable or unknown",
+	repConnectionRefused:  "connection refused by the destination",
 }
 
 // replyCode maps a dial error to a SOCKS reply code.
@@ -458,8 +475,7 @@ func relay(client, target net.Conn) {
 			n, err := src.Read(buf)
 			if n > 0 {
 				last.Store(time.Now().UnixNano())
-				dst.SetWriteDeadline(time.Now().Add(writeTimeout))
-				if _, werr := dst.Write(buf[:n]); werr != nil {
+				if werr := writeAll(dst, buf[:n], &last); werr != nil {
 					errc <- werr
 					return
 				}
@@ -493,4 +509,21 @@ func relay(client, target net.Conn) {
 	client.SetReadDeadline(deadline)
 	target.SetReadDeadline(deadline)
 	<-errc
+}
+
+// writeAll writes b to dst, failing only if dst accepts nothing for
+// writeTimeout: a peer that drains a slow tunnel keeps the relay up.
+func writeAll(dst net.Conn, b []byte, last *atomic.Int64) error {
+	for len(b) > 0 {
+		dst.SetWriteDeadline(time.Now().Add(writeTimeout))
+		n, err := dst.Write(b)
+		b = b[n:]
+		if n > 0 {
+			last.Store(time.Now().UnixNano())
+		}
+		if err != nil && !(n > 0 && errors.Is(err, os.ErrDeadlineExceeded)) {
+			return err
+		}
+	}
+	return nil
 }

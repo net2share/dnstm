@@ -75,7 +75,7 @@
 
 ### SOCKS5 Backend
 
-Forward traffic to a SOCKS5 proxy. The built-in `socks` backend is served by dnstm itself (the `dnstm-socks` service, `dnstm socks serve`), which reads its address and credentials from this file and cannot read the tunnels' keys. It allows only CONNECT and refuses destinations on the server and in private and special-purpose ranges (loopback, link-local and cloud metadata, RFC 1918, CGNAT, ULA, non-global IPv6 and similar), checked on the address it connects to. A connection with no data either way for 10 minutes is closed. Install picks a free loopback port and generates a user and password:
+Forward traffic to a SOCKS5 proxy. The built-in `socks` backend is served by dnstm itself (the `dnstm-socks` service, `dnstm socks serve`), which reads its address and credentials from this file; `/etc/dnstm/tunnels` is hidden from it. It allows only CONNECT and refuses destinations on the server and in private and special-purpose ranges (loopback, link-local and cloud metadata, RFC 1918, CGNAT, ULA, non-global IPv6 and similar), checked on the address it connects to. A connection with no data either way for 10 minutes is closed. Install picks a free loopback port and generates a user and password:
 
 ```json
 {
