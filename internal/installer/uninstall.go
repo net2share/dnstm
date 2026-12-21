@@ -1,18 +1,33 @@
 package installer
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
+	"slices"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/dnsrouter"
 	"github.com/net2share/dnstm/internal/network"
 	"github.com/net2share/dnstm/internal/proxy"
+	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/system"
 )
 
-// PerformFullUninstall removes all dnstm components from the system.
+// transportBinaries are the binaries install puts in /usr/local/bin.
+var transportBinaries = []string{
+	"/usr/local/bin/dnstt-server",
+	"/usr/local/bin/slipstream-server",
+	"/usr/local/bin/ssserver",
+	"/usr/local/bin/sshtun-user",
+	"/usr/local/bin/vaydns-server",
+}
+
+// PerformFullUninstall removes all dnstm components from the system. Every
+// step runs even if an earlier one failed; the failures are reported at the
+// end.
 func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error {
-	// Start progress view in interactive mode
 	if isInteractive {
 		output.BeginProgress("Uninstall")
 	} else {
@@ -21,65 +36,56 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 
 	output.Info("Performing full uninstall...")
 
-	totalSteps := 7
-	currentStep := 0
-
-	// Step 1: Remove all tunnels (stops, disables, removes services)
-	currentStep++
-	output.Step(currentStep, totalSteps, "Removing all tunnels...")
-	cleanupResult := CleanupTunnelsAndRouter(false) // Don't remove dirs, will be done with /etc/dnstm
-	_ = cleanupResult                               // Result used for logging if needed
-	output.Status("Tunnels removed")
-
-	// Step 2: Remove DNS router service
-	currentStep++
-	output.Step(currentStep, totalSteps, "Removing DNS router service...")
-	svc := dnsrouter.NewService()
-	svc.Stop()
-	svc.Remove()
-	output.Status("DNS router service removed")
-
-	// Step 3: Remove the SOCKS proxy service
-	currentStep++
-	output.Step(currentStep, totalSteps, "Removing SOCKS proxy service...")
-	proxy.Remove()
-	proxy.RemoveMicrosocks() // left by older versions on servers not yet upgraded
-	output.Status("SOCKS proxy service removed")
-
-	// Step 4: Remove /etc/dnstm entirely
-	currentStep++
-	output.Step(currentStep, totalSteps, "Removing configuration directory...")
-	os.RemoveAll("/etc/dnstm")
-	output.Status("Configuration removed")
-
-	// Step 5: Remove dnstm user
-	currentStep++
-	output.Step(currentStep, totalSteps, "Removing dnstm user...")
-	system.RemoveDnstmUser()
-	output.Status("User removed")
-
-	// Step 6: Remove transport binaries
-	currentStep++
-	output.Step(currentStep, totalSteps, "Removing transport binaries...")
-	binaries := []string{
-		"/usr/local/bin/dnstt-server",
-		"/usr/local/bin/slipstream-server",
-		"/usr/local/bin/ssserver",
-		"/usr/local/bin/sshtun-user",
-		"/usr/local/bin/vaydns-server",
+	var errs []error
+	report := func(done string, what string, err error) {
+		if err != nil {
+			output.Warning(fmt.Sprintf("%s: %v", what, err))
+			errs = append(errs, fmt.Errorf("%s: %w", what, err))
+			return
+		}
+		output.Status(done)
 	}
-	for _, bin := range binaries {
-		if _, err := os.Stat(bin); err == nil {
-			os.Remove(bin)
+	const totalSteps = 7
+
+	// Tunnels are found by their unit files, not the config, which may be
+	// missing or unreadable.
+	output.Step(1, totalSteps, "Removing all tunnels...")
+	report("Tunnels removed", "tunnels", removeTunnelUnits())
+
+	output.Step(2, totalSteps, "Removing DNS router service...")
+	report("DNS router service removed", "DNS router service", dnsrouter.NewService().Remove())
+
+	output.Step(3, totalSteps, "Removing SOCKS proxy service...")
+	// microsocks is left by older versions on servers not yet upgraded.
+	report("SOCKS proxy service removed", "SOCKS proxy service", errors.Join(proxy.Remove(), proxy.RemoveMicrosocks()))
+
+	output.Step(4, totalSteps, "Removing configuration directory...")
+	report("Configuration removed", "configuration", os.RemoveAll("/etc/dnstm"))
+
+	output.Step(5, totalSteps, "Removing dnstm user...")
+	report("User removed", "dnstm user", system.RemoveDnstmUser())
+
+	output.Step(6, totalSteps, "Removing transport binaries...")
+	var binErrs []error
+	for _, bin := range transportBinaries {
+		if err := os.Remove(bin); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			binErrs = append(binErrs, err)
 		}
 	}
-	output.Status("Binaries removed")
+	report("Binaries removed", "binaries", errors.Join(binErrs...))
 
-	// Step 7: Remove firewall rules
-	currentStep++
-	output.Step(currentStep, totalSteps, "Removing firewall rules...")
-	network.RemovePort53Rules()
-	output.Status("Firewall rules removed")
+	output.Step(7, totalSteps, "Removing firewall rules...")
+	report("Firewall rules removed", "firewall rules", network.RemovePort53Rules())
+
+	if err := errors.Join(errs...); err != nil {
+		err = fmt.Errorf("uninstall incomplete: %w", err)
+		if isInteractive {
+			output.Error(fmt.Sprintf("Failed: %v", err))
+			output.EndProgress()
+			return nil
+		}
+		return err
+	}
 
 	output.Success("Uninstallation complete!")
 	output.Info("All dnstm components have been removed.")
@@ -91,6 +97,29 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 	} else {
 		output.Println()
 	}
-
 	return nil
+}
+
+// removeTunnelUnits stops and removes every dnstm unit except the DNS router
+// and the SOCKS proxy, which have their own steps.
+func removeTunnelUnits() error {
+	names, err := service.InstalledServices("dnstm-")
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, name := range names {
+		if slices.Contains([]string{dnsrouter.ServiceName, proxy.ServiceName}, name) {
+			continue
+		}
+		if service.IsServiceRunning(name) {
+			if err := service.StopService(name); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", name, err))
+			}
+		}
+		if err := service.RemoveService(name); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+		}
+	}
+	return errors.Join(errs...)
 }

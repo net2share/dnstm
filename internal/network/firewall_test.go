@@ -197,9 +197,13 @@ func TestRemoveEndsWhenRulesNeverGo(t *testing.T) {
 	dir := iptablesHost(t)
 	t.Setenv("FAKE_FAIL_iptables_C", "0") // always "present"
 	t.Setenv("FAKE_FAIL_iptables_D", "0") // and every delete "succeeds"
-	within(t, RemovePort53Rules)
+	var err error
+	within(t, func() { err = RemovePort53Rules() })
 	if n := countCalls(t, dir, "iptables -w 5 -D"); n != 2*maxCopies {
 		t.Errorf("deleted %d times, want %d", n, 2*maxCopies)
+	}
+	if err == nil {
+		t.Error("rules that never go away were not reported")
 	}
 }
 
