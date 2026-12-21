@@ -3,7 +3,9 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/handlers"
@@ -139,6 +141,16 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 			}
 		}
 
+		// Check flag values the way the interactive form does.
+		for _, input := range action.Inputs {
+			if input.InteractiveOnly || !cmd.Flags().Changed(input.Name) {
+				continue
+			}
+			if err := checkFlagValue(ctx, input); err != nil {
+				return err
+			}
+		}
+
 		// Handle confirmation flag
 		if action.Confirm != nil && action.Confirm.ForceFlag != "" {
 			force, _ := cmd.Flags().GetBool(action.Confirm.ForceFlag)
@@ -194,4 +206,36 @@ func RegisterActionsWithRoot(root *cobra.Command) {
 	for _, cmd := range BuildAllCommands() {
 		root.AddCommand(cmd)
 	}
+}
+
+// checkFlagValue checks an explicitly set flag against the input's fixed
+// choices and validator, as the interactive form does.
+func checkFlagValue(ctx *actions.Context, input actions.InputField) error {
+	var value string
+	switch input.Type {
+	case actions.InputTypeText, actions.InputTypePassword, actions.InputTypeSelect:
+		value = ctx.GetString(input.Name)
+	case actions.InputTypeNumber:
+		value = strconv.Itoa(ctx.GetInt(input.Name))
+	default:
+		return nil
+	}
+
+	// Fixed choices only: choices that depend on the config (backend and
+	// tunnel tags) are checked by the handlers, with more specific errors.
+	if input.Type == actions.InputTypeSelect && len(input.Options) > 0 {
+		valid := make([]string, len(input.Options))
+		for i, o := range input.Options {
+			valid[i] = o.Value
+		}
+		if !slices.Contains(valid, value) {
+			return fmt.Errorf("invalid --%s %q (valid: %s)", input.Name, value, strings.Join(valid, ", "))
+		}
+	}
+	if input.Validate != nil && value != "" {
+		if err := input.Validate(value); err != nil {
+			return fmt.Errorf("invalid --%s: %w", input.Name, err)
+		}
+	}
+	return nil
 }

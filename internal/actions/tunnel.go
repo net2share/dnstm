@@ -420,6 +420,11 @@ func TunnelPicker(ctx *Context) (string, error) {
 func TransportOptions() []SelectOption {
 	return []SelectOption{
 		{
+			Label:       "VayDNS",
+			Value:       string(config.TransportVayDNS),
+			Description: "DNS tunnel with configurable record types (vaydns-server)",
+		},
+		{
 			Label:       "Slipstream",
 			Value:       string(config.TransportSlipstream),
 			Description: "High-performance DNS tunnel with TLS",
@@ -443,9 +448,8 @@ func BackendOptions(ctx *Context) []SelectOption {
 	var options []SelectOption
 
 	for _, b := range cfg.Backends {
-		// Check compatibility
-		if transport == config.TransportDNSTT && b.Type == config.BackendShadowsocks {
-			continue // DNSTT doesn't support shadowsocks
+		if transport != "" && config.CheckTransportBackend(transport, b.Type) != nil {
+			continue
 		}
 
 		typeName := config.GetBackendTypeDisplayName(b.Type)

@@ -106,9 +106,20 @@ func LoadOrDefault() (*Config, error) {
 	return cfg, nil
 }
 
-// Save writes the configuration to disk.
+// Save validates the configuration and writes it to the system location.
+// An invalid configuration is never written, so every command that reads the
+// config can rely on it being valid.
 func (c *Config) Save() error {
-	return c.SaveToPath(filepath.Join(ConfigDir, ConfigFile))
+	return c.saveValidated(filepath.Join(ConfigDir, ConfigFile))
+}
+
+// saveValidated validates the config and writes it to path; an invalid
+// config is never written.
+func (c *Config) saveValidated(path string) error {
+	if err := c.Validate(); err != nil {
+		return fmt.Errorf("invalid configuration: %w", err)
+	}
+	return c.SaveToPath(path)
 }
 
 // SaveToPath writes the configuration to a specific path.
