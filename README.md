@@ -245,7 +245,7 @@ Example `config.json` (certs/keys auto-generated when paths are omitted):
 
 ### Share with Client
 
-Generate a `dnst://` URL to share tunnel configuration with [dnstc](https://github.com/net2share/dnstc):
+Generate a `dnst://` URL ([dnst-url-spec](https://github.com/net2share/dnst-url-spec) v1.0) to share tunnel configuration with a client such as [dnstc](https://github.com/net2share/dnstc) (once it reads this format: net2share/dnstc#12):
 
 ```bash
 # SOCKS or Shadowsocks tunnel

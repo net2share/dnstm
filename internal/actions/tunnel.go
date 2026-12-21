@@ -205,6 +205,12 @@ func init() {
 				Type:        InputTypeBool,
 				Description: "Skip embedding certificate for Slipstream tunnels",
 			},
+			{
+				Name:        "readable",
+				Label:       "Readable URL",
+				Type:        InputTypeBool,
+				Description: "Print the human-readable URL form instead of the base64 one",
+			}, // the menu shows both forms
 		},
 	})
 
