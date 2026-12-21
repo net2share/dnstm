@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -102,44 +103,42 @@ func HandleUpdate(ctx *actions.Context) error {
 		ctx.Output.Status(msg)
 	}
 
-	// A dropped session or Ctrl-C must not stop the update between
-	// replacing binaries and restarting the services that use them.
-	defer holdSignals(heldSignals...)()
-
-	var restarted []string
-	// Perform dnstm self-update (if needed and not binaries-only)
+	// Downloads may be interrupted: what is on disk always matches the
+	// manifest. Each binary takes effect when its services restart.
+	var errs []error
+	var restart []string
+	selfUpdated := false
 	if report.DnstmUpdate != nil && !binariesOnly {
-		names, err := updater.PerformSelfUpdate(report.DnstmUpdate.Latest, statusFn)
-		restarted = append(restarted, names...)
-		if err != nil {
-			if ctx.IsInteractive {
-				ctx.Output.EndProgress()
-			}
-			return fmt.Errorf("self-update failed: %w", err)
+		if err := updater.PerformSelfUpdate(report.DnstmUpdate.Latest, statusFn); err != nil {
+			errs = append(errs, fmt.Errorf("self-update failed: %w", err))
+		} else {
+			selfUpdated = true
+			restart = append(restart, updater.DnstmServices()...)
 		}
 	}
-
-	// Perform binary updates (if needed and not self-only)
 	if len(report.BinaryUpdates) > 0 && !selfOnly {
-		names, err := updater.PerformBinaryUpdates(report.BinaryUpdates, statusFn)
-		restarted = append(restarted, names...)
+		affected, err := updater.InstallBinaryUpdates(report.BinaryUpdates, statusFn)
 		if err != nil {
-			if report.DnstmUpdate != nil && !binariesOnly {
-				ctx.Output.Info(fmt.Sprintf("dnstm itself was updated to %s; restart it to use the new version", report.DnstmUpdate.Latest))
-			}
-			if ctx.IsInteractive {
-				ctx.Output.EndProgress()
-			}
-			return fmt.Errorf("binary update failed: %w", err)
+			errs = append(errs, fmt.Errorf("binary update failed: %w", err))
 		}
+		restart = append(restart, affected...)
 	}
 
-	// A new binary that cannot start is reported, not hidden.
-	if err := checkRunning(restarted); err != nil {
+	// A dropped session or Ctrl-C must not stop the restarts halfway. A new
+	// binary that cannot start is reported, not hidden.
+	release := holdSignals(heldSignals...)
+	restarted, err := updater.RestartRunning(restart, statusFn)
+	errs = append(errs, err, checkRunning(restarted))
+	release()
+
+	if err := errors.Join(errs...); err != nil {
+		if selfUpdated {
+			ctx.Output.Info(fmt.Sprintf("dnstm itself was updated to %s; restart it to use the new version", report.DnstmUpdate.Latest))
+		}
 		if ctx.IsInteractive {
 			ctx.Output.EndProgress()
 		}
-		return fmt.Errorf("updated, but %w", err)
+		return err
 	}
 
 	ctx.Output.Success("Update completed successfully")

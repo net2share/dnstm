@@ -378,7 +378,9 @@ func IsSupported(binType BinaryType) bool {
 	if def.Platforms == nil {
 		return true
 	}
-	return slices.Contains(def.Platforms[runtime.GOOS], runtime.GOARCH)
+	// As binman: an OS listed without architectures means all of them.
+	arches, ok := def.Platforms[runtime.GOOS]
+	return ok && (arches == nil || slices.Contains(arches, runtime.GOARCH))
 }
 
 // ServerBinaries returns definitions for all server binaries (excluding client/test binaries).
