@@ -131,6 +131,19 @@ var lockWait = []string{"-w", "5"}
 // iptables cannot loop forever.
 const maxCopies = 100
 
+// chainReadable reports whether bin can list the INPUT chain. A held xtables
+// lock is an error: the chain is there, but busy.
+func chainReadable(bin string) (bool, error) {
+	out, err := syscmd.Command(bin, append(lockWait, "-S", "INPUT")...).CombinedOutput()
+	if err == nil {
+		return true, nil
+	}
+	if msg := strings.TrimSpace(string(out)); strings.Contains(msg, "xtables lock") {
+		return false, fmt.Errorf("%s: %s", bin, msg)
+	}
+	return false, nil
+}
+
 // iptablesPort53 adds the port-53 rules once, or removes every copy, for
 // IPv4 and (when the host has it) IPv6. It carries on past a failure so one
 // family cannot block the other, and saves only if something changed.
@@ -145,8 +158,14 @@ func iptablesPort53(add bool) error {
 		// container; then there is nothing to open. Likewise nothing can
 		// have been added where the chain cannot be read (an unprivileged
 		// container), so there is nothing to remove.
-		if (bin == "ip6tables" || !add) && syscmd.Command(bin, append(lockWait, "-S", "INPUT")...).Run() != nil {
-			continue
+		if bin == "ip6tables" || !add {
+			usable, err := chainReadable(bin)
+			if err != nil {
+				errs = append(errs, err)
+			}
+			if !usable {
+				continue
+			}
 		}
 		for _, rule := range port53Rules {
 			if add {

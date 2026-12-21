@@ -53,11 +53,11 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 	report("Tunnels removed", "tunnels", removeTunnelUnits())
 
 	output.Step(2, totalSteps, "Removing DNS router service...")
-	report("DNS router service removed", "DNS router service", dnsrouter.NewService().Remove())
+	report("DNS router service removed", "DNS router service", stopThenRemove(dnsrouter.ServiceName, dnsrouter.NewService().Remove))
 
 	output.Step(3, totalSteps, "Removing SOCKS proxy service...")
 	// microsocks is left by older versions on servers not yet upgraded.
-	report("SOCKS proxy service removed", "SOCKS proxy service", errors.Join(proxy.Remove(), proxy.RemoveMicrosocks()))
+	report("SOCKS proxy service removed", "SOCKS proxy service", errors.Join(stopThenRemove(proxy.ServiceName, proxy.Remove), proxy.RemoveMicrosocks()))
 
 	output.Step(4, totalSteps, "Removing configuration directory...")
 	report("Configuration removed", "configuration", os.RemoveAll("/etc/dnstm"))
@@ -78,7 +78,7 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 	report("Firewall rules removed", "firewall rules", network.RemovePort53Rules())
 
 	if err := errors.Join(errs...); err != nil {
-		return fmt.Errorf("uninstall incomplete: %w", err)
+		return fmt.Errorf("uninstall incomplete: %w\nFix the cause and run 'dnstm uninstall --force' again", err)
 	}
 
 	output.Success("Uninstallation complete!")
@@ -95,8 +95,7 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 }
 
 // removeTunnelUnits stops and removes every dnstm unit except the DNS router
-// and the SOCKS proxy, which have their own steps. A unit that cannot be
-// stopped keeps its file, so running uninstall again finds it.
+// and the SOCKS proxy, which have their own steps.
 func removeTunnelUnits() error {
 	names, err := router.InstalledTunnelUnits()
 	if err != nil {
@@ -104,15 +103,20 @@ func removeTunnelUnits() error {
 	}
 	var errs []error
 	for _, name := range names {
-		if service.IsServiceRunning(name) {
-			if err := service.StopService(name); err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", name, err))
-				continue
-			}
-		}
-		if err := service.RemoveService(name); err != nil {
+		if err := stopThenRemove(name, func() error { return service.RemoveService(name) }); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", name, err))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// stopThenRemove stops a running unit, then removes it. A unit that cannot
+// be stopped keeps its file, so running uninstall again retries it.
+func stopThenRemove(name string, remove func() error) error {
+	if service.IsServiceRunning(name) {
+		if err := service.StopService(name); err != nil {
+			return err
+		}
+	}
+	return remove()
 }

@@ -12,14 +12,14 @@ import (
 // only shell builtins, because PATH holds nothing but the fakes.
 // FAKE_FAIL_<name>_<op> makes an operation (S, C, I, D) exit with that code
 // without doing anything (so FAKE_FAIL_iptables_C=1 is a -C that never
-// finds a rule).
+// finds a rule), printing FAKE_FAIL_MSG if set.
 const fakeIptables = `#!/bin/sh
 name=${0##*/}
 printf '%s\n' "$name $*" >> "$FAKE_DIR/calls"
 if [ "$1" = "-w" ]; then shift; case $1 in [0-9]*) shift ;; esac; fi
 op=$1; shift
 eval "code=\${FAKE_FAIL_${name}_${op#-}:-}"
-if [ -n "$code" ]; then printf '%s\n' "$name: $op failed" >&2; exit "$code"; fi
+if [ -n "$code" ]; then printf '%s\n' "${FAKE_FAIL_MSG:-$name: $op failed}" >&2; exit "$code"; fi
 state="$FAKE_DIR/$name.rules"
 [ -f "$state" ] || : > "$state"
 rule="$*"
@@ -343,4 +343,19 @@ func TestRemovePort53RulesReportsCheckFailure(t *testing.T) {
 	if err := RemovePort53Rules(); err == nil {
 		t.Fatal("RemovePort53Rules succeeded, want the iptables -C error")
 	}
+}
+
+// A held xtables lock is not an unusable iptables: the rules may be there.
+func TestRemovePort53RulesReportsHeldLock(t *testing.T) {
+	dir := iptablesHost(t)
+	if err := AllowPort53(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_FAIL_iptables_S", "4")
+	t.Setenv("FAKE_FAIL_MSG", "Another app is currently holding the xtables lock. Stopped waiting after 5s.")
+	err := RemovePort53Rules()
+	if err == nil || !strings.Contains(err.Error(), "xtables lock") {
+		t.Fatalf("RemovePort53Rules = %v, want the lock error", err)
+	}
+	wantPort53Rules(t, dir, "iptables")
 }
