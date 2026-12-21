@@ -84,3 +84,15 @@ func TestPlanRenamesSurvivesARetry(t *testing.T) {
 		t.Errorf("saved plan: %+v, %v, %v", again, found, err)
 	}
 }
+
+func TestRetagConfigSkipsWhatIsDone(t *testing.T) {
+	useTempTunnelsDir(t)
+	plan := []tunnelRename{{Old: "socks", New: "socks-tunnel"}}
+	cfg := &config.Config{Route: config.RouteConfig{Active: "socks"}, Tunnels: []config.TunnelConfig{dnsttTunnel("socks", "")}}
+	if !retagConfig(cfg, plan) || cfg.Tunnels[0].Tag != "socks-tunnel" || cfg.Route.Active != "socks-tunnel" {
+		t.Fatalf("first pass: %+v", cfg)
+	}
+	if retagConfig(cfg, plan) {
+		t.Error("a second pass changed the config again")
+	}
+}

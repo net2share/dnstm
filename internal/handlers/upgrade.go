@@ -177,6 +177,17 @@ func renameReservedTunnels(out UpgradeOutput) error {
 		if plan = planRenames(cfg); len(plan) == 0 {
 			return nil
 		}
+		// Check the renamed config before recording anything: a config
+		// that is invalid for another reason must not leave a plan behind.
+		scratch, err := config.Load()
+		if err != nil {
+			return err
+		}
+		if retagConfig(scratch, plan) {
+			if err := scratch.Validate(); err != nil {
+				return fmt.Errorf("the config with tunnels renamed is invalid: %w", err)
+			}
+		}
 		if err := writeJSON(renamePlanPath, plan); err != nil {
 			return err
 		}
@@ -250,10 +261,9 @@ func retagTunnel(t *config.TunnelConfig, tag string) {
 	}
 }
 
-// applyRenames carries out a rename plan: config, key directories, then
-// units, which keep their enabled and running state. Each part skips what
-// an earlier attempt did. Clients do not see tags, so they are unaffected.
-func applyRenames(out UpgradeOutput, cfg *config.Config, plan []tunnelRename) error {
+// retagConfig renames the plan's tunnels still under their old tag, and the
+// routes to them. It reports whether it changed anything.
+func retagConfig(cfg *config.Config, plan []tunnelRename) bool {
 	changed := false
 	for _, r := range plan {
 		if t := cfg.GetTunnelByTag(r.Old); t != nil {
@@ -262,11 +272,25 @@ func applyRenames(out UpgradeOutput, cfg *config.Config, plan []tunnelRename) er
 		}
 		if cfg.Route.Active == r.Old {
 			cfg.Route.Active = r.New
+			changed = true
 		}
 		if cfg.Route.Default == r.Old {
 			cfg.Route.Default = r.New
+			changed = true
 		}
 	}
+	return changed
+}
+
+// applyRenames carries out a rename plan: config, key directories, then
+// units, which keep their enabled and running state. Each part skips what
+// an earlier attempt did. Clients do not see tags, so they are unaffected.
+func applyRenames(out UpgradeOutput, cfg *config.Config, plan []tunnelRename) error {
+	// A tunnel removed or renamed by hand since the plan was made is left out.
+	plan = slices.DeleteFunc(slices.Clone(plan), func(r tunnelRename) bool {
+		return cfg.GetTunnelByTag(r.Old) == nil && cfg.GetTunnelByTag(r.New) == nil
+	})
+	changed := retagConfig(cfg, plan)
 	if changed {
 		if err := cfg.Validate(); err != nil {
 			return fmt.Errorf("the config with tunnels renamed is invalid: %w", err)
@@ -364,10 +388,11 @@ func replaceMicrosocks(out UpgradeOutput) error {
 	if err != nil {
 		return err
 	}
-	// microsocks listened on 127.0.0.1:<proxy port>, whatever the backend
-	// said; the built-in proxy listens on the backend's address.
+	// The built-in proxy listens on the backend's address and needs it on
+	// loopback. microsocks listened on 127.0.0.1:<proxy port> whatever the
+	// backend said, so an address it would refuse never worked: use that.
 	b := cfg.GetBackendByTag(config.BuiltinSocksTag)
-	if b != nil && b.IsBuiltinSocks() && cfg.Proxy.Port != 0 {
+	if b != nil && b.IsBuiltinSocks() && cfg.Proxy.Port != 0 && b.CheckBuiltinSocks() != nil {
 		b.Address = fmt.Sprintf("127.0.0.1:%d", cfg.Proxy.Port)
 	}
 	// Saved as the proxy needs it: readable by the dnstm group only.
@@ -380,27 +405,23 @@ func replaceMicrosocks(out UpgradeOutput) error {
 		if err := proxy.CreateService(); err != nil {
 			return err
 		}
-		// The two share the port. Even if microsocks was stopped, start
-		// the built-in proxy once to check it works.
+		// A running microsocks is swapped for the built-in proxy on its
+		// port, and kept unless that stays up. A stopped one is not checked
+		// against: its port may be held by the admin's own proxy.
 		if running {
 			if err := proxy.StopMicrosocks(); err != nil {
 				return err
 			}
-		}
-		err := service.StartService(proxy.ServiceName)
-		if err == nil {
-			err = checkRunning([]string{proxy.ServiceName})
-		}
-		if err != nil {
-			_ = service.StopService(proxy.ServiceName)
-			if running {
-				_ = proxy.StartMicrosocks()
+			err := service.StartService(proxy.ServiceName)
+			if err == nil {
+				err = checkRunning([]string{proxy.ServiceName})
 			}
-			return fmt.Errorf("the built-in SOCKS proxy did not start, so microsocks stays: %w", err)
-		}
-		if !running {
-			if err := service.StopService(proxy.ServiceName); err != nil {
-				return err
+			if err != nil {
+				_ = service.StopService(proxy.ServiceName)
+				if serr := proxy.StartMicrosocks(); serr != nil {
+					return fmt.Errorf("the built-in SOCKS proxy did not start (%v), and restarting microsocks failed too: %w", err, serr)
+				}
+				return fmt.Errorf("the built-in SOCKS proxy did not start, so microsocks stays: %w", err)
 			}
 		}
 		if running || enabled {

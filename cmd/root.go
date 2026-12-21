@@ -2,7 +2,6 @@
 package cmd
 
 import (
-	"bufio"
 	"fmt"
 	"os"
 	"strings"
@@ -37,7 +36,7 @@ var rootCmd = &cobra.Command{
 		if runPendingUpgrades() {
 			// The menu would hide what the upgrade reported.
 			fmt.Fprint(os.Stderr, "Press Enter to open the menu...")
-			bufio.NewReader(os.Stdin).ReadString('\n')
+			waitForEnter()
 		}
 		menu.InitTUI()
 		return menu.RunInteractive()
@@ -66,4 +65,15 @@ func Execute() {
 func SetVersionInfo(ver, buildTime string) {
 	version.Set(ver, buildTime)
 	rootCmd.Version = ver + " (built " + buildTime + ")"
+}
+
+// waitForEnter reads stdin up to a newline, unbuffered, so nothing typed
+// after it is taken from the menu.
+func waitForEnter() {
+	b := make([]byte, 1)
+	for {
+		if n, err := os.Stdin.Read(b); err != nil || (n == 1 && b[0] == '\n') {
+			return
+		}
+	}
 }
