@@ -1,0 +1,92 @@
+package service
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestQuoteExecArg(t *testing.T) {
+	cases := map[string]string{
+		"plain":            `"plain"`,
+		"two words":        `"two words"`,
+		`pa$$w0rd$HOME`:    `"pa$$$$w0rd$$HOME"`,
+		"S3cret%zz":        `"S3cret%%zz"`,
+		`back\slash`:       `"back\\slash"`,
+		`say "hi"`:         `"say \"hi\""`,
+		"line\nExecStop=x": `"line\x0aExecStop=x"`,
+		"tab\there":        `"tab\x09here"`,
+		"":                 `""`,
+		"ünïcode":          `"ünïcode"`,
+	}
+	for in, want := range cases {
+		if got := QuoteExecArg(in); got != want {
+			t.Errorf("QuoteExecArg(%q) = %s, want %s", in, got, want)
+		}
+	}
+}
+
+func TestExecLine(t *testing.T) {
+	got, err := ExecLine([]string{"/usr/local/bin/x", "-p", "a b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `"/usr/local/bin/x" "-p" "a b"`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	if _, err := ExecLine(nil); err == nil {
+		t.Error("empty argv accepted")
+	}
+	if _, err := ExecLine([]string{"relative/bin"}); err == nil {
+		t.Error("relative executable accepted")
+	}
+}
+
+func TestCheckUnitPath(t *testing.T) {
+	ok := []string{"/etc/dnstm/tunnels/a/server.key", "/opt/k-1/key.pem", "/opt/100%/k"}
+	bad := []string{"relative/k", "/opt/../etc/k", "/opt//k", "/opt/k/", "/opt/my key", "/opt/k\n", `/opt/"k"`, `/opt/k\x`, "/opt/'k'"}
+	for _, p := range ok {
+		if err := CheckUnitPath(p); err != nil {
+			t.Errorf("CheckUnitPath(%q) = %v, want nil", p, err)
+		}
+	}
+	for _, p := range bad {
+		if err := CheckUnitPath(p); err == nil {
+			t.Errorf("CheckUnitPath(%q) accepted", p)
+		}
+	}
+}
+
+func TestRenderUnit_NoInjection(t *testing.T) {
+	cfg := &ServiceConfig{
+		Name:          "t",
+		Description:   "100% test",
+		User:          "dnstm",
+		Group:         "dnstm",
+		Command:       []string{"/bin/x", "127.0.0.1:22\nExecStartPre=+/bin/sh -c id"},
+		ReadOnlyPaths: []string{"/opt/50%/k"},
+	}
+	unit, err := renderUnit(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(unit, "\n") {
+		if strings.HasPrefix(line, "ExecStartPre") {
+			t.Fatalf("injected directive in unit:\n%s", unit)
+		}
+	}
+	for _, want := range []string{"Description=100%% test\n", "ReadOnlyPaths=/opt/50%%/k\n"} {
+		if !strings.Contains(unit, want) {
+			t.Errorf("unit missing %q:\n%s", want, unit)
+		}
+	}
+
+	cfg.Description = "evil\n[Service]"
+	if _, err := renderUnit(cfg); err == nil {
+		t.Error("newline in Description accepted")
+	}
+	cfg.Description = "ok"
+	cfg.ReadWritePaths = []string{"/var/lib/a b"}
+	if _, err := renderUnit(cfg); err == nil {
+		t.Error("path with a space accepted")
+	}
+}

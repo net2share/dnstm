@@ -258,7 +258,7 @@ func TestMockSystemd_ServiceLifecycle(t *testing.T) {
 		Description: "Test tunnel",
 		User:        "dnstm",
 		Group:       "dnstm",
-		ExecStart:   "/usr/bin/test",
+		Command:     []string{"/usr/bin/test"},
 	})
 	if err != nil {
 		t.Fatalf("CreateService failed: %v", err)
@@ -309,4 +309,3 @@ func TestMockSystemd_ServiceLifecycle(t *testing.T) {
 		t.Error("service should not be installed after removal")
 	}
 }
-

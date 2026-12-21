@@ -5,6 +5,7 @@ import (
 	"math/rand"
 	"net"
 	"os/exec"
+	"strconv"
 	"strings"
 
 	"github.com/net2share/dnstm/internal/binary"
@@ -36,9 +37,9 @@ func ConfigureMicrosocksWithAuth(port int, user, password string) error {
 		return fmt.Errorf("microsocks binary not found: %w", err)
 	}
 
-	execStart := fmt.Sprintf("%s -i %s -p %d -q", binaryPath, MicrosocksBindAddr, port)
+	command := []string{binaryPath, "-i", MicrosocksBindAddr, "-p", strconv.Itoa(port), "-q"}
 	if user != "" && password != "" {
-		execStart = fmt.Sprintf("%s -i %s -p %d -q -u %s -P %s", binaryPath, MicrosocksBindAddr, port, user, password)
+		command = append(command, "-u", user, "-P", password)
 	}
 
 	return service.CreateGenericService(&service.ServiceConfig{
@@ -46,7 +47,7 @@ func ConfigureMicrosocksWithAuth(port int, user, password string) error {
 		Description:      "Microsocks SOCKS5 Proxy",
 		User:             "nobody",
 		Group:            getNobodyGroup(),
-		ExecStart:        execStart,
+		Command:          command,
 		ReadOnlyPaths:    []string{binaryPath},
 		BindToPrivileged: false,
 	})

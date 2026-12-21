@@ -2,8 +2,13 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"regexp"
+	"strconv"
+	"strings"
 	"time"
+
+	"github.com/net2share/dnstm/internal/service"
 )
 
 var tagRegex = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]*$`)
@@ -76,9 +81,18 @@ func (c *Config) validateBackends() error {
 			if b.Address == "" {
 				return fmt.Errorf("backend '%s': address is required for type %s", b.Tag, b.Type)
 			}
+			if err := validateHostPort(b.Address); err != nil {
+				return fmt.Errorf("backend '%s': invalid address: %w", b.Tag, err)
+			}
 			if b.Type == BackendSOCKS && b.Socks != nil {
 				if b.Socks.User == "" || b.Socks.Password == "" {
 					return fmt.Errorf("backend '%s': socks auth requires both user and password", b.Tag)
+				}
+				if err := validateCredential("socks.user", b.Socks.User); err != nil {
+					return fmt.Errorf("backend '%s': %w", b.Tag, err)
+				}
+				if err := validateCredential("socks.password", b.Socks.Password); err != nil {
+					return fmt.Errorf("backend '%s': %w", b.Tag, err)
 				}
 			}
 		case BackendShadowsocks:
@@ -87,6 +101,9 @@ func (c *Config) validateBackends() error {
 			}
 			if b.Shadowsocks.Password == "" {
 				return fmt.Errorf("backend '%s': shadowsocks.password is required", b.Tag)
+			}
+			if err := validateCredential("shadowsocks.password", b.Shadowsocks.Password); err != nil {
+				return fmt.Errorf("backend '%s': %w", b.Tag, err)
 			}
 			if err := validateShadowsocksMethod(b.Shadowsocks.Method); err != nil {
 				return fmt.Errorf("backend '%s': %w", b.Tag, err)
@@ -119,6 +136,12 @@ func (c *Config) validateTunnels() error {
 
 		if t.Domain == "" {
 			return fmt.Errorf("tunnel '%s': domain is required", t.Tag)
+		}
+		if err := validateDomain(t.Domain); err != nil {
+			return fmt.Errorf("tunnel '%s': invalid domain: %w", t.Tag, err)
+		}
+		if err := validateKeyPaths(&t); err != nil {
+			return fmt.Errorf("tunnel '%s': %w", t.Tag, err)
 		}
 
 		// Check backend reference
@@ -163,6 +186,11 @@ func (c *Config) validateTunnels() error {
 		if t.Transport == TransportVayDNS && t.VayDNS != nil {
 			if t.VayDNS.MTU != 0 && (t.VayDNS.MTU < 512 || t.VayDNS.MTU > 1400) {
 				return fmt.Errorf("tunnel '%s': vaydns.mtu must be between 512 and 1400", t.Tag)
+			}
+			if t.VayDNS.Fallback != "" {
+				if err := validateHostPort(t.VayDNS.Fallback); err != nil {
+					return fmt.Errorf("tunnel '%s': invalid vaydns.fallback: %w", t.Tag, err)
+				}
 			}
 			if t.VayDNS.DnsttCompat && t.VayDNS.ClientIDSize != 0 {
 				return fmt.Errorf("tunnel '%s': vaydns.clientid_size cannot be set with dnstt_compat (compat mode forces 8-byte client IDs)", t.Tag)
@@ -285,4 +313,107 @@ func GetSupportedShadowsocksMethods() []string {
 		"aes-128-gcm",
 		"chacha20-ietf-poly1305",
 	}
+}
+
+// validateDomain checks that s is a DNS name with at least two labels, written
+// without a trailing dot.
+func validateDomain(s string) error {
+	if len(s) > 253 {
+		return fmt.Errorf("%q is longer than 253 characters", s)
+	}
+	labels := strings.Split(s, ".")
+	if len(labels) < 2 {
+		return fmt.Errorf("%q must have at least two labels (e.g. t.example.com)", s)
+	}
+	for _, l := range labels {
+		if err := validateLabel(l); err != nil {
+			return fmt.Errorf("%q: %w", s, err)
+		}
+	}
+	return nil
+}
+
+// validateLabel checks one DNS label: 1-63 letters, digits or hyphens, not
+// starting or ending with a hyphen.
+func validateLabel(l string) error {
+	if l == "" {
+		return fmt.Errorf("empty label")
+	}
+	if len(l) > 63 {
+		return fmt.Errorf("label %q is longer than 63 characters", l)
+	}
+	if l[0] == '-' || l[len(l)-1] == '-' {
+		return fmt.Errorf("label %q must not start or end with a hyphen", l)
+	}
+	for i := 0; i < len(l); i++ {
+		c := l[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-') {
+			return fmt.Errorf("label %q may contain only letters, digits and hyphens", l)
+		}
+	}
+	return nil
+}
+
+// validateHostPort checks a host:port address. The host is an IP address or a
+// host name; the port is 1-65535.
+func validateHostPort(s string) error {
+	host, portStr, err := net.SplitHostPort(s)
+	if err != nil {
+		return fmt.Errorf("%q: %w", s, err)
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 {
+		return fmt.Errorf("%q: port must be a number between 1 and 65535", s)
+	}
+	if host == "" {
+		return fmt.Errorf("%q: host is required", s)
+	}
+	if net.ParseIP(host) != nil {
+		return nil
+	}
+	for _, l := range strings.Split(host, ".") {
+		if err := validateLabel(l); err != nil {
+			return fmt.Errorf("%q: invalid host: %w", s, err)
+		}
+	}
+	return nil
+}
+
+// validateCredential rejects credentials containing control characters.
+func validateCredential(field, s string) error {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c < 0x20 || c == 0x7f {
+			return fmt.Errorf("%s must not contain control characters", field)
+		}
+	}
+	return nil
+}
+
+// validateKeyPaths checks the cert/key paths a tunnel sets. Unset paths are
+// filled in by dnstm.
+func validateKeyPaths(t *TunnelConfig) error {
+	var paths map[string]string
+	switch t.Transport {
+	case TransportSlipstream:
+		if t.Slipstream != nil {
+			paths = map[string]string{"slipstream.cert": t.Slipstream.Cert, "slipstream.key": t.Slipstream.Key}
+		}
+	case TransportDNSTT:
+		if t.DNSTT != nil {
+			paths = map[string]string{"dnstt.private_key": t.DNSTT.PrivateKey}
+		}
+	case TransportVayDNS:
+		if t.VayDNS != nil {
+			paths = map[string]string{"vaydns.private_key": t.VayDNS.PrivateKey}
+		}
+	}
+	for field, p := range paths {
+		if p == "" {
+			continue
+		}
+		if err := service.CheckUnitPath(p); err != nil {
+			return fmt.Errorf("%s: %w", field, err)
+		}
+	}
+	return nil
 }

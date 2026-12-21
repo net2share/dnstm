@@ -77,7 +77,7 @@ func NewBuilder() *Builder {
 
 // TunnelBuildResult contains the result of building a tunnel service.
 type TunnelBuildResult struct {
-	ExecStart    string
+	Command      []string
 	ConfigDir    string
 	ReadPaths    []string
 	WritePaths   []string
@@ -91,7 +91,7 @@ func (r *TunnelBuildResult) CreateService(serviceName string) error {
 		Description:      fmt.Sprintf("dnstm tunnel: %s", serviceName),
 		User:             system.DnstmUser,
 		Group:            system.DnstmUser,
-		ExecStart:        r.ExecStart,
+		Command:          r.Command,
 		ReadOnlyPaths:    r.ReadPaths,
 		ReadWritePaths:   r.WritePaths,
 		BindToPrivileged: r.BindToPort53,
@@ -174,7 +174,7 @@ func (b *Builder) buildSlipstreamTunnel(tunnel *config.TunnelConfig, backend *co
 		"--key", keyPath,
 	}
 
-	result.ExecStart = fmt.Sprintf("%s %s", SlipstreamBinaryPath(), strings.Join(args, " "))
+	result.Command = append([]string{SlipstreamBinaryPath()}, args...)
 	return result, nil
 }
 
@@ -190,8 +190,13 @@ func (b *Builder) buildSlipstreamShadowsocksTunnel(tunnel *config.TunnelConfig, 
 	}
 
 	// Build plugin options
-	pluginOpts := fmt.Sprintf("domain=%s;dns-listen-host=%s;dns-listen-port=%d;cert=%s;key=%s",
-		tunnel.Domain, opts.BindHost, opts.BindPort, certPath, keyPath)
+	pluginOpts := SIP003Options([][2]string{
+		{"domain", tunnel.Domain},
+		{"dns-listen-host", opts.BindHost},
+		{"dns-listen-port", strconv.Itoa(opts.BindPort)},
+		{"cert", certPath},
+		{"key", keyPath},
+	})
 
 	// Write Shadowsocks config file
 	ssConfig := map[string]interface{}{
@@ -211,14 +216,18 @@ func (b *Builder) buildSlipstreamShadowsocksTunnel(tunnel *config.TunnelConfig, 
 		return nil, fmt.Errorf("failed to marshal config: %w", err)
 	}
 
-	if err := os.WriteFile(configPath, data, 0644); err != nil {
+	// The file holds the Shadowsocks password: readable by the service user only.
+	if err := os.WriteFile(configPath, data, 0600); err != nil {
 		return nil, fmt.Errorf("failed to write config: %w", err)
+	}
+	if err := os.Chmod(configPath, 0600); err != nil { // WriteFile keeps the mode of an existing file
+		return nil, fmt.Errorf("failed to set config file mode: %w", err)
 	}
 	if err := system.ChownToDnstm(configPath); err != nil {
 		return nil, fmt.Errorf("failed to set config file ownership: %w", err)
 	}
 
-	result.ExecStart = fmt.Sprintf("%s -c %s", SSServerBinaryPath(), configPath)
+	result.Command = []string{SSServerBinaryPath(), "-c", configPath}
 	result.ReadPaths = append(result.ReadPaths, configPath)
 
 	return result, nil
@@ -253,7 +262,7 @@ func (b *Builder) buildDNSTTTunnel(tunnel *config.TunnelConfig, backend *config.
 		targetAddr,
 	}
 
-	result.ExecStart = fmt.Sprintf("%s %s", DNSTTBinaryPath(), strings.Join(args, " "))
+	result.Command = append([]string{DNSTTBinaryPath()}, args...)
 	return result, nil
 }
 
@@ -310,7 +319,7 @@ func (b *Builder) buildVayDNSTunnel(tunnel *config.TunnelConfig, backend *config
 		args = append(args, "-record-type", tunnel.VayDNS.RecordType)
 	}
 
-	result.ExecStart = fmt.Sprintf("%s %s", VayDNSBinaryPath(), strings.Join(args, " "))
+	result.Command = append([]string{VayDNSBinaryPath()}, args...)
 	return result, nil
 }
 
@@ -344,4 +353,15 @@ func (b *Builder) RegenerateTunnelService(tunnel *config.TunnelConfig, backend *
 	}
 
 	return nil
+}
+
+// SIP003Options encodes key=value pairs as SIP003 plugin options, escaping
+// backslashes, "=" and ";" in keys and values with a backslash.
+func SIP003Options(pairs [][2]string) string {
+	esc := strings.NewReplacer(`\`, `\\`, "=", `\=`, ";", `\;`)
+	parts := make([]string, len(pairs))
+	for i, kv := range pairs {
+		parts[i] = esc.Replace(kv[0]) + "=" + esc.Replace(kv[1])
+	}
+	return strings.Join(parts, ";")
 }

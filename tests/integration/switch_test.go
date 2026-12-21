@@ -115,12 +115,12 @@ func TestSingleMode_SwitchWithMockSystemd(t *testing.T) {
 
 	// Create mock services for two tunnels
 	mock.CreateService("dnstm-tunnel-a", service.ServiceConfig{
-		Name:      "dnstm-tunnel-a",
-		ExecStart: "/usr/local/bin/slipstream-server",
+		Name:    "dnstm-tunnel-a",
+		Command: []string{"/usr/local/bin/slipstream-server"},
 	})
 	mock.CreateService("dnstm-tunnel-b", service.ServiceConfig{
-		Name:      "dnstm-tunnel-b",
-		ExecStart: "/usr/local/bin/dnstt-server",
+		Name:    "dnstm-tunnel-b",
+		Command: []string{"/usr/local/bin/dnstt-server"},
 	})
 
 	// Initially tunnel-a is active and running
