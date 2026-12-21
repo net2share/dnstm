@@ -42,13 +42,9 @@ func HandleInstall(ctx *actions.Context) error {
 		return fmt.Errorf("dnstm is already installed. Use --force to reinstall")
 	}
 
+	// Empty unless --mode was passed.
 	modeStr := ctx.GetString("mode")
-
-	// Default to single mode if not specified
-	if modeStr == "" {
-		modeStr = "single"
-	}
-	if modeStr != "single" && modeStr != "multi" {
+	if modeStr != "" && modeStr != "single" && modeStr != "multi" {
 		return fmt.Errorf("invalid mode: %s (must be 'single' or 'multi')", modeStr)
 	}
 
@@ -84,12 +80,24 @@ func HandleInstall(ctx *actions.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
-	cfg.Route.Mode = modeStr
+	// A new install is single unless --mode says otherwise. A reinstall
+	// keeps the mode; a different --mode switches it, services included,
+	// once everything is in place.
+	switchTo := ""
+	switch {
+	case newInstall || cfg.Route.Mode == "":
+		if modeStr == "" {
+			modeStr = "single"
+		}
+		cfg.Route.Mode = modeStr
+	case modeStr != "" && modeStr != cfg.Route.Mode:
+		switchTo = modeStr
+	}
 	cfg.EnsureBuiltinBackends()
 	if err := cfg.Save(); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
-	ctx.Output.Status(fmt.Sprintf("Mode set to %s", GetModeDisplayName(cfg.Route.Mode)))
+	ctx.Output.Status(fmt.Sprintf("Mode: %s", GetModeDisplayName(cfg.Route.Mode)))
 
 	// Step 4: Create DNS router service
 	svc := dnsrouter.NewService()
@@ -147,6 +155,12 @@ func HandleInstall(ctx *actions.Context) error {
 	}
 
 	ctx.Output.Success("Installation complete!")
+
+	if switchTo != "" {
+		if err := switchMode(ctx, cfg, switchTo); err != nil {
+			return err
+		}
+	}
 
 	// Show next steps (different for CLI vs interactive)
 	if ctx.IsInteractive {

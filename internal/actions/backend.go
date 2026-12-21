@@ -198,6 +198,12 @@ func init() {
 			Message:   "Remove backend?",
 			DefaultNo: true,
 			ForceFlag: "force",
+			Check: func(ctx *Context) error {
+				if ctx.Config == nil {
+					return nil
+				}
+				return CheckBackendRemovable(ctx.Config, ctx.GetString("tag"))
+			},
 		},
 	})
 }
@@ -289,4 +295,24 @@ func availableBackendTypeOptions(*Context) []SelectOption {
 // SetBackendHandler sets the handler for a backend action.
 func SetBackendHandler(actionID string, handler Handler) {
 	SetHandler(actionID, handler)
+}
+
+// CheckBackendRemovable reports why the backend tag cannot be removed: it
+// does not exist, is built in, or tunnels use it.
+func CheckBackendRemovable(cfg *config.Config, tag string) error {
+	backend := cfg.GetBackendByTag(tag)
+	if backend == nil {
+		return BackendNotFoundError(tag)
+	}
+	if backend.IsBuiltIn() && (tag == "socks" || tag == "ssh") {
+		return fmt.Errorf("cannot remove built-in backend '%s'", tag)
+	}
+	if using := cfg.GetTunnelsUsingBackend(tag); len(using) > 0 {
+		var tags []string
+		for _, t := range using {
+			tags = append(tags, t.Tag)
+		}
+		return BackendInUseError(tag, tags)
+	}
+	return nil
 }

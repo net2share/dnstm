@@ -46,10 +46,10 @@ dnstm install --mode single                # Explicitly set single-tunnel mode
 dnstm install --mode multi                 # Install with multi-tunnel mode
 ```
 
-| Flag            | Description                                   |
-| --------------- | --------------------------------------------- |
-| `--force`, `-f` | Skip confirmation prompts                     |
-| `--mode`, `-m`  | Operating mode: `single` (default) or `multi` |
+| Flag            | Description                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------- |
+| `--force`, `-f` | Reinstall over an existing install                                                                |
+| `--mode`, `-m`  | Operating mode: `single` (default for a new install) or `multi`. A reinstall keeps the current mode; a different `--mode` switches it, as `dnstm router mode` does |
 
 This command:
 

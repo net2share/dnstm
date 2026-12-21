@@ -152,6 +152,12 @@ func init() {
 			Message:   "Remove tunnel?",
 			DefaultNo: true,
 			ForceFlag: "force",
+			Check: func(ctx *Context) error {
+				if tag := ctx.GetString("tag"); ctx.Config != nil && ctx.Config.GetTunnelByTag(tag) == nil {
+					return TunnelNotFoundError(tag)
+				}
+				return nil
+			},
 		},
 	})
 

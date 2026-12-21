@@ -375,6 +375,18 @@ func TestValidate_Tunnels(t *testing.T) {
 			wantErr: "domain 'test.example.com' already used by",
 		},
 		{
+			name: "domains differing only in case in multi mode",
+			cfg: &Config{
+				Backends: []BackendConfig{validBackend},
+				Tunnels: []TunnelConfig{
+					{Tag: "tunnel-a", Transport: TransportSlipstream, Backend: "socks", Domain: "Test.Example.com", Port: 5310},
+					{Tag: "tunnel-b", Transport: TransportSlipstream, Backend: "socks", Domain: "test.example.COM", Port: 5311},
+				},
+				Route: RouteConfig{Mode: "multi"},
+			},
+			wantErr: "domain 'test.example.COM' already used by tunnel-a",
+		},
+		{
 			name: "duplicate domains allowed in single mode",
 			cfg: &Config{
 				Backends: []BackendConfig{validBackend},

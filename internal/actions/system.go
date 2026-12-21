@@ -33,11 +33,10 @@ func init() {
 			},
 			{
 				Name:      "mode",
-				Label:     "Operating Mode",
+				Label:     "Operating mode (default single; a reinstall keeps the current mode)",
 				ShortFlag: 'm',
 				Type:      InputTypeSelect,
 				Options:   OperatingModeOptions(),
-				Default:   "single",
 				// Skip mode selection in interactive mode - defaults to single,
 				// user will be prompted to switch to multi when adding second tunnel
 				ShowIf: func(ctx *Context) bool { return !ctx.IsInteractive },
