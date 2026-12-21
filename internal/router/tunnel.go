@@ -76,6 +76,17 @@ func (t *Tunnel) IsActive() bool {
 	return service.IsServiceActive(t.ServiceName)
 }
 
+// IsRunning reports whether the tunnel's service is running or trying to:
+// starting, or waiting to be restarted after a crash.
+func (t *Tunnel) IsRunning() bool {
+	return service.IsServiceRunning(t.ServiceName)
+}
+
+// IsUnitEnabled reports whether the tunnel's service starts at boot.
+func (t *Tunnel) IsUnitEnabled() bool {
+	return service.IsServiceEnabled(t.ServiceName)
+}
+
 // IsInstalled checks if the tunnel service is installed.
 func (t *Tunnel) IsInstalled() bool {
 	return service.IsServiceInstalled(t.ServiceName)
