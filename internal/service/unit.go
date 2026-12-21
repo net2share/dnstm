@@ -4,21 +4,35 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 // QuoteExecArg quotes one argument for an ExecStart= command line so systemd
-// passes it to the process unchanged.
+// passes it to the process unchanged. The argument must not contain NUL,
+// which no process argument can hold (ExecLine rejects it).
 //
 // The argument is wrapped in double quotes with C-style escapes for
-// backslashes, quotes and control characters (systemd.syntax(7)), and "%" and
-// "$" are doubled so systemd neither resolves specifiers nor substitutes
-// environment variables (systemd.service(5), "Command lines").
+// backslashes, quotes, control characters and bytes that are not valid UTF-8
+// (systemd ignores a setting that is not UTF-8 clean; see systemd.syntax(7)),
+// and "%" and "$" are doubled so systemd neither resolves specifiers nor
+// substitutes environment variables (systemd.service(5), "Command lines").
 func QuoteExecArg(s string) string {
 	var b strings.Builder
 	b.Grow(len(s) + 2)
 	b.WriteByte('"')
-	for i := 0; i < len(s); i++ {
+	for i := 0; i < len(s); {
+		if s[i] >= utf8.RuneSelf {
+			r, size := utf8.DecodeRuneInString(s[i:])
+			if r == utf8.RuneError && size == 1 {
+				fmt.Fprintf(&b, `\x%02x`, s[i])
+			} else {
+				b.WriteString(s[i : i+size])
+			}
+			i += size
+			continue
+		}
 		c := s[i]
+		i++
 		switch {
 		case c == '\\':
 			b.WriteString(`\\`)
@@ -41,13 +55,16 @@ func QuoteExecArg(s string) string {
 // ExecLine renders an argv as the value of ExecStart=.
 func ExecLine(argv []string) (string, error) {
 	if len(argv) == 0 || argv[0] == "" {
-		return "", fmt.Errorf("empty command")
+		return "", fmt.Errorf("executable not found (is the binary installed?)")
 	}
 	if !filepath.IsAbs(argv[0]) {
 		return "", fmt.Errorf("executable path must be absolute: %q", argv[0])
 	}
 	quoted := make([]string, len(argv))
 	for i, a := range argv {
+		if strings.IndexByte(a, 0) >= 0 {
+			return "", fmt.Errorf("argument %d contains a NUL byte", i)
+		}
 		quoted[i] = QuoteExecArg(a)
 	}
 	return strings.Join(quoted, " "), nil

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/net2share/dnstm/internal/service"
 )
@@ -333,8 +334,8 @@ func validateDomain(s string) error {
 	return nil
 }
 
-// validateLabel checks one DNS label: 1-63 letters, digits or hyphens, not
-// starting or ending with a hyphen.
+// validateLabel checks one DNS label: 1-63 letters, digits, hyphens or
+// underscores, not starting or ending with a hyphen.
 func validateLabel(l string) error {
 	if l == "" {
 		return fmt.Errorf("empty label")
@@ -347,8 +348,8 @@ func validateLabel(l string) error {
 	}
 	for i := 0; i < len(l); i++ {
 		c := l[i]
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-') {
-			return fmt.Errorf("label %q may contain only letters, digits and hyphens", l)
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return fmt.Errorf("label %q may contain only letters, digits, hyphens and underscores", l)
 		}
 	}
 	return nil
@@ -362,16 +363,17 @@ func validateHostPort(s string) error {
 		return fmt.Errorf("%q: %w", s, err)
 	}
 	port, err := strconv.Atoi(portStr)
-	if err != nil || port < 1 || port > 65535 {
+	if err != nil || port < 1 || port > 65535 || strings.Trim(portStr, "0123456789") != "" {
 		return fmt.Errorf("%q: port must be a number between 1 and 65535", s)
 	}
 	if host == "" {
 		return fmt.Errorf("%q: host is required", s)
 	}
-	if net.ParseIP(host) != nil {
+	// An IPv6 address may carry a zone (fe80::1%eth0).
+	if ip, _, _ := strings.Cut(host, "%"); net.ParseIP(ip) != nil {
 		return nil
 	}
-	for _, l := range strings.Split(host, ".") {
+	for _, l := range strings.Split(strings.TrimSuffix(host, "."), ".") {
 		if err := validateLabel(l); err != nil {
 			return fmt.Errorf("%q: invalid host: %w", s, err)
 		}
@@ -379,8 +381,12 @@ func validateHostPort(s string) error {
 	return nil
 }
 
-// validateCredential rejects credentials containing control characters.
+// validateCredential rejects credentials that are not valid UTF-8 or contain
+// control characters.
 func validateCredential(field, s string) error {
+	if !utf8.ValidString(s) {
+		return fmt.Errorf("%s must be valid UTF-8", field)
+	}
 	for i := 0; i < len(s); i++ {
 		if c := s[i]; c < 0x20 || c == 0x7f {
 			return fmt.Errorf("%s must not contain control characters", field)

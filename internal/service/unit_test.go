@@ -17,6 +17,8 @@ func TestQuoteExecArg(t *testing.T) {
 		"tab\there":        `"tab\x09here"`,
 		"":                 `""`,
 		"ünïcode":          `"ünïcode"`,
+		"p\xe4ss":          `"p\xe4ss"`,
+		"\xff\xfe":         `"\xff\xfe"`,
 	}
 	for in, want := range cases {
 		if got := QuoteExecArg(in); got != want {
@@ -38,6 +40,9 @@ func TestExecLine(t *testing.T) {
 	}
 	if _, err := ExecLine([]string{"relative/bin"}); err == nil {
 		t.Error("relative executable accepted")
+	}
+	if _, err := ExecLine([]string{"/bin/x", "a\x00b"}); err == nil {
+		t.Error("NUL accepted")
 	}
 }
 

@@ -167,7 +167,7 @@ mock := service.NewMockSystemdManager("/tmp/state")
 // Use in tests
 mock.CreateService("my-service", service.ServiceConfig{
     Description: "My Service",
-    ExecStart:   "/usr/bin/myapp",
+    Command:     []string{"/usr/bin/myapp", "--flag", "value"},
 })
 
 mock.StartService("my-service")

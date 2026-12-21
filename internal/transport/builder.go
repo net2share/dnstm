@@ -216,12 +216,10 @@ func (b *Builder) buildSlipstreamShadowsocksTunnel(tunnel *config.TunnelConfig, 
 		return nil, fmt.Errorf("failed to marshal config: %w", err)
 	}
 
-	// The file holds the Shadowsocks password: readable by the service user only.
-	if err := os.WriteFile(configPath, data, 0600); err != nil {
+	// The file holds the Shadowsocks password: make it owner-only before
+	// writing, since an existing file keeps its old mode.
+	if err := writeOwnerOnly(configPath, data); err != nil {
 		return nil, fmt.Errorf("failed to write config: %w", err)
-	}
-	if err := os.Chmod(configPath, 0600); err != nil { // WriteFile keeps the mode of an existing file
-		return nil, fmt.Errorf("failed to set config file mode: %w", err)
 	}
 	if err := system.ChownToDnstm(configPath); err != nil {
 		return nil, fmt.Errorf("failed to set config file ownership: %w", err)
@@ -364,4 +362,26 @@ func SIP003Options(pairs [][2]string) string {
 		parts[i] = esc.Replace(kv[0]) + "=" + esc.Replace(kv[1])
 	}
 	return strings.Join(parts, ";")
+}
+
+// writeOwnerOnly writes data to path with mode 0600, tightening the mode of an
+// existing file before any data is written.
+func writeOwnerOnly(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0600)
+	if err != nil {
+		return err
+	}
+	if err := f.Chmod(0600); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Truncate(0); err != nil {
+		f.Close()
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }

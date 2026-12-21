@@ -506,6 +506,8 @@ func promptModeSwitch(ctx *actions.Context, cfg *config.Config, newTunnel *confi
 }
 
 func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *config.Config) error {
+	tunnelCfg.Domain = config.NormalizeDomain(tunnelCfg.Domain)
+
 	// Check for duplicate domain in multi mode
 	if cfg.IsMultiMode() {
 		for _, t := range cfg.Tunnels {
