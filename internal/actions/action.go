@@ -81,6 +81,9 @@ type ConfirmConfig struct {
 	DefaultNo bool
 	// ForceFlag is the flag name to skip confirmation (e.g., "force").
 	ForceFlag string
+	// Check, if set, runs before confirmation is asked for, so an action
+	// that would fail (an unknown tag) says so first.
+	Check func(ctx *Context) error
 }
 
 // ArgsSpec defines the positional arguments for an action.

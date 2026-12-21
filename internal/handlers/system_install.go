@@ -42,14 +42,30 @@ func HandleInstall(ctx *actions.Context) error {
 		return fmt.Errorf("dnstm is already installed. Use --force to reinstall")
 	}
 
+	// Empty unless --mode was passed.
 	modeStr := ctx.GetString("mode")
-
-	// Default to single mode if not specified
-	if modeStr == "" {
-		modeStr = "single"
-	}
-	if modeStr != "single" && modeStr != "multi" {
+	if modeStr != "" && modeStr != "single" && modeStr != "multi" {
 		return fmt.Errorf("invalid mode: %s (must be 'single' or 'multi')", modeStr)
+	}
+	var setMode, switchTo string
+	if newInstall {
+		setMode, _ = installMode(true, "", modeStr)
+	} else {
+		prev, err := config.Load()
+		if err != nil {
+			return fmt.Errorf("failed to load config: %w", err)
+		}
+		_, switchTo = installMode(false, prev.Route.Mode, modeStr)
+		// Refuse a switch to multi mode that cannot happen (shared domains)
+		// before changing anything. A switch to single picks an active
+		// tunnel itself, as router mode does.
+		if switchTo == "multi" {
+			probe := *prev
+			probe.Route.Mode = switchTo
+			if err := probe.Validate(); err != nil {
+				return fmt.Errorf("cannot switch to %s mode: %w", switchTo, err)
+			}
+		}
 	}
 
 	if ctx.IsInteractive {
@@ -84,12 +100,18 @@ func HandleInstall(ctx *actions.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
-	cfg.Route.Mode = modeStr
+	if setMode != "" {
+		cfg.Route.Mode = setMode
+	}
 	cfg.EnsureBuiltinBackends()
 	if err := cfg.Save(); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
-	ctx.Output.Status(fmt.Sprintf("Mode set to %s", GetModeDisplayName(cfg.Route.Mode)))
+	mode := cfg.Route.Mode
+	if mode == "" {
+		mode = "single"
+	}
+	ctx.Output.Status(fmt.Sprintf("Mode: %s", GetModeDisplayName(mode)))
 
 	// Step 4: Create DNS router service
 	svc := dnsrouter.NewService()
@@ -144,6 +166,14 @@ func HandleInstall(ctx *actions.Context) error {
 		if err := MarkUpgradesApplied(); err != nil {
 			ctx.Output.Warning("Failed to record the upgrade state: " + err.Error())
 		}
+	}
+
+	if switchTo != "" {
+		ctx.Output.Info(fmt.Sprintf("Switching to %s...", GetModeDisplayName(switchTo)))
+		if err := switchModeServices(ctx, cfg, switchTo); err != nil {
+			return fmt.Errorf("reinstalled, but the mode switch failed: %w", err)
+		}
+		ctx.Output.Status(fmt.Sprintf("Switched to %s", GetModeDisplayName(switchTo)))
 	}
 
 	ctx.Output.Success("Installation complete!")
@@ -308,4 +338,24 @@ func ensureSocksProxy(ctx *actions.Context, cfg *config.Config) error {
 	}
 	ctx.Output.Status(fmt.Sprintf("SOCKS proxy running on port %d (%s)", cfg.Proxy.Port, auth))
 	return nil
+}
+
+// installMode decides the operating mode for an install. A new install
+// gets the requested mode, or single. A reinstall keeps its mode (none
+// means single); a different requested mode is switched to, services
+// included, once everything is in place.
+func installMode(newInstall bool, current, requested string) (set, switchTo string) {
+	if newInstall {
+		if requested == "" {
+			requested = "single"
+		}
+		return requested, ""
+	}
+	if current == "" {
+		current = "single"
+	}
+	if requested != "" && requested != current {
+		return "", requested
+	}
+	return "", ""
 }

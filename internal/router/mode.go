@@ -3,6 +3,7 @@ package router
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/net2share/dnstm/internal/config"
@@ -104,13 +105,15 @@ func (r *Router) switchToSingleMode() error {
 
 // switchToMultiMode transitions from single to multi mode.
 func (r *Router) switchToMultiMode() error {
-	// Each tunnel must have a unique domain in multi mode.
+	// Each tunnel must have a unique domain in multi mode; DNS names
+	// ignore case.
 	domains := make(map[string]string)
 	for _, t := range r.config.Tunnels {
-		if existing, ok := domains[t.Domain]; ok {
+		key := strings.ToLower(t.Domain)
+		if existing, ok := domains[key]; ok {
 			return notApplied(fmt.Errorf("cannot switch to multi-mode: tunnels '%s' and '%s' share the same domain '%s'", existing, t.Tag, t.Domain))
 		}
-		domains[t.Domain] = t.Tag
+		domains[key] = t.Tag
 	}
 
 	units := make([]*pendingUnit, 0, len(r.config.Tunnels))

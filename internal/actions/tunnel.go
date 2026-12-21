@@ -152,6 +152,12 @@ func init() {
 			Message:   "Remove tunnel?",
 			DefaultNo: true,
 			ForceFlag: "force",
+			Check: func(ctx *Context) error {
+				if ctx.Config == nil {
+					return nil
+				}
+				return CheckTunnelExists(ctx.Config, ctx.GetString("tag"))
+			},
 		},
 	})
 
@@ -509,4 +515,12 @@ func tunnelHasSSHBackend(ctx *Context) bool {
 		return false
 	}
 	return backend.Type == config.BackendSSH
+}
+
+// CheckTunnelExists reports a tunnel tag that is not in cfg.
+func CheckTunnelExists(cfg *config.Config, tag string) error {
+	if cfg.GetTunnelByTag(tag) == nil {
+		return TunnelNotFoundError(tag)
+	}
+	return nil
 }

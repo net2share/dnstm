@@ -12,10 +12,9 @@ import (
 // applyUpgradesCmd runs the upgrade steps of this binary. 'dnstm update'
 // runs it with the new binary after a self-update.
 var applyUpgradesCmd = &cobra.Command{
-	Use:          "apply-upgrades",
-	Short:        "Run pending upgrade steps",
-	Hidden:       true,
-	SilenceUsage: true,
+	Use:    "apply-upgrades",
+	Short:  "Run pending upgrade steps",
+	Hidden: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if err := osdetect.RequireRoot(); err != nil {
 			return err

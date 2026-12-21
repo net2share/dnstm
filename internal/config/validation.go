@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -183,12 +184,18 @@ func (c *Config) validateTunnels() error {
 		}
 
 		// Check domain uniqueness (only in multi mode — single mode allows duplicates
-		// since only one tunnel is active at a time)
+		// since only one tunnel is active at a time). DNS names are
+		// case-insensitive: the DNS router would send both to one tunnel.
 		if c.IsMultiMode() {
-			if existing, ok := usedDomains[t.Domain]; ok {
-				return fmt.Errorf("tunnel '%s': domain '%s' already used by %s", t.Tag, t.Domain, existing)
+			key := strings.ToLower(t.Domain)
+			if existing, ok := usedDomains[key]; ok {
+				msg := fmt.Sprintf("tunnel '%s': domain '%s' already used by %s", t.Tag, t.Domain, existing)
+				if other := c.GetTunnelByTag(existing); other != nil && other.Domain != t.Domain {
+					msg += fmt.Sprintf(" as '%s' (DNS names ignore case)", other.Domain)
+				}
+				return errors.New(msg)
 			}
-			usedDomains[t.Domain] = t.Tag
+			usedDomains[key] = t.Tag
 		}
 
 		// Validate DNSTT-specific config

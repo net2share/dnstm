@@ -50,9 +50,14 @@ func newActionContext() *actions.Context {
 
 // handleConfirmation shows a confirmation prompt if the action requires one.
 // titleSuffix is appended to the message (e.g. "'tunnel-tag'") when present.
-func handleConfirmation(action *actions.Action, titleSuffix string) error {
+func handleConfirmation(ctx *actions.Context, action *actions.Action, titleSuffix string) error {
 	if action.Confirm == nil {
 		return nil
+	}
+	if action.Confirm.Check != nil {
+		if err := action.Confirm.Check(ctx); err != nil {
+			return err
+		}
 	}
 
 	title := action.Confirm.Message
@@ -168,7 +173,7 @@ func RunAction(actionID string) error {
 		return err
 	}
 
-	if err := handleConfirmation(action, ""); err != nil {
+	if err := handleConfirmation(ctx, action, ""); err != nil {
 		return err
 	}
 

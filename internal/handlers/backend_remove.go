@@ -23,25 +23,8 @@ func HandleBackendRemove(ctx *actions.Context) error {
 		return err
 	}
 
-	// Check if backend exists
-	backend := cfg.GetBackendByTag(tag)
-	if backend == nil {
-		return actions.BackendNotFoundError(tag)
-	}
-
-	// Check if backend is built-in
-	if backend.IsBuiltIn() && (tag == "socks" || tag == "ssh") {
-		return fmt.Errorf("cannot remove built-in backend '%s'", tag)
-	}
-
-	// Check if backend is in use by any tunnels
-	tunnelsUsingBackend := cfg.GetTunnelsUsingBackend(tag)
-	if len(tunnelsUsingBackend) > 0 {
-		var tunnelTags []string
-		for _, t := range tunnelsUsingBackend {
-			tunnelTags = append(tunnelTags, t.Tag)
-		}
-		return actions.BackendInUseError(tag, tunnelTags)
+	if err := actions.CheckBackendRemovable(cfg, tag); err != nil {
+		return err
 	}
 
 	// Find and remove the backend

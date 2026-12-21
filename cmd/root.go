@@ -45,6 +45,11 @@ var rootCmd = &cobra.Command{
 
 func init() {
 	rootCmd.Version = version.Version
+	// Usage helps with a mistyped command or flag, which cobra reports
+	// before this runs; after that, an error is about the work itself.
+	rootCmd.PersistentPreRun = func(cmd *cobra.Command, args []string) {
+		cmd.SilenceUsage = true
+	}
 
 	// Register all action-based commands
 	RegisterActionsWithRoot(rootCmd)

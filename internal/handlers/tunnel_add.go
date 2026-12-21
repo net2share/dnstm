@@ -491,7 +491,7 @@ func confirmModeSwitch(cfg *config.Config, newTunnel *config.TunnelConfig) (bool
 
 	// Check if the new tunnel's domain conflicts with existing tunnels before switching
 	for _, t := range cfg.Tunnels {
-		if t.Domain == newTunnel.Domain {
+		if strings.EqualFold(t.Domain, newTunnel.Domain) {
 			return false, fmt.Errorf("cannot switch to multi mode: new tunnel '%s' and existing tunnel '%s' share domain '%s'", newTunnel.Tag, t.Tag, newTunnel.Domain)
 		}
 	}
