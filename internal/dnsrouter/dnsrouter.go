@@ -68,9 +68,9 @@ type Router struct {
 // pendingQuery is a forwarded query awaiting its response.
 type pendingQuery struct {
 	client     *net.UDPAddr  // nil when the slot is free
-	id         uint16        // the client's transaction ID
 	question   uint64        // questionKey of the query
 	deadline   time.Duration // since the router's epoch
+	id         uint16        // the client's transaction ID
 	prev, next uint16        // neighbours in send order, while pending
 }
 
