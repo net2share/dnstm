@@ -99,19 +99,29 @@ func HandleTunnelStop(ctx *actions.Context) error {
 		return nil
 	}
 
+	if err := cfg.Validate(); err != nil {
+		return invalidConfigError(err)
+	}
+
 	beginProgress(ctx, fmt.Sprintf("Stop Tunnel: %s", tag))
 	ctx.Output.Info("Stopping tunnel...")
 
-	// Stop the tunnel (also disables systemd service)
-	if err := tunnel.Stop(); err != nil {
-		return failProgress(ctx, fmt.Errorf("failed to stop tunnel: %w", err))
-	}
-
-	// Disable in config
+	// Disable in config first, so the config never claims a stopped tunnel
+	// is enabled (the DNS router would keep routing to it).
+	wasEnabled := tunnelCfg.Enabled
 	enabled := false
 	tunnelCfg.Enabled = &enabled
 	if err := cfg.Save(); err != nil {
-		ctx.Output.Warning("Failed to save config: " + err.Error())
+		return failProgress(ctx, fmt.Errorf("failed to save config: %w", err))
+	}
+
+	// Stop the tunnel (also disables systemd service)
+	if err := tunnel.Stop(); err != nil {
+		tunnelCfg.Enabled = wasEnabled
+		if saveErr := cfg.Save(); saveErr != nil {
+			ctx.Output.Warning("Failed to restore config: " + saveErr.Error())
+		}
+		return failProgress(ctx, fmt.Errorf("failed to stop tunnel: %w", err))
 	}
 
 	// Multi mode: restart DNS router to pick up config change

@@ -188,3 +188,12 @@ func GetModeDisplayName(mode string) string {
 		return mode
 	}
 }
+
+// invalidConfigError reports that the configuration on disk is invalid, so a
+// change cannot be saved until it is fixed.
+func invalidConfigError(err error) error {
+	return actions.NewActionError(
+		fmt.Sprintf("current configuration is invalid: %v", err),
+		"Fix it with 'dnstm config load <file>' (check with 'dnstm config validate <file>'), or remove the offending tunnel or backend",
+	)
+}

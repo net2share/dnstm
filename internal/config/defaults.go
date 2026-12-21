@@ -13,6 +13,10 @@ const (
 )
 
 // ApplyDefaults fills in missing optional values with defaults.
+
+// DefaultVayDNSQueueSize is the VayDNS queue size used when none is set.
+const DefaultVayDNSQueueSize = 512
+
 func (c *Config) ApplyDefaults() {
 	// Log defaults
 	if c.Log.Level == "" {
@@ -84,7 +88,7 @@ func (c *Config) ApplyDefaults() {
 				}
 			}
 			if t.VayDNS.QueueSize == 0 {
-				t.VayDNS.QueueSize = 512
+				t.VayDNS.QueueSize = DefaultVayDNSQueueSize
 			}
 			// KCPWindowSize 0 means queue-size/2 — leave it as 0 (vaydns-server handles default)
 			// QueueOverflow "" means "drop" — leave empty (vaydns-server handles default)

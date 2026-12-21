@@ -208,8 +208,8 @@ func RegisterActionsWithRoot(root *cobra.Command) {
 	}
 }
 
-// checkFlagValue checks an explicitly set flag against the input's choices
-// and validator.
+// checkFlagValue checks an explicitly set flag against the input's fixed
+// choices and validator, as the interactive form does.
 func checkFlagValue(ctx *actions.Context, input actions.InputField) error {
 	var value string
 	switch input.Type {
@@ -221,22 +221,18 @@ func checkFlagValue(ctx *actions.Context, input actions.InputField) error {
 		return nil
 	}
 
-	if input.Type == actions.InputTypeSelect {
-		options := input.Options
-		if input.OptionsFunc != nil {
-			options = input.OptionsFunc(ctx)
+	// Fixed choices only: choices that depend on the config (backend and
+	// tunnel tags) are checked by the handlers, with more specific errors.
+	if input.Type == actions.InputTypeSelect && len(input.Options) > 0 {
+		valid := make([]string, len(input.Options))
+		for i, o := range input.Options {
+			valid[i] = o.Value
 		}
-		if len(options) > 0 {
-			valid := make([]string, len(options))
-			for i, o := range options {
-				valid[i] = o.Value
-			}
-			if !slices.Contains(valid, value) {
-				return fmt.Errorf("invalid --%s %q (valid: %s)", input.Name, value, strings.Join(valid, ", "))
-			}
+		if !slices.Contains(valid, value) {
+			return fmt.Errorf("invalid --%s %q (valid: %s)", input.Name, value, strings.Join(valid, ", "))
 		}
 	}
-	if input.Validate != nil {
+	if input.Validate != nil && value != "" {
 		if err := input.Validate(value); err != nil {
 			return fmt.Errorf("invalid --%s: %w", input.Name, err)
 		}

@@ -154,7 +154,7 @@ func (c *Config) validateTunnels() error {
 		}
 
 		// Check transport-backend compatibility
-		if err := validateTransportBackendCompatibility(t.Transport, backend.Type); err != nil {
+		if err := CheckTransportBackend(t.Transport, backend.Type); err != nil {
 			return fmt.Errorf("tunnel '%s': %w", t.Tag, err)
 		}
 
@@ -220,7 +220,11 @@ func (c *Config) validateTunnels() error {
 			if t.VayDNS.KCPWindowSize < 0 {
 				return fmt.Errorf("tunnel '%s': vaydns.kcp_window_size must not be negative", t.Tag)
 			}
-			if t.VayDNS.KCPWindowSize > 0 && t.VayDNS.QueueSize > 0 && t.VayDNS.KCPWindowSize > t.VayDNS.QueueSize {
+			queueSize := t.VayDNS.QueueSize
+			if queueSize == 0 {
+				queueSize = DefaultVayDNSQueueSize
+			}
+			if t.VayDNS.KCPWindowSize > queueSize {
 				return fmt.Errorf("tunnel '%s': vaydns.kcp_window_size must be <= vaydns.queue_size", t.Tag)
 			}
 			if t.VayDNS.QueueOverflow != "" && t.VayDNS.QueueOverflow != "drop" && t.VayDNS.QueueOverflow != "block" {
@@ -278,8 +282,8 @@ func (c *Config) validateRoute() error {
 	return nil
 }
 
-// validateTransportBackendCompatibility checks if a transport and backend are compatible.
-func validateTransportBackendCompatibility(transport TransportType, backend BackendType) error {
+// CheckTransportBackend reports whether a transport can carry a backend type.
+func CheckTransportBackend(transport TransportType, backend BackendType) error {
 	// DNSTT doesn't support shadowsocks (no SIP003 plugin support)
 	if transport == TransportDNSTT && backend == BackendShadowsocks {
 		return fmt.Errorf("dnstt transport does not support shadowsocks backend (no SIP003 plugin support)")

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
@@ -32,6 +33,13 @@ func HandleTunnelRemove(ctx *actions.Context) error {
 	// Track if removing the active tunnel in single mode (for warning after removal)
 	wasActiveSingleMode := cfg.IsSingleMode() && cfg.Route.Active == tag
 	remainingTunnels := len(cfg.Tunnels) - 1
+
+	// Check the config without this tunnel before changing anything, so a
+	// remove never stops halfway.
+	updated := withoutTunnel(cfg, tag)
+	if err := updated.Validate(); err != nil {
+		return invalidConfigError(err)
+	}
 
 	// Confirmation is handled by the adapter (CLI or menu)
 	// The handler assumes confirmation has already been obtained
@@ -69,29 +77,7 @@ func HandleTunnelRemove(ctx *actions.Context) error {
 	currentStep++
 	ctx.Output.Step(currentStep, totalSteps, "Updating router configuration...")
 
-	// Remove tunnel from config
-	var newTunnels []config.TunnelConfig
-	for _, t := range cfg.Tunnels {
-		if t.Tag != tag {
-			newTunnels = append(newTunnels, t)
-		}
-	}
-	cfg.Tunnels = newTunnels
-
-	// Update Route.Default if needed (multi mode)
-	if cfg.Route.Default == tag {
-		cfg.Route.Default = ""
-		if len(cfg.Tunnels) > 0 {
-			cfg.Route.Default = cfg.Tunnels[0].Tag
-		}
-	}
-
-	// Clear Route.Active if removing the active tunnel (single mode)
-	if cfg.Route.Active == tag {
-		cfg.Route.Active = ""
-	}
-
-	if err := cfg.Save(); err != nil {
+	if err := updated.Save(); err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to save config: %w", err))
 	}
 	ctx.Output.Status("Configuration updated")
@@ -112,4 +98,25 @@ func HandleTunnelRemove(ctx *actions.Context) error {
 	}
 
 	return nil
+}
+
+// withoutTunnel returns a copy of cfg with the tunnel removed and the routes
+// that pointed at it updated. cfg is not modified.
+func withoutTunnel(cfg *config.Config, tag string) *config.Config {
+	updated := *cfg
+	updated.Tunnels = slices.DeleteFunc(slices.Clone(cfg.Tunnels), func(t config.TunnelConfig) bool {
+		return t.Tag == tag
+	})
+	// Multi mode: route unmatched queries to another tunnel.
+	if updated.Route.Default == tag {
+		updated.Route.Default = ""
+		if len(updated.Tunnels) > 0 {
+			updated.Route.Default = updated.Tunnels[0].Tag
+		}
+	}
+	// Single mode: no tunnel is active until 'router switch'.
+	if updated.Route.Active == tag {
+		updated.Route.Active = ""
+	}
+	return &updated
 }

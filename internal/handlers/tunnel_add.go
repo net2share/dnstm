@@ -370,12 +370,8 @@ func addTunnelNonInteractive(ctx *actions.Context, cfg *config.Config) error {
 		return actions.BackendNotFoundError(backendTag)
 	}
 
-	// Check transport-backend compatibility
-	if (transportType == config.TransportDNSTT || transportType == config.TransportVayDNS) && backend.Type == config.BackendShadowsocks {
-		return actions.NewActionError(
-			"incompatible transport and backend",
-			fmt.Sprintf("%s transport does not support Shadowsocks backend", config.GetTransportTypeDisplayName(transportType)),
-		)
+	if err := config.CheckTransportBackend(transportType, backend.Type); err != nil {
+		return actions.NewActionError("incompatible transport and backend", err.Error())
 	}
 
 	// Get tag from --tag/-t flag, or auto-generate
@@ -534,9 +530,9 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 				}
 				*cfg = *newCfg
 			}
-		} else {
+		} else if cfg.Route.Active != "" {
 			// Non-interactive mode: just inform the user
-			existingTunnel := cfg.Tunnels[0].Tag
+			existingTunnel := cfg.Route.Active
 			ctx.Output.Info("Adding tunnel to single mode. Existing active tunnel: " + existingTunnel)
 			ctx.Output.Info("New tunnel will be added but not activated. Use 'dnstm router switch' to activate it.")
 			ctx.Output.Println()
@@ -557,7 +553,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	currentStep++
 	ctx.Output.Step(currentStep, totalSteps, "Installing transport binaries...")
 	if err := transport.EnsureTransportBinariesInstalled(tunnelCfg.Transport); err != nil {
-		return fmt.Errorf("failed to install required binaries: %w", err)
+		return failProgress(ctx, fmt.Errorf("failed to install required binaries: %w", err))
 	}
 	ctx.Output.Status("Transport binaries ready")
 
@@ -566,7 +562,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	ctx.Output.Step(currentStep, totalSteps, "Creating tunnel configuration...")
 	tunnelDir := filepath.Join(config.TunnelsDir, tunnelCfg.Tag)
 	if err := os.MkdirAll(tunnelDir, 0750); err != nil {
-		return fmt.Errorf("failed to create tunnel directory: %w", err)
+		return failProgress(ctx, fmt.Errorf("failed to create tunnel directory: %w", err))
 	}
 	if err := system.ChownDirToDnstm(tunnelDir); err != nil {
 		_ = err
@@ -581,7 +577,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	if tunnelCfg.Transport == config.TransportSlipstream {
 		certInfo, err := certs.GetOrCreateInDir(tunnelDir, tunnelCfg.Domain)
 		if err != nil {
-			return fmt.Errorf("failed to generate certificate: %w", err)
+			return failProgress(ctx, fmt.Errorf("failed to generate certificate: %w", err))
 		}
 		fingerprint = certInfo.Fingerprint
 		tunnelCfg.Slipstream = &config.SlipstreamConfig{
@@ -592,7 +588,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	} else if tunnelCfg.Transport == config.TransportDNSTT {
 		keyInfo, err := keys.GetOrCreateInDir(tunnelDir)
 		if err != nil {
-			return fmt.Errorf("failed to generate keys: %w", err)
+			return failProgress(ctx, fmt.Errorf("failed to generate keys: %w", err))
 		}
 		publicKey = keyInfo.PublicKey
 		tunnelCfg.DNSTT.PrivateKey = keyInfo.PrivateKeyPath
@@ -600,7 +596,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	} else if tunnelCfg.Transport == config.TransportVayDNS {
 		keyInfo, err := keys.GetOrCreateInDir(tunnelDir)
 		if err != nil {
-			return fmt.Errorf("failed to generate keys: %w", err)
+			return failProgress(ctx, fmt.Errorf("failed to generate keys: %w", err))
 		}
 		publicKey = keyInfo.PublicKey
 		tunnelCfg.VayDNS.PrivateKey = keyInfo.PrivateKeyPath
@@ -625,11 +621,11 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	// Get backend for service creation
 	backend := cfg.GetBackendByTag(tunnelCfg.Backend)
 	if backend == nil {
-		return actions.BackendNotFoundError(tunnelCfg.Backend)
+		return failProgress(ctx, actions.BackendNotFoundError(tunnelCfg.Backend))
 	}
 
 	if err := createTunnelService(tunnelCfg, backend, serviceMode); err != nil {
-		return fmt.Errorf("failed to create service: %w", err)
+		return failProgress(ctx, fmt.Errorf("failed to create service: %w", err))
 	}
 	ctx.Output.Status("Service created")
 
@@ -648,7 +644,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	appendTunnel(cfg, *tunnelCfg)
 
 	if err := cfg.Save(); err != nil {
-		return fmt.Errorf("failed to save config: %w", err)
+		return failProgress(ctx, fmt.Errorf("failed to save config: %w", err))
 	}
 	ctx.Output.Status("Configuration saved")
 
@@ -658,7 +654,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	} else {
 		// Start the tunnel (and restart the DNS router in multi mode)
 		if err := enableAndStartTunnel(ctx, cfg, tunnel); err != nil {
-			return fmt.Errorf("tunnel '%s' was created but failed to start: %w", tunnelCfg.Tag, err)
+			return failProgress(ctx, fmt.Errorf("tunnel '%s' was created but failed to start: %w", tunnelCfg.Tag, err))
 		}
 		ctx.Output.Status("Tunnel started")
 		ctx.Output.Success(fmt.Sprintf("Tunnel '%s' created and started!", tunnelCfg.Tag))
@@ -713,8 +709,7 @@ func buildBackendOptions(cfg *config.Config, transportType config.TransportType)
 	var options []tui.MenuOption
 
 	for _, b := range cfg.Backends {
-		// Check compatibility: DNSTT and VayDNS don't support shadowsocks
-		if (transportType == config.TransportDNSTT || transportType == config.TransportVayDNS) && b.Type == config.BackendShadowsocks {
+		if config.CheckTransportBackend(transportType, b.Type) != nil {
 			continue
 		}
 
@@ -768,6 +763,9 @@ func appendTunnel(cfg *config.Config, t config.TunnelConfig) {
 // validateWithTunnel validates cfg as it would be after adding t, without
 // modifying cfg.
 func validateWithTunnel(cfg *config.Config, t *config.TunnelConfig) error {
+	if err := cfg.Validate(); err != nil {
+		return invalidConfigError(err)
+	}
 	candidate := *cfg
 	candidate.Tunnels = slices.Clone(cfg.Tunnels)
 	appendTunnel(&candidate, *t)

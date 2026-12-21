@@ -448,9 +448,8 @@ func BackendOptions(ctx *Context) []SelectOption {
 	var options []SelectOption
 
 	for _, b := range cfg.Backends {
-		// Check compatibility
-		if transport == config.TransportDNSTT && b.Type == config.BackendShadowsocks {
-			continue // DNSTT doesn't support shadowsocks
+		if transport != "" && config.CheckTransportBackend(transport, b.Type) != nil {
+			continue
 		}
 
 		typeName := config.GetBackendTypeDisplayName(b.Type)
