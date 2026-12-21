@@ -3,6 +3,7 @@ package binary
 
 import (
 	"fmt"
+	"golang.org/x/sys/cpu"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -193,6 +194,18 @@ func init() {
 	}
 }
 
+// CPUSupported reports whether this CPU runs the 32-bit ARM release builds,
+// which are GOARM=7 and need VFPv3, as Go itself checks at start. A dnstm
+// built for an older ARM must not install them: they would die at once.
+func CPUSupported() bool {
+	return runtime.GOARCH != "arm" || cpu.ARM.HasVFPv3
+}
+
+// Platform names this machine as the docs and releases do, e.g. linux/armv7.
+func Platform() string {
+	return runtime.GOOS + "/" + ReleaseArch()
+}
+
 // ReleaseArch names this machine's architecture as net2share's releases do,
 // dnstm's own included.
 func ReleaseArch() string {
@@ -287,8 +300,8 @@ func (m *Manager) GetPath(binType BinaryType) (string, error) {
 	}
 
 	bd := toBinmanDef(def)
-	if !m.bm.IsPlatformSupported(bd) {
-		return "", fmt.Errorf("binary %s not supported on %s/%s", binType, runtime.GOOS, runtime.GOARCH)
+	if !m.bm.IsPlatformSupported(bd) || !CPUSupported() {
+		return "", fmt.Errorf("binary %s not supported on %s", binType, Platform())
 	}
 
 	return m.bm.ResolvePath(bd)
@@ -350,6 +363,9 @@ func GetDef(binType BinaryType) (BinaryDef, bool) {
 func IsSupported(binType BinaryType) bool {
 	def, ok := DefaultBinaries[binType]
 	if !ok {
+		return false
+	}
+	if !CPUSupported() {
 		return false
 	}
 	if def.Platforms == nil {

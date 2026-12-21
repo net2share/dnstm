@@ -5,6 +5,7 @@ import (
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/router"
+	"github.com/net2share/dnstm/internal/transport"
 )
 
 func init() {
@@ -78,7 +79,8 @@ func init() {
 				Label:       "Backend Type",
 				Type:        InputTypeSelect,
 				Required:    true,
-				Options:     BackendTypeOptions(),
+				Options:     BackendTypeOptions(), // backend add says which cannot be used here
+				OptionsFunc: availableBackendTypeOptions,
 				Description: "Type of backend service",
 			},
 			{
@@ -270,6 +272,18 @@ func BackendTypeOptions() []SelectOption {
 			Description: "Custom TCP service",
 		},
 	}
+}
+
+// availableBackendTypeOptions returns the backend types usable on this
+// platform, for the menu.
+func availableBackendTypeOptions(*Context) []SelectOption {
+	var options []SelectOption
+	for _, o := range BackendTypeOptions() {
+		if transport.BackendAvailable(config.BackendType(o.Value)) == nil {
+			options = append(options, o)
+		}
+	}
+	return options
 }
 
 // SetBackendHandler sets the handler for a backend action.

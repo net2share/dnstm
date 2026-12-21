@@ -2,7 +2,10 @@ package binary
 
 import (
 	"os"
+	"regexp"
 	"runtime"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -16,10 +19,10 @@ func TestGetPath_EnvVarOverride(t *testing.T) {
 	}
 
 	// Set env var
-	os.Setenv("DNSTM_TEST_DNSTT_CLIENT_PATH", tmpFile)
-	defer os.Unsetenv("DNSTM_TEST_DNSTT_CLIENT_PATH")
+	// VayDNS has builds for every platform dnstm supports.
+	t.Setenv("DNSTM_TEST_VAYDNS_CLIENT_PATH", tmpFile)
 
-	path, err := mgr.GetPath(BinaryDNSTTClient)
+	path, err := mgr.GetPath(BinaryVayDNSClient)
 	if err != nil {
 		t.Fatalf("GetPath failed: %v", err)
 	}
@@ -80,21 +83,21 @@ func TestArchMappings_Shadowsocks(t *testing.T) {
 }
 
 func TestServerBinaries(t *testing.T) {
-	defs := ServerBinaries()
-	if len(defs) != 5 {
-		t.Errorf("ServerBinaries() returned %d, want 5", len(defs))
+	var got []BinaryType
+	for _, def := range ServerBinaries() {
+		got = append(got, def.Type)
 	}
-
-	// Check VayDNS is included
-	found := false
-	for _, def := range defs {
-		if def.Type == BinaryVayDNSServer {
-			found = true
-			break
-		}
+	want := map[string][]BinaryType{
+		"linux/amd64": {BinaryDNSTTServer, BinarySlipstreamServer, BinarySSServer, BinarySSHTunUser, BinaryVayDNSServer},
+		"linux/arm64": {BinaryDNSTTServer, BinarySlipstreamServer, BinarySSServer, BinarySSHTunUser, BinaryVayDNSServer},
+		"linux/386":   {BinarySSHTunUser, BinaryVayDNSServer},
+		"linux/arm":   {BinarySSHTunUser, BinaryVayDNSServer},
+	}[runtime.GOOS+"/"+runtime.GOARCH]
+	if want == nil || !CPUSupported() {
+		t.Skipf("no expectations for %s", Platform())
 	}
-	if !found {
-		t.Error("ServerBinaries() should include VayDNS")
+	if !slices.Equal(got, want) {
+		t.Errorf("ServerBinaries() = %v, want %v", got, want)
 	}
 }
 
@@ -116,14 +119,11 @@ func TestChecksumURLs(t *testing.T) {
 func TestPlatformSupport(t *testing.T) {
 	mgr := NewManager(t.TempDir())
 
-	// DNSTT should be supported on current platform
-	_, err := mgr.GetPath(BinaryDNSTTClient)
-	// Error is expected (binary not found), but should NOT be "not supported"
-	if err != nil {
-		platform := runtime.GOOS + "/" + runtime.GOARCH
-		if err.Error() == "binary dnstt-client not supported on "+platform {
-			t.Errorf("DNSTT should be supported on %s", platform)
-		}
+	// VayDNS has builds for every platform dnstm supports. Not found is
+	// expected here; not supported is not.
+	_, err := mgr.GetPath(BinaryVayDNSClient)
+	if err != nil && strings.Contains(err.Error(), "not supported") {
+		t.Errorf("VayDNS should be supported on %s: %v", Platform(), err)
 	}
 }
 
@@ -133,14 +133,31 @@ func TestReleaseArchNames(t *testing.T) {
 	if got := releaseArchMappings["rarch"]["linux/arm"]; got != "armv7" {
 		t.Errorf("linux/arm maps to %q, want armv7", got)
 	}
-	for _, bt := range []BinaryType{BinarySSHTunUser, BinaryVayDNSServer, BinaryVayDNSClient} {
-		def := DefaultBinaries[bt]
-		if def.archMappings["rarch"] == nil {
-			t.Errorf("%s has no rarch mapping", bt)
-		}
-		for _, arch := range def.Platforms["linux"] {
-			if _, ok := def.archMappings["rarch"]["linux/"+arch]; !ok {
-				t.Errorf("%s supports linux/%s but rarch does not map it", bt, arch)
+}
+
+// Every placeholder binman does not expand itself must have a mapping for
+// each platform a binary lists, or its URL keeps the placeholder and 404s.
+func TestEveryPlaceholderIsMapped(t *testing.T) {
+	builtin := map[string]bool{"version": true, "os": true, "arch": true, "ext": true}
+	placeholder := regexp.MustCompile(`\{(\w+)\}`)
+	for bt, def := range DefaultBinaries {
+		for _, pattern := range []string{def.URLPattern, def.ChecksumURL} {
+			for _, m := range placeholder.FindAllStringSubmatch(pattern, -1) {
+				name := m[1]
+				if builtin[name] {
+					continue
+				}
+				if def.archMappings[name] == nil {
+					t.Errorf("%s: {%s} has no mapping", bt, name)
+					continue
+				}
+				for goos, arches := range def.Platforms {
+					for _, arch := range arches {
+						if def.archMappings[name][goos+"/"+arch] == "" {
+							t.Errorf("%s: {%s} does not map %s/%s", bt, name, goos, arch)
+						}
+					}
+				}
 			}
 		}
 	}

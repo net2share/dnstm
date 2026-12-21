@@ -7,6 +7,7 @@ import (
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/router"
+	"github.com/net2share/dnstm/internal/transport"
 )
 
 func init() {
@@ -23,6 +24,9 @@ func HandleBackendAdd(ctx *actions.Context) error {
 
 	// Get values from context (collected by action system)
 	backendType := config.BackendType(ctx.GetString("type"))
+	if err := transport.BackendAvailable(backendType); err != nil {
+		return err
+	}
 	if backendType == "" {
 		return fmt.Errorf("backend type is required")
 	}
