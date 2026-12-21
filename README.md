@@ -124,7 +124,7 @@ sudo dnstm backend auth -t socks --user myuser --password mypass
 # Add dnstt + ssh tunnel
 sudo dnstm tunnel add -t dnstt-ssh --transport dnstt --backend ssh --domain t2.example.com
 
-# Add slipstream + shadowsocks tunnel (creates shadowsocks backend automatically)
+# Add a shadowsocks backend, then a slipstream tunnel that uses it
 sudo dnstm backend add -t my-ss --type shadowsocks --password mypass123 --method aes-256-gcm
 sudo dnstm tunnel add -t slip-ss --transport slipstream --backend my-ss --domain t3.example.com
 
@@ -153,6 +153,7 @@ Example `config.json` (certs/keys auto-generated when paths are omitted):
     {
       "tag": "socks",
       "type": "socks",
+      "address": "127.0.0.1:1080",
       "socks": {
         "user": "myuser",
         "password": "mypass"
@@ -262,8 +263,9 @@ sudo dnstm tunnel list            # List all tunnels
 sudo dnstm tunnel share -t <tag>  # Generate shareable client config URL
 sudo dnstm tunnel logs -t <tag>   # View tunnel logs
 sudo dnstm router logs            # View router logs (multi-mode)
-sudo dnstm update                 # Check for and install updates
-sudo dnstm uninstall              # Remove all components
+sudo dnstm update                 # List available updates
+sudo dnstm update --force         # Install them
+sudo dnstm uninstall --force      # Remove all components
 ```
 
 See [CLI Reference](docs/CLI.md) for all available flags and options.
@@ -307,6 +309,8 @@ sudo dnstm router mode multi
 - Domain with NS records pointing to your server
 
 ## Building from Source
+
+Requires Go 1.26 or later.
 
 ```bash
 git clone https://github.com/net2share/dnstm.git

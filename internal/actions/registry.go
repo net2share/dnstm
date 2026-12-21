@@ -89,8 +89,8 @@ func GetChildren(actionID string) []*Action {
 }
 
 // GetCommandName returns the command name portion of an action ID.
-// For "instance.list", returns "list".
-// For "instance", returns "instance".
+// For "tunnel.list", returns "list".
+// For "tunnel", returns "tunnel".
 func GetCommandName(actionID string) string {
 	parts := strings.Split(actionID, ".")
 	return parts[len(parts)-1]

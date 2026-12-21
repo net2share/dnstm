@@ -109,7 +109,7 @@ func init() {
 		Parent:            ActionRouter,
 		Use:               "switch",
 		Short:             "Switch active tunnel",
-		Long:              "Switch the active tunnel in single-tunnel mode.\n\nUse --tag/-t to specify the tunnel, or run without flags for an interactive picker.\n\nThis command is only available in single-tunnel mode.\nUse 'dnstm router mode single' to switch to single-tunnel mode first.",
+		Long:              "Switch the active tunnel in single-tunnel mode.\n\nUse --tag/-t to name the tunnel; in the menu, a picker lists them.\n\nThis command is only available in single-tunnel mode.\nUse 'dnstm router mode single' to switch to single-tunnel mode first.",
 		MenuLabel:         "Switch Active",
 		RequiresRoot:      true,
 		RequiresInstalled: true,

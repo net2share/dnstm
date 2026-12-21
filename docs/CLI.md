@@ -1,39 +1,18 @@
 # CLI Reference
 
-All commands require root privileges (`sudo`).
+All commands except `config validate` require root privileges (`sudo`).
 
-## Interactive Mode
+## Interactive Menu
 
-Run without arguments for the full interactive menu:
+Run without arguments for the interactive menu:
 
 ```bash
 sudo dnstm
 ```
 
-Subcommands open their interactive submenu when run without a subcommand:
+Every other command runs without prompts, except `ssh-users`, which opens the interactive SSH user manager. Group commands (`dnstm tunnel`, `dnstm backend`, `dnstm router`, `dnstm config`) list their subcommands. Commands that remove things (`tunnel remove`, `backend remove`, `uninstall`) need `--force`. `update` without `--force` only lists the available updates.
 
-```bash
-sudo dnstm tunnel                         # Opens tunnel interactive menu
-sudo dnstm backend                        # Opens backend interactive menu
-sudo dnstm router                         # Opens router interactive menu
-```
-
-Top-level commands enter interactive mode (with progress views) when run without flags:
-
-```bash
-sudo dnstm install                        # Interactive install with progress view
-sudo dnstm update                         # Interactive update with progress view
-sudo dnstm uninstall                      # Interactive uninstall with progress view
-```
-
-Adding any flag switches to CLI mode:
-
-```bash
-sudo dnstm install --force                # CLI mode, no interactive prompts
-sudo dnstm update --check                 # CLI mode, just prints results
-```
-
-Leaf commands require their arguments — missing required args produce an error with usage info.
+A missing required flag or argument is an error.
 
 ## Install Command
 
@@ -48,7 +27,7 @@ dnstm install --force --mode multi         # Reinstall and switch to multi-tunne
 
 | Flag            | Description                                                                                       |
 | --------------- | ------------------------------------------------------------------------------------------------- |
-| `--force`, `-f` | Reinstall over an existing install                                                                |
+| `--force`       | Reinstall over an existing install                                                                |
 | `--mode`, `-m`  | Operating mode: `single` (default for a new install) or `multi`. A reinstall keeps the current mode; a different `--mode` switches it, as `dnstm router mode` does |
 
 This command:
@@ -80,12 +59,12 @@ dnstm router switch -t <tag>               # Switch active tunnel (single mode)
 
 ## Tunnel Commands
 
-Manage DNS tunnels (previously called instances).
+Manage DNS tunnels.
 
 ```bash
 dnstm tunnel list                          # List all tunnels
 dnstm tunnel add [flags]                   # Add new tunnel
-dnstm tunnel remove -t <tag> [--force]     # Remove tunnel
+dnstm tunnel remove -t <tag> --force       # Remove tunnel
 dnstm tunnel start -t <tag>               # Start tunnel
 dnstm tunnel stop -t <tag>                # Stop tunnel
 dnstm tunnel restart -t <tag>             # Restart tunnel
@@ -112,7 +91,7 @@ dnstm tunnel add -t my-tunnel \
 | `--port`, `-p`      | Port number (auto-allocated if not specified)                      |
 | `--mtu`             | MTU for DNSTT/VayDNS (default: 1232)                               |
 | `--dnstt-compat`    | VayDNS: enable dnstt-compatible wire format                        |
-| `--clientid-size`   | VayDNS: client ID size in bytes (1-8, default: 2)                  |
+| `--clientid-size`   | VayDNS: client ID size in bytes (positive, default: 2)             |
 | `--idle-timeout`    | VayDNS: idle timeout duration (default: 10s, 2m with dnstt-compat) |
 | `--keepalive`       | VayDNS: keepalive interval (default: 2s, 10s with dnstt-compat)    |
 | `--fallback`        | VayDNS: UDP fallback endpoint for non-DNS packets                  |
@@ -158,8 +137,10 @@ Manage backend services that tunnels forward traffic to.
 dnstm backend list                         # List all backends
 dnstm backend available                    # Show available backend types
 dnstm backend add [flags]                  # Add new backend
-dnstm backend remove -t <tag>              # Remove backend
+dnstm backend remove -t <tag> --force      # Remove backend (not built-in, not in use)
 dnstm backend status -t <tag>              # Show backend status
+dnstm backend auth -t socks -u <user> -p <password>  # Set SOCKS5 credentials
+dnstm backend auth -t socks --disable      # Turn SOCKS5 authentication off
 ```
 
 ### Backend Add Flags
@@ -267,7 +248,7 @@ Switch active tunnel in single-tunnel mode (subcommand of `router`).
 dnstm router switch -t <tag>   # Switch to named tunnel
 ```
 
-In interactive mode (`sudo dnstm router`), the switch option shows a tunnel picker.
+In the menu (`sudo dnstm`, then Router), Switch Active shows a tunnel picker.
 
 Like a mode switch, a tunnel switch is restored to the previous state if it fails or the new tunnel does not stay running. Switching to the active tunnel restarts it if it is not running.
 
@@ -287,33 +268,33 @@ sudo dnstm ssh-users       # Direct access (hidden from --help)
 Check for and install updates to dnstm and transport binaries.
 
 ```bash
-dnstm update                           # Check and install updates (interactive)
-dnstm update --check                   # Check only, don't install
-dnstm update --force                   # Skip confirmation prompts
-dnstm update --self                    # Only update dnstm itself
-dnstm update --binaries                # Only update transport binaries
+dnstm update                           # List available updates
+dnstm update --check                   # Same: check only, don't install
+dnstm update --force                   # Install the available updates
+dnstm update --self                    # Only dnstm itself (add --force to install)
+dnstm update --binaries                # Only transport binaries (add --force to install)
 ```
 
 | Flag         | Description                                        |
 | ------------ | -------------------------------------------------- |
 | `--check`    | Dry-run: show available updates without installing |
-| `--force`    | Skip confirmation prompts                          |
+| `--force`    | Install the updates (without it, only list them)   |
 | `--self`     | Only update dnstm itself                           |
 | `--binaries` | Only update transport binaries                     |
 
 The update process:
 
-- Checks GitHub for a newer dnstm release, verifies it against the release's SHA-256 checksum and replaces `/usr/local/bin/dnstm`; a running DNS router is restarted on the new binary
+- Checks GitHub for a newer dnstm release, verifies it against the release's SHA-256 checksum and replaces `/usr/local/bin/dnstm`; a running DNS router and SOCKS proxy are restarted on the new binary
 - Compares installed transport binaries with the versions this dnstm pins and installs newer ones the same way, verified where the project publishes checksums
 - Services keep running while files download; each new file replaces the old one in a single step, and only running services that use an updated binary are restarted
 - A failed download or checksum leaves the installed binary and its services untouched
 
 ## Uninstall
 
-Remove all dnstm components. Can be run from interactive menu or CLI.
+Remove all dnstm components, from the menu or the CLI.
 
 ```bash
-dnstm uninstall [--force]
+dnstm uninstall --force
 ```
 
 This removes:

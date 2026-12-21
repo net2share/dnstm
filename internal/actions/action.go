@@ -103,9 +103,9 @@ type Handler func(ctx *Context) error
 
 // Action defines a command/menu action.
 type Action struct {
-	// ID is the unique action identifier (e.g., "instance.list").
+	// ID is the unique action identifier (e.g., "tunnel.list").
 	ID string
-	// Parent is the parent action ID (e.g., "instance" for "instance.list").
+	// Parent is the parent action ID (e.g., "tunnel" for "tunnel.list").
 	Parent string
 	// Use is the command usage string (e.g., "list", "add [name]").
 	Use string
