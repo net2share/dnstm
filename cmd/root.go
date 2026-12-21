@@ -33,6 +33,7 @@ var rootCmd = &cobra.Command{
 		if err := osdetect.RequireRoot(); err != nil {
 			return err
 		}
+		runPendingUpgrades()
 		menu.InitTUI()
 		return menu.RunInteractive()
 	},

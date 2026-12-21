@@ -43,6 +43,7 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 	currentStep++
 	output.Step(currentStep, totalSteps, "Removing SOCKS proxy service...")
 	proxy.Remove()
+	proxy.RemoveMicrosocks() // left by older versions on servers not yet upgraded
 	output.Status("SOCKS proxy service removed")
 
 	// Step 4: Remove /etc/dnstm entirely

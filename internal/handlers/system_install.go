@@ -142,6 +142,10 @@ func HandleInstall(ctx *actions.Context) error {
 	if err := createVersionManifest(ctx); err != nil {
 		ctx.Output.Warning("Failed to create version manifest: " + err.Error())
 	}
+	// This install is current: no upgrade step applies to it.
+	if err := MarkUpgradesApplied(); err != nil {
+		ctx.Output.Warning("Failed to record the upgrade state: " + err.Error())
+	}
 
 	ctx.Output.Success("Installation complete!")
 
@@ -296,13 +300,9 @@ func createVersionManifest(ctx *actions.Context) error {
 	return manifest.Save()
 }
 
-// ensureSocksProxy writes the SOCKS proxy's unit and starts it, on the
+// ensureSocksProxy writes the SOCKS proxy's unit and (re)starts it, on the
 // configured port or, the first time, on a free one.
 func ensureSocksProxy(ctx *actions.Context, cfg *config.Config) error {
-	if proxy.IsRunning() {
-		ctx.Output.Status("SOCKS proxy already running")
-		return nil
-	}
 	if cfg.Proxy.Port == 0 {
 		port, err := proxy.FindAvailablePort()
 		if err != nil {
@@ -314,10 +314,15 @@ func ensureSocksProxy(ctx *actions.Context, cfg *config.Config) error {
 			return fmt.Errorf("failed to save the proxy port: %w", err)
 		}
 	}
+	running := proxy.IsRunning()
 	if err := proxy.CreateService(); err != nil {
 		return err
 	}
-	if err := proxy.Start(); err != nil {
+	start := proxy.Start
+	if running {
+		start = proxy.Restart // to apply the rewritten unit
+	}
+	if err := start(); err != nil {
 		return err
 	}
 	auth := "no authentication"

@@ -55,6 +55,11 @@ func (vm *VersionManifest) GetVersion(name string) string {
 	return vm.m.GetVersion(name)
 }
 
+// Remove forgets a binary dnstm no longer manages.
+func (vm *VersionManifest) Remove(name string) {
+	delete(vm.m.Versions, name)
+}
+
 // SetVersion sets the installed version for a binary.
 func (vm *VersionManifest) SetVersion(name, version string) {
 	vm.m.SetVersion(name, version)

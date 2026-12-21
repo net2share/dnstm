@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"strings"
 
 	"github.com/net2share/dnstm/internal/actions"
+	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/updater"
 	"github.com/net2share/dnstm/internal/version"
 	"github.com/net2share/go-corelib/tui"
@@ -124,9 +126,13 @@ func HandleUpdate(ctx *actions.Context) error {
 		restart = append(restart, affected...)
 	}
 
-	// A dropped session or Ctrl-C must not stop the restarts halfway. A new
-	// binary that cannot start is reported, not hidden.
+	// A dropped session or Ctrl-C must not stop the upgrade steps or the
+	// restarts halfway. A new binary that cannot start is reported, not
+	// hidden.
 	release := holdSignals(heldSignals...)
+	if selfUpdated {
+		errs = append(errs, runNewUpgrades(ctx))
+	}
 	restarted, err := updater.RestartRunning(restart, statusFn)
 	errs = append(errs, err, checkRunning(restarted))
 	release()
@@ -200,4 +206,19 @@ func displayUpdateReport(ctx *actions.Context, report *updater.UpdateReport) {
 			ctx.Output.Info(fmt.Sprintf("  will restart: %s", strings.Join(update.AffectedServices, ", ")))
 		}
 	}
+}
+
+// runNewUpgrades runs the upgrade steps of the new dnstm binary, which
+// bring this server in line with it, and shows what they report.
+func runNewUpgrades(ctx *actions.Context) error {
+	out, err := exec.Command(binary.DnstmPath, "apply-upgrades").CombinedOutput()
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line != "" {
+			ctx.Output.Println(line)
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("the new version's upgrade steps failed (%v); they are retried by the next dnstm command", err)
+	}
+	return nil
 }
