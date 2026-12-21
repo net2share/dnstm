@@ -194,6 +194,6 @@ func GetModeDisplayName(mode string) string {
 func invalidConfigError(err error) error {
 	return actions.NewActionError(
 		fmt.Sprintf("current configuration is invalid: %v", err),
-		"Fix it with 'dnstm config load <file>' (check with 'dnstm config validate <file>'), or remove the offending tunnel or backend",
+		"Remove or fix the offending tunnel or backend (for example 'dnstm tunnel remove' or 'dnstm backend auth'), or load a corrected copy with 'dnstm config load <file>' after checking it with 'dnstm config validate <file>'",
 	)
 }

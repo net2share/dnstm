@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -14,9 +16,13 @@ func TestSaveRejectsInvalidConfig(t *testing.T) {
 			DNSTT: &DNSTTConfig{MTU: 100},
 		}},
 	}
-	err := cfg.Save()
+	path := filepath.Join(t.TempDir(), "config.json")
+	err := cfg.saveValidated(path)
 	if err == nil || !strings.Contains(err.Error(), "invalid configuration") {
-		t.Fatalf("Save() = %v, want an invalid configuration error before any write", err)
+		t.Fatalf("saveValidated() = %v, want an invalid configuration error", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Error("an invalid config was written")
 	}
 }
 

@@ -33,6 +33,10 @@ func HandleTunnelAdd(ctx *actions.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
+	// Report an invalid existing config before any prompt.
+	if err := cfg.Validate(); err != nil {
+		return invalidConfigError(err)
+	}
 
 	if ctx.IsInteractive {
 		return addTunnelInteractive(ctx, cfg)
