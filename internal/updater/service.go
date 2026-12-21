@@ -3,7 +3,6 @@ package updater
 import (
 	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/config"
-	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/router"
 )
 
@@ -18,11 +17,6 @@ func GetActiveServicesForBinary(binType binary.BinaryType) []string {
 	var services []string
 
 	switch binType {
-	case binary.BinaryMicrosocks:
-		if proxy.IsMicrosocksRunning() {
-			services = append(services, proxy.MicrosocksServiceName)
-		}
-
 	case binary.BinarySlipstreamServer, binary.BinarySSServer, binary.BinaryDNSTTServer, binary.BinaryVayDNSServer:
 		// Check tunnel services
 		cfg, err := config.Load()

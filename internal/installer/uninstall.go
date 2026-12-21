@@ -39,12 +39,11 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 	svc.Remove()
 	output.Status("DNS router service removed")
 
-	// Step 3: Remove microsocks service
+	// Step 3: Remove the SOCKS proxy service
 	currentStep++
-	output.Step(currentStep, totalSteps, "Removing microsocks...")
-	proxy.StopMicrosocks()
-	proxy.UninstallMicrosocks()
-	output.Status("Microsocks removed")
+	output.Step(currentStep, totalSteps, "Removing SOCKS proxy service...")
+	proxy.Remove()
+	output.Status("SOCKS proxy service removed")
 
 	// Step 4: Remove /etc/dnstm entirely
 	currentStep++
@@ -67,7 +66,6 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 		"/usr/local/bin/ssserver",
 		"/usr/local/bin/sshtun-user",
 		"/usr/local/bin/vaydns-server",
-		"/usr/local/bin/microsocks",
 	}
 	for _, bin := range binaries {
 		if _, err := os.Stat(bin); err == nil {

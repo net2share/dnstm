@@ -75,7 +75,6 @@ func IsNewer(currentVersion, newVersion string) bool {
 type legacyManifest struct {
 	SlipstreamServer string    `json:"slipstream-server,omitempty"`
 	SSServer         string    `json:"ssserver,omitempty"`
-	Microsocks       string    `json:"microsocks,omitempty"`
 	SSHTunUser       string    `json:"sshtun-user,omitempty"`
 	VayDNSServer     string    `json:"vaydns-server,omitempty"`
 	UpdatedAt        time.Time `json:"updated_at"`
@@ -114,9 +113,6 @@ func migrateManifestIfNeeded(path string) {
 	}
 	if old.SSServer != "" {
 		m.SetVersion("ssserver", old.SSServer)
-	}
-	if old.Microsocks != "" {
-		m.SetVersion("microsocks", old.Microsocks)
 	}
 	if old.SSHTunUser != "" {
 		m.SetVersion("sshtun-user", old.SSHTunUser)

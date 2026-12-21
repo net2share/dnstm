@@ -30,28 +30,13 @@ func TestSlipstream_LocalMode(t *testing.T) {
 	t.Logf("Generated certificate with fingerprint: %s", fingerprint)
 
 	// Allocate ports
-	socksPort, err := env.AllocatePort()
-	if err != nil {
-		t.Fatalf("failed to allocate SOCKS port: %v", err)
-	}
-
 	serverPort, err := env.AllocatePort()
 	if err != nil {
 		t.Fatalf("failed to allocate server port: %v", err)
 	}
 
-	// Start microsocks backend
-	microsocksPath := env.GetBinaryPath("microsocks")
-	microsocksCmd := exec.Command(microsocksPath, "-p", itoa(socksPort))
-	if err := microsocksCmd.Start(); err != nil {
-		t.Skipf("failed to start microsocks: %v", err)
-	}
-	env.Processes = append(env.Processes, microsocksCmd)
-
-	// Wait for microsocks to start
-	if err := env.WaitForPort(socksPort, 5*time.Second); err != nil {
-		t.Fatalf("microsocks failed to start: %v", err)
-	}
+	// dnstm's SOCKS5 server as the backend
+	socksPort := env.StartSOCKSServer(t)
 
 	// Start slipstream-server
 	slipstreamServerPath := env.GetBinaryPath("slipstream-server")

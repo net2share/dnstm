@@ -76,9 +76,9 @@ var BackendTypeRegistry = map[BackendType]BackendTypeInfo{
 	BackendSOCKS: {
 		Type:        BackendSOCKS,
 		Name:        "SOCKS5",
-		Description: "Built-in SOCKS5 proxy (microsocks)",
+		Description: "Built-in SOCKS5 proxy",
 		Category:    CategoryBuiltIn,
-		Binary:      "/usr/local/bin/microsocks",
+		Binary:      "/usr/local/bin/dnstm", // dnstm socks serve
 	},
 	BackendSSH: {
 		Type:        BackendSSH,

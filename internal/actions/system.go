@@ -6,7 +6,7 @@ func init() {
 		ID:           ActionUninstall,
 		Use:          "uninstall",
 		Short:        "Completely uninstall dnstm",
-		Long:         "Remove all dnstm components from the system.\n\nThis will:\n  - Stop and remove all instance services\n  - Stop and remove DNS router service\n  - Stop and remove microsocks service\n  - Remove all configuration in /etc/dnstm\n  - Remove dnstm user\n  - Remove transport binaries (dnstt-server, slipstream-server, ssserver, microsocks)\n  - Remove firewall rules\n\nNote: The dnstm binary itself is kept for easy reinstallation.",
+		Long:         "Remove all dnstm components from the system.\n\nThis will:\n  - Stop and remove all instance services\n  - Stop and remove DNS router service\n  - Stop and remove the SOCKS proxy service\n  - Remove all configuration in /etc/dnstm\n  - Remove dnstm user\n  - Remove transport binaries (dnstt-server, slipstream-server, ssserver, vaydns-server, sshtun-user)\n  - Remove firewall rules\n\nNote: The dnstm binary itself is kept for easy reinstallation.",
 		MenuLabel:    "Uninstall",
 		RequiresRoot: true,
 		Confirm: &ConfirmConfig{
@@ -62,7 +62,7 @@ func init() {
 		ID:                ActionUpdate,
 		Use:               "update",
 		Short:             "Check for and install updates",
-		Long:              "Check for available updates to dnstm and transport binaries.\n\nThis will:\n  - Check for a newer version of dnstm\n  - Check for updates to slipstream-server, ssserver, microsocks, sshtun-user, vaydns-server\n  - Download and verify new versions, replacing each binary in place\n  - Restart the running services that use an updated binary (the DNS router after a dnstm update)\n\nFlags:\n  --force      Skip confirmation prompts\n  --self       Only update dnstm\n  --binaries   Only update transport binaries\n  --check      Dry-run: show available updates without installing",
+		Long:              "Check for available updates to dnstm and transport binaries.\n\nThis will:\n  - Check for a newer version of dnstm\n  - Check for updates to slipstream-server, ssserver, sshtun-user, vaydns-server\n  - Download and verify new versions, replacing each binary in place\n  - Restart the running services that use an updated binary (the DNS router after a dnstm update)\n\nFlags:\n  --force      Skip confirmation prompts\n  --self       Only update dnstm\n  --binaries   Only update transport binaries\n  --check      Dry-run: show available updates without installing",
 		MenuLabel:         "Update",
 		RequiresRoot:      true,
 		RequiresInstalled: true,

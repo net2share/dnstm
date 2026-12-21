@@ -67,12 +67,8 @@ func ValidateTag(tag string) error {
 		return fmt.Errorf("tag must start with a lowercase letter and contain only lowercase letters, numbers, and hyphens")
 	}
 
-	// Check for reserved tags
-	reserved := []string{"coredns", "router", "default", "all", "none"}
-	for _, r := range reserved {
-		if tag == r {
-			return fmt.Errorf("tag '%s' is reserved", tag)
-		}
+	if config.IsReservedTag(tag) {
+		return fmt.Errorf("tag '%s' is reserved", tag)
 	}
 
 	return nil

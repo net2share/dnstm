@@ -14,7 +14,7 @@ A CLI tool to deploy and manage DNS tunnel servers on Linux. Run single tunnels 
 
 | Backend         | Description                       | Transports                |
 | --------------- | --------------------------------- | ------------------------- |
-| **SOCKS**       | Built-in microsocks SOCKS5 proxy  | Slipstream, DNSTT, VayDNS |
+| **SOCKS**       | Built-in SOCKS5 proxy             | Slipstream, DNSTT, VayDNS |
 | **SSH**         | Forward to local SSH server       | Slipstream, DNSTT, VayDNS |
 | **Shadowsocks** | Encrypted proxy via SIP003 plugin | Slipstream only           |
 | **Custom**      | Forward to any TCP address        | Slipstream, DNSTT, VayDNS |
@@ -28,7 +28,7 @@ A CLI tool to deploy and manage DNS tunnel servers on Linux. Run single tunnels 
 - Firewall configuration (UFW, firewalld, iptables)
 - systemd service management with security hardening
 - SSH tunnel user management with sshd hardening
-- Integrated microsocks SOCKS5 proxy with optional authentication
+- Built-in SOCKS5 proxy with generated credentials that refuses private and local destinations
 
 ## System Overview
 
@@ -56,7 +56,7 @@ flowchart TB
 
         subgraph Backends["Backends"]
             SSH[SSH Server<br/>:22]
-            SOCKS[microsocks<br/>SOCKS5]
+            SOCKS[Built-in<br/>SOCKS5]
             SS[Shadowsocks]
             CUSTOM[Custom]
         end
@@ -118,7 +118,7 @@ sudo dnstm
 # Add slipstream + socks tunnel
 sudo dnstm tunnel add -t slip-socks --transport slipstream --backend socks --domain t1.example.com
 
-# Configure SOCKS5 authentication (optional)
+# Change the generated SOCKS5 credentials (optional)
 sudo dnstm backend auth -t socks --user myuser --password mypass
 
 # Add dnstt + ssh tunnel

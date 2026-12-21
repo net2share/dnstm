@@ -34,40 +34,32 @@ func HandleBackendAuth(ctx *actions.Context) error {
 	}
 
 	disable := ctx.GetBool("disable")
-
 	if disable {
 		backend.Socks = nil
-		if err := cfg.Save(); err != nil {
-			return fmt.Errorf("failed to save config: %w", err)
+	} else {
+		user := ctx.GetString("user")
+		password := ctx.GetString("password")
+		if user == "" || password == "" {
+			return fmt.Errorf("both user and password are required to enable authentication")
 		}
-
-		if err := proxy.ReconfigureMicrosocks(cfg.Proxy.Port, "", ""); err != nil {
-			return fmt.Errorf("failed to reconfigure microsocks: %w", err)
-		}
-
-		ctx.Output.Success("SOCKS5 authentication disabled")
-		return nil
-	}
-
-	user := ctx.GetString("user")
-	password := ctx.GetString("password")
-
-	if user == "" || password == "" {
-		return fmt.Errorf("both user and password are required to enable authentication")
-	}
-
-	backend.Socks = &config.SocksConfig{
-		User:     user,
-		Password: password,
+		backend.Socks = &config.SocksConfig{User: user, Password: password}
 	}
 	if err := cfg.Save(); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 
-	if err := proxy.ReconfigureMicrosocks(cfg.Proxy.Port, user, password); err != nil {
-		return fmt.Errorf("failed to reconfigure microsocks: %w", err)
+	// dnstm serves only the built-in backend; the proxy rereads the config
+	// when it restarts.
+	if tag == config.BuiltinSocksTag && proxy.IsInstalled() {
+		if err := proxy.Restart(); err != nil {
+			return fmt.Errorf("saved, but restarting the SOCKS proxy failed: %w", err)
+		}
 	}
 
-	ctx.Output.Success(fmt.Sprintf("SOCKS5 authentication enabled (user: %s)", user))
+	if disable {
+		ctx.Output.Success("SOCKS5 authentication disabled")
+	} else {
+		ctx.Output.Success(fmt.Sprintf("SOCKS5 authentication enabled (user: %s)", backend.Socks.User))
+	}
 	return nil
 }

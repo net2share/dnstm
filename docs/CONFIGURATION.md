@@ -75,7 +75,7 @@
 
 ### SOCKS5 Backend
 
-Forward traffic to a SOCKS5 proxy (e.g., microsocks).
+Forward traffic to a SOCKS5 proxy. The built-in `socks` backend is served by dnstm itself (the `dnstm-socks` service, `dnstm socks serve`), which reads its address and credentials from this file. It allows only CONNECT and refuses destinations on the server and in private and special-purpose ranges (loopback, link-local and cloud metadata, RFC 1918, CGNAT, ULA and similar), checked on the address it connects to. Install picks a free loopback port and generates a user and password.
 
 ```json
 {
@@ -99,7 +99,7 @@ With optional username/password authentication:
 }
 ```
 
-Authentication can also be configured via CLI: `dnstm backend auth -t socks --user myuser --password mypass`
+Authentication can also be configured via CLI: `dnstm backend auth -t socks --user myuser --password mypass`, or turned off with `--disable`. The config file is readable only by root and the `dnstm` group (mode 0640), since it holds these credentials.
 
 ### SSH Backend
 
@@ -382,7 +382,6 @@ Transport binaries are stored in `/usr/local/bin/`:
 - `dnstt-server` - DNSTT transport
 - `vaydns-server` - VayDNS transport
 - `ssserver` - Shadowsocks server
-- `microsocks` - SOCKS5 proxy
 - `sshtun-user` - SSH user management tool
 
 ## Config Management Commands
@@ -414,7 +413,7 @@ Loading replaces the running setup with the file's configuration:
    - Missing keys are generated (for example, when loading on another server).
    - Any other path is user-provided: it is used as-is and never created or replaced. It is deleted only if it lies inside the key directory of a tunnel removed from the config (see Cleanup).
 3. **Services**: Units of tunnels not in the file are removed, the config and units are written, and the router is started.
-4. **Rollback**: If applying fails, or a service (including microsocks, if it was running before) does not stay running for a few seconds after starting, the previous config file, unit files, generated tunnel files and service states are restored, and the restored services are checked. An interrupt (Ctrl-C, SIGTERM) or a dropped terminal during this phase takes effect only after the load has finished and reported its result.
+4. **Rollback**: If applying fails, or a service (including the SOCKS proxy, if it was running before) does not stay running for a few seconds after starting, the previous config file, unit files, generated tunnel files and service states are restored, and the restored services are checked. An interrupt (Ctrl-C, SIGTERM) or a dropped terminal during this phase takes effect only after the load has finished and reported its result.
 5. **Cleanup**: After a successful load, key directories of tunnels removed from the config are deleted, unless a configured tunnel still uses a file in them.
 6. **Output**: Displays connection info (fingerprints/public keys) and file paths
 
@@ -521,4 +520,4 @@ Enable username/password authentication on the built-in SOCKS5 proxy:
 }
 ```
 
-The SOCKS5 credentials are applied to microsocks during `config load` and included in generated `dnst://` share URLs.
+The SOCKS5 credentials take effect when `config load` restarts the SOCKS proxy, and are included in generated `dnst://` share URLs.

@@ -29,9 +29,8 @@ type unitState struct {
 // every dnstm-managed unit, so a failed load can put back exactly what was
 // there, even when the current config could not be parsed.
 type systemSnapshot struct {
-	config     []byte // nil when there was no config file
-	configMode os.FileMode
-	units      map[string]unitState
+	config []byte // nil when there was no config file
+	units  map[string]unitState
 	// generated holds files dnstm generates inside tunnel directories (the
 	// Shadowsocks config.json), keyed by path. Their units only reference
 	// them, so the unit files alone cannot restore those tunnels.
@@ -50,14 +49,11 @@ func generatedTunnelFiles() ([]string, error) {
 }
 
 // managedUnits returns the names of installed units dnstm manages: tunnel
-// units, the DNS router and microsocks.
+// units, the DNS router and the SOCKS proxy.
 func managedUnits() ([]string, error) {
 	names, err := service.InstalledServices(router.ServicePrefix)
 	if err != nil {
 		return nil, err
-	}
-	if service.IsServiceInstalled(proxy.MicrosocksServiceName) {
-		names = append(names, proxy.MicrosocksServiceName)
 	}
 	return names, nil
 }
@@ -70,7 +66,7 @@ func installedTunnelUnits() ([]string, error) {
 	}
 	tunnels := names[:0]
 	for _, n := range names {
-		if n != dnsrouter.ServiceName {
+		if n != dnsrouter.ServiceName && n != proxy.ServiceName {
 			tunnels = append(tunnels, n)
 		}
 	}
@@ -79,9 +75,8 @@ func installedTunnelUnits() ([]string, error) {
 
 func takeSnapshot() (*systemSnapshot, error) {
 	s := &systemSnapshot{
-		units:      make(map[string]unitState),
-		generated:  make(map[string]fileState),
-		configMode: 0644,
+		units:     make(map[string]unitState),
+		generated: make(map[string]fileState),
 	}
 
 	path := config.GetConfigPath()
@@ -89,9 +84,6 @@ func takeSnapshot() (*systemSnapshot, error) {
 	switch {
 	case err == nil:
 		s.config = data
-		if fi, err := os.Stat(path); err == nil {
-			s.configMode = fi.Mode().Perm()
-		}
 	case errors.Is(err, os.ErrNotExist):
 	default:
 		return nil, fmt.Errorf("failed to read current config: %w", err)
@@ -192,13 +184,13 @@ func (s *systemSnapshot) restore() error {
 		note(system.ChownToDnstm(f))
 	}
 	if s.config != nil {
-		note(config.WriteFileAtomic(config.GetConfigPath(), s.config, s.configMode))
+		note(config.WriteConfigFile(config.GetConfigPath(), s.config))
 	} else if err := os.Remove(config.GetConfigPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		note(err)
 	}
 	note(service.DaemonReload())
 
-	// Microsocks and tunnels before the DNS router that forwards to them.
+	// The SOCKS proxy and tunnels before the DNS router that forwards to them.
 	for _, name := range restoreOrder(s.units) {
 		u := s.units[name]
 		if u.enabled {

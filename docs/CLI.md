@@ -59,7 +59,7 @@ This command:
 - Creates default backends (socks, ssh)
 - Creates DNS router service
 - Downloads and installs transport binaries
-- Installs and starts the microsocks SOCKS5 proxy
+- Starts the built-in SOCKS5 proxy (`dnstm-socks`) with a generated user and password
 - Configures firewall rules (port 53 UDP/TCP)
 
 **Note:** Other commands require installation to be completed first.
@@ -191,7 +191,7 @@ dnstm backend add \
 
 | Type          | Description                                              | Addable       |
 | ------------- | -------------------------------------------------------- | ------------- |
-| `socks`       | Built-in SOCKS5 proxy (microsocks at 127.0.0.1:1080)     | No (built-in) |
+| `socks`       | Built-in SOCKS5 proxy (`dnstm-socks`, on 127.0.0.1)       | No (built-in) |
 | `ssh`         | Built-in SSH server (127.0.0.1:22)                       | No (built-in) |
 | `shadowsocks` | Shadowsocks server (slipstream only, uses SIP003 plugin) | Yes           |
 | `custom`      | Custom target address                                    | Yes           |
@@ -319,7 +319,7 @@ dnstm uninstall [--force]
 This removes:
 
 - All tunnel services
-- DNS router and microsocks services
+- DNS router and SOCKS proxy services
 - Configuration files (`/etc/dnstm/`)
 - Transport binaries
 

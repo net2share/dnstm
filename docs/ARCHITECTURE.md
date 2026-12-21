@@ -16,7 +16,7 @@ Transports forward traffic to backends:
 
 | Backend Type  | Description                        | Transport Support |
 | ------------- | ---------------------------------- | ----------------- |
-| `socks`       | Built-in SOCKS5 proxy (microsocks) | All               |
+| `socks`       | Built-in SOCKS5 proxy (`dnstm socks serve`) | All               |
 | `ssh`         | Built-in SSH server                | All               |
 | `shadowsocks` | Shadowsocks server (SIP003 plugin) | Slipstream only   |
 | `custom`      | Custom target address              | All               |
@@ -125,7 +125,6 @@ Each tunnel stores its cryptographic material in `/etc/dnstm/tunnels/<tag>/`:
 ├── dnstt-server          # DNSTT binary
 ├── vaydns-server         # VayDNS binary
 ├── ssserver              # Shadowsocks binary
-├── microsocks            # SOCKS proxy binary
 └── sshtun-user           # SSH user management tool
 ```
 

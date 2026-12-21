@@ -21,7 +21,6 @@ const (
 	BinaryDNSTTServer      BinaryType = "dnstt-server"
 	BinarySlipstreamServer BinaryType = "slipstream-server"
 	BinarySSServer         BinaryType = "ssserver"
-	BinaryMicrosocks       BinaryType = "microsocks"
 	BinarySSHTunUser       BinaryType = "sshtun-user"
 	BinaryVayDNSServer     BinaryType = "vaydns-server"
 
@@ -93,16 +92,6 @@ var DefaultBinaries = map[BinaryType]BinaryDef{
 		Platforms: map[string][]string{
 			"linux":  {"amd64", "arm64"},
 			"darwin": {"amd64", "arm64"},
-		},
-	},
-	BinaryMicrosocks: {
-		Type:          BinaryMicrosocks,
-		EnvVar:        "DNSTM_MICROSOCKS_PATH",
-		URLPattern:    "https://github.com/net2share/microsocks-build/releases/download/{version}/microsocks-{microsocksarch}",
-		ChecksumURL:   "https://github.com/net2share/microsocks-build/releases/download/{version}/SHA256SUMS",
-		PinnedVersion: "v1.0.5",
-		Platforms: map[string][]string{
-			"linux": {"amd64", "arm64"},
 		},
 	},
 	BinarySSHTunUser: {
@@ -183,46 +172,6 @@ func init() {
 		def.archMappings = shadowsocksArchMappings
 		DefaultBinaries[bt] = def
 	}
-
-	// Populate arch mappings for microsocks (runtime libc detection).
-	msDef := DefaultBinaries[BinaryMicrosocks]
-	msDef.archMappings = computeMicrosocksArchMappings()
-	DefaultBinaries[BinaryMicrosocks] = msDef
-}
-
-// computeMicrosocksArchMappings detects libc at runtime and returns the appropriate mappings.
-func computeMicrosocksArchMappings() map[string]binman.ArchMapping {
-	libc := detectLibc()
-	m := binman.ArchMapping{}
-
-	if libc == "glibc" {
-		m["linux/amd64"] = "x86_64-linux-gnu"
-		m["linux/arm64"] = "aarch64-linux-gnu"
-	} else {
-		m["linux/amd64"] = "x86_64-linux-musl"
-		m["linux/arm64"] = "aarch64-linux-musl"
-	}
-
-	return map[string]binman.ArchMapping{
-		"microsocksarch": m,
-	}
-}
-
-// detectLibc detects whether the system uses glibc or musl.
-func detectLibc() string {
-	if _, err := os.Stat("/etc/alpine-release"); err == nil {
-		return "musl"
-	}
-	if _, err := os.Stat("/lib/x86_64-linux-gnu"); err == nil {
-		return "glibc"
-	}
-	if _, err := os.Stat("/lib/aarch64-linux-gnu"); err == nil {
-		return "glibc"
-	}
-	if _, err := os.Stat("/lib64/ld-linux-x86-64.so.2"); err == nil {
-		return "glibc"
-	}
-	return "glibc"
 }
 
 // toBinmanDef converts a local BinaryDef to a binman.BinaryDef.
@@ -238,7 +187,7 @@ func toBinmanDef(def BinaryDef) binman.BinaryDef {
 		PinnedVersion: def.PinnedVersion,
 		ArchiveType:   archiveType,
 		ChecksumURL:   def.ChecksumURL,
-		Platforms:      def.Platforms,
+		Platforms:     def.Platforms,
 		SkipUpdate:    def.SkipUpdate,
 		ArchMappings:  def.archMappings,
 	}
@@ -387,7 +336,7 @@ func IsSupported(binType BinaryType) bool {
 func ServerBinaries() []BinaryDef {
 	serverTypes := []BinaryType{
 		BinaryDNSTTServer, BinarySlipstreamServer, BinarySSServer,
-		BinaryMicrosocks, BinarySSHTunUser, BinaryVayDNSServer,
+		BinarySSHTunUser, BinaryVayDNSServer,
 	}
 	var defs []BinaryDef
 	for _, bt := range serverTypes {

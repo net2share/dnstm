@@ -48,6 +48,7 @@ This shows:
 - Certificate fingerprint (Slipstream)
 - Public key (DNSTT, VayDNS)
 - Password and method (Shadowsocks)
+- User and password (SOCKS backend; generated at install)
 
 ## Certificate/Key Files
 
@@ -104,12 +105,12 @@ scp root@server:/etc/dnstm/tunnels/<tag>/cert.pem ./cert.pem
 slipstream-client -d DOMAIN -r 8.8.8.8:53 --cert cert.pem -l 1080
 ```
 
-The tunnel acts directly as a SOCKS5 proxy (connects to microsocks on server).
+The tunnel acts directly as a SOCKS5 proxy: it reaches dnstm's SOCKS proxy on the server, which asks for the backend's user and password.
 
 ### 3. Test
 
 ```bash
-curl -x socks5h://127.0.0.1:1080 https://httpbin.org/ip
+curl -x socks5h://USER:PASSWORD@127.0.0.1:1080 https://httpbin.org/ip
 ```
 
 ## Slipstream SSH
@@ -178,7 +179,7 @@ dnstt-client -udp 8.8.8.8:53 -pubkey-file server.pub DOMAIN 127.0.0.1:1080
 ### 3. Test
 
 ```bash
-curl -x socks5h://127.0.0.1:1080 https://httpbin.org/ip
+curl -x socks5h://USER:PASSWORD@127.0.0.1:1080 https://httpbin.org/ip
 ```
 
 ## DNSTT SSH
@@ -261,7 +262,7 @@ dnstt-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY DOMAIN 127.0.0.1:1080
 ### 3. Test
 
 ```bash
-curl -x socks5h://127.0.0.1:1080 https://httpbin.org/ip
+curl -x socks5h://USER:PASSWORD@127.0.0.1:1080 https://httpbin.org/ip
 ```
 
 ## VayDNS SSH

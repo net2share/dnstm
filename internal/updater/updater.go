@@ -8,6 +8,7 @@ import (
 
 	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/dnsrouter"
+	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/go-corelib/binman"
 )
@@ -105,7 +106,6 @@ func checkBinaryUpdates(manifest *VersionManifest) []BinaryUpdate {
 	binariesToCheck := []binary.BinaryType{
 		binary.BinarySlipstreamServer,
 		binary.BinarySSServer,
-		binary.BinaryMicrosocks,
 		binary.BinarySSHTunUser,
 		binary.BinaryVayDNSServer,
 	}
@@ -148,7 +148,7 @@ func PerformSelfUpdate(latestVersion string, statusFn StatusFunc) error {
 
 // DnstmServices are the services that run the dnstm binary itself.
 func DnstmServices() []string {
-	return []string{dnsrouter.ServiceName}
+	return []string{dnsrouter.ServiceName, proxy.ServiceName}
 }
 
 // releaseArch is the architecture in dnstm's release asset names.

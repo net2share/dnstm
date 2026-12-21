@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/net2share/dnstm/internal/binary"
+	"github.com/net2share/dnstm/internal/socks"
 	"github.com/net2share/dnstm/internal/testutil"
 )
 
@@ -126,6 +127,20 @@ func (e *E2EEnv) AllocatePort() (int, error) {
 }
 
 // TestSOCKSProxy tests connectivity through a SOCKS5 proxy.
+// StartSOCKSServer runs dnstm's SOCKS5 server on a free loopback port and
+// returns the port.
+func (e *E2EEnv) StartSOCKSServer(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to listen for the SOCKS server: %v", err)
+	}
+	s := &socks.Server{}
+	go s.Serve(ln)
+	t.Cleanup(func() { s.Close() })
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
 func (e *E2EEnv) TestSOCKSProxy(socksAddr string, targetURL string) error {
 	// Create a SOCKS5 dialer
 	dialer, err := NewSOCKS5Dialer(socksAddr)
@@ -292,8 +307,6 @@ func nameToBinaryType(name string) binary.BinaryType {
 		return binary.BinarySSLocal
 	case "ssserver":
 		return binary.BinarySSServer
-	case "microsocks":
-		return binary.BinaryMicrosocks
 	case "vaydns-client":
 		return binary.BinaryVayDNSClient
 	case "vaydns-server":

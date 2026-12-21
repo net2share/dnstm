@@ -139,16 +139,16 @@ func HandleConfigLoad(ctx *actions.Context) error {
 
 	ctx.Output.Println()
 	ctx.Output.Info("Applying configuration...")
-	// microsocks is the load's to manage only if it was running: a user may
-	// have stopped it to run their own proxy behind the socks backend.
-	manageMicrosocks := snap.units[proxy.MicrosocksServiceName].active
-	if err := applyLoadedConfig(ctx, newCfg, plans, manageMicrosocks); err != nil {
+	// The SOCKS proxy is the load's to manage only if it was running: a user
+	// may have stopped it to run their own proxy behind the socks backend.
+	manageProxy := snap.units[proxy.ServiceName].active
+	if err := applyLoadedConfig(ctx, newCfg, plans, manageProxy); err != nil {
 		return rollback(fmt.Errorf("failed to apply configuration: %w", err))
 	}
 
 	// Phase 4: start and verify.
 	ctx.Output.Println()
-	if err := startLoadedConfig(ctx, newCfg, manageMicrosocks); err != nil {
+	if err := startLoadedConfig(ctx, newCfg, manageProxy); err != nil {
 		return rollback(err)
 	}
 
@@ -376,7 +376,7 @@ func reportKeyProvisioning(ctx *actions.Context, tag, what string, reused bool) 
 // applyLoadedConfig switches the system over to newCfg. Units of tunnels that
 // are no longer configured are found by listing installed units, so stray
 // units are removed even when the previous config could not be read.
-func applyLoadedConfig(ctx *actions.Context, newCfg *config.Config, plans map[string]*tunnelPlan, restartMicrosocks bool) error {
+func applyLoadedConfig(ctx *actions.Context, newCfg *config.Config, plans map[string]*tunnelPlan, restartProxy bool) error {
 	// Stop the DNS router so port 53 is free and it cannot restart on the old
 	// routes, also when it is not active (a crash loop). Stop also disables
 	// it, which single mode needs; startLoadedConfig enables it again in
@@ -428,7 +428,7 @@ func applyLoadedConfig(ctx *actions.Context, newCfg *config.Config, plans map[st
 		ctx.Output.Status(fmt.Sprintf("Service ready for %s", t.Tag))
 	}
 
-	reconfigureMicrosocks(ctx, newCfg, restartMicrosocks)
+	reconfigureProxy(ctx, restartProxy)
 	return nil
 }
 
@@ -454,7 +454,7 @@ func servicesToRun(cfg *config.Config) []string {
 // are still running after healthCheckDelay. systemctl start returns as soon as
 // a Type=simple service forks, so this is what catches a service that crashes
 // on start (bad key, port in use) before anything is deleted.
-func startLoadedConfig(ctx *actions.Context, cfg *config.Config, checkMicrosocks bool) error {
+func startLoadedConfig(ctx *actions.Context, cfg *config.Config, checkProxy bool) error {
 	if cfg.IsSingleMode() && cfg.Route.Active == "" {
 		ctx.Output.Info("No active tunnel; nothing to start.")
 		return nil
@@ -470,8 +470,8 @@ func startLoadedConfig(ctx *actions.Context, cfg *config.Config, checkMicrosocks
 	}
 
 	check := servicesToRun(cfg)
-	if checkMicrosocks {
-		check = append(check, proxy.MicrosocksServiceName)
+	if checkProxy {
+		check = append(check, proxy.ServiceName)
 	}
 	if err := checkRunning(check); err != nil {
 		return err
@@ -480,33 +480,25 @@ func startLoadedConfig(ctx *actions.Context, cfg *config.Config, checkMicrosocks
 	return nil
 }
 
-// reconfigureMicrosocks applies the SOCKS port and credentials from cfg, and
-// restarts microsocks if restart is set.
-func reconfigureMicrosocks(ctx *actions.Context, cfg *config.Config, restart bool) {
-	if !proxy.IsMicrosocksInstalled() {
+// reconfigureProxy rewrites the SOCKS proxy's unit and, if restart is set,
+// restarts it so it serves the new config's port and credentials.
+func reconfigureProxy(ctx *actions.Context, restart bool) {
+	if !proxy.IsInstalled() {
 		return
 	}
-	port := cfg.Proxy.Port
-	if port == 0 {
-		port = 1080
-	}
-	var user, pass string
-	if b := cfg.GetBackendByTag("socks"); b != nil && b.HasSocksAuth() {
-		user, pass = b.Socks.User, b.Socks.Password
-	}
-	if err := proxy.ConfigureMicrosocksWithAuth(port, user, pass); err != nil {
-		ctx.Output.Warning(fmt.Sprintf("Failed to reconfigure microsocks: %v", err))
+	if err := proxy.CreateService(); err != nil {
+		ctx.Output.Warning(fmt.Sprintf("Failed to write the SOCKS proxy service: %v", err))
 		return
 	}
 	if !restart {
-		ctx.Output.Status(fmt.Sprintf("Microsocks configured on port %d (was not running; left stopped)", port))
+		ctx.Output.Status("SOCKS proxy left stopped (it was not running)")
 		return
 	}
-	if err := proxy.RestartMicrosocks(); err != nil {
-		ctx.Output.Warning(fmt.Sprintf("Failed to restart microsocks: %v", err))
+	if err := proxy.Restart(); err != nil {
+		ctx.Output.Warning(fmt.Sprintf("Failed to restart the SOCKS proxy: %v", err))
 		return
 	}
-	ctx.Output.Status(fmt.Sprintf("Microsocks reconfigured on port %d", port))
+	ctx.Output.Status("SOCKS proxy restarted")
 }
 
 // removeOrphanTunnelDirs deletes the key directories of tunnels that were in

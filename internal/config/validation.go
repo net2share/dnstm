@@ -3,7 +3,9 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +39,15 @@ func (c *Config) Validate() error {
 	return nil
 }
 
+// reservedTags cannot name a tunnel. Tunnel units are dnstm-<tag>, and
+// dnstm-dnsrouter and dnstm-socks are dnstm's own services.
+var reservedTags = []string{"dnsrouter", "socks", "router", "default", "all", "none"}
+
+// IsReservedTag reports whether tag is reserved.
+func IsReservedTag(tag string) bool {
+	return slices.Contains(reservedTags, strings.ToLower(tag))
+}
+
 // validateTagUniqueness ensures all tags are unique within their scope.
 func (c *Config) validateTagUniqueness() error {
 	// Check backend tags
@@ -63,6 +74,9 @@ func (c *Config) validateTagUniqueness() error {
 		if !tagRegex.MatchString(t.Tag) {
 			return fmt.Errorf("tunnel '%s': tag must start with a letter and contain only alphanumeric characters, underscores, and hyphens", t.Tag)
 		}
+		if IsReservedTag(t.Tag) {
+			return fmt.Errorf("tunnel '%s': tag is reserved", t.Tag)
+		}
 		if tunnelTags[t.Tag] {
 			return fmt.Errorf("duplicate tunnel tag: %s", t.Tag)
 		}
@@ -83,6 +97,12 @@ func (c *Config) validateBackends() error {
 		case BackendSOCKS, BackendSSH, BackendCustom:
 			if b.Address == "" {
 				return fmt.Errorf("backend '%s': address is required for type %s", b.Tag, b.Type)
+			}
+			// dnstm serves the built-in one, never beyond loopback.
+			if b.Tag == BuiltinSocksTag && b.Type == BackendSOCKS {
+				if ap, err := netip.ParseAddrPort(b.Address); err != nil || !ap.Addr().IsLoopback() {
+					return fmt.Errorf("backend '%s': the built-in SOCKS proxy needs a loopback address (127.0.0.1:PORT)", b.Tag)
+				}
 			}
 			if err := validateHostPort(b.Address); err != nil {
 				return fmt.Errorf("backend '%s': invalid address: %w", b.Tag, err)
