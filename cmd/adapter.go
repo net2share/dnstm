@@ -84,6 +84,18 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 	// the help and exit 0 for a typo.)
 	if action.IsSubmenu {
 		cmd.DisableFlagsInUseLine = true
+		cmd.ValidArgsFunction = func(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+			if len(args) == 1 && args[0] == "help" {
+				var names []cobra.Completion
+				for _, c := range cmd.Commands() {
+					if c.IsAvailableCommand() {
+						names = append(names, c.Name())
+					}
+				}
+				return names, cobra.ShellCompDirectiveNoFileComp
+			}
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
 		cmd.Args = func(cmd *cobra.Command, args []string) error {
 			_, err := submenuHelpTarget(cmd, args)
 			return err
@@ -102,8 +114,16 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 	// Positional arguments are only those the usage line names; anything
 	// else (such as a tag without --tag) is an error rather than ignored.
 	_, maxArgs := positionalArgs(action.Use)
-	if maxArgs == 0 {
-		cmd.ValidArgsFunction = cobra.NoFileCompletions
+	choices := argChoices(action.Use)
+	cmd.ValidArgsFunction = func(_ *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+		switch {
+		case len(args) >= maxArgs:
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		case len(choices) > 0:
+			return choices, cobra.ShellCompDirectiveNoFileComp
+		default:
+			return nil, cobra.ShellCompDirectiveDefault // a file
+		}
 	}
 	cmd.Args = func(cmd *cobra.Command, args []string) error {
 		if len(args) <= maxArgs {
@@ -318,6 +338,20 @@ func submenuHelpTarget(cmd *cobra.Command, args []string) (*cobra.Command, error
 		}
 	}
 	return nil, fmt.Errorf("unknown command %q for %q%s", name, cmd.CommandPath(), suggestionsFor(cmd, name))
+}
+
+// argChoices returns the values a usage line lists for its argument, as in
+// "mode [single|multi]".
+func argChoices(use string) []cobra.Completion {
+	fields := strings.Fields(use)
+	if len(fields) < 2 {
+		return nil
+	}
+	arg := strings.Trim(fields[1], "[]<>")
+	if !strings.Contains(arg, "|") {
+		return nil
+	}
+	return strings.Split(arg, "|")
 }
 
 // suggestionsFor formats cobra's suggestions for a mistyped subcommand.

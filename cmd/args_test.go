@@ -117,6 +117,36 @@ func TestSubmenuHelp(t *testing.T) {
 	}
 }
 
+func TestCompletion(t *testing.T) {
+	tests := []struct {
+		args []string
+		want string // the completions, then the directive
+	}{
+		{[]string{"tunnel", "list", ""}, ":4"},
+		{[]string{"tunnel", "status", "-t", "x", ""}, ":4"},
+		{[]string{"config", "load", ""}, ":0"},
+		{[]string{"config", "load", "c.json", ""}, ":4"},
+		{[]string{"router", "mode", ""}, "single\nmulti\n:4"},
+		{[]string{"router", "mode", "multi", ""}, ":4"},
+		{[]string{"tunnel", "help", ""}, "add\n"},
+		{[]string{"config", "export", "-o", ""}, ":0"},
+	}
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			root, _ := testRoot()
+			var out strings.Builder
+			root.SetOut(&out)
+			root.SetArgs(append([]string{cobra.ShellCompRequestCmd}, tt.args...))
+			if err := root.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out.String(), tt.want) {
+				t.Errorf("completion = %q, want it to contain %q", out.String(), tt.want)
+			}
+		})
+	}
+}
+
 func TestPositionalArgs(t *testing.T) {
 	for use, want := range map[string][2]int{
 		"list":                {0, 0},
