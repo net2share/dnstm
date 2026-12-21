@@ -75,7 +75,8 @@ func HandleInstall(ctx *actions.Context) error {
 	ctx.Output.Info("Installing dnstm components...")
 
 	// Step 0: Ensure dnstm binary is installed at the standard path
-	if err := ensureDnstmInstalled(ctx); err != nil {
+	newBinary, err := ensureDnstmInstalled(ctx)
+	if err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to install dnstm binary: %w", err))
 	}
 
@@ -152,7 +153,7 @@ func HandleInstall(ctx *actions.Context) error {
 	}
 
 	// The built-in SOCKS proxy is dnstm itself, serving the socks backend.
-	if err := ensureSocksProxy(ctx, cfg); err != nil {
+	if err := ensureSocksProxy(ctx, cfg, newBinary); err != nil {
 		ctx.Output.Warning("SOCKS proxy: " + err.Error())
 	}
 
@@ -200,16 +201,18 @@ func HandleInstall(ctx *actions.Context) error {
 
 // ensureDnstmInstalled copies the current binary to /usr/local/bin/dnstm if needed.
 // This ensures services always use the correct binary path.
-func ensureDnstmInstalled(ctx *actions.Context) error {
+// ensureDnstmInstalled copies the running binary to installPath, unless it
+// is already there, and reports whether it copied it.
+func ensureDnstmInstalled(ctx *actions.Context) (bool, error) {
 	currentExe, err := os.Executable()
 	if err != nil {
-		return fmt.Errorf("failed to get current executable: %w", err)
+		return false, fmt.Errorf("failed to get current executable: %w", err)
 	}
 
 	// If already running from install path, nothing to do
 	if currentExe == installPath {
 		ctx.Output.Status("dnstm binary already at " + installPath)
-		return nil
+		return false, nil
 	}
 
 	// Check if install path exists and is the same file
@@ -218,7 +221,7 @@ func ensureDnstmInstalled(ctx *actions.Context) error {
 		srcInfo, err := os.Stat(currentExe)
 		if err == nil && os.SameFile(srcInfo, destInfo) {
 			ctx.Output.Status("dnstm binary already at " + installPath)
-			return nil
+			return false, nil
 		}
 	}
 
@@ -227,7 +230,7 @@ func ensureDnstmInstalled(ctx *actions.Context) error {
 
 	src, err := os.Open(currentExe)
 	if err != nil {
-		return fmt.Errorf("failed to open source binary: %w", err)
+		return false, fmt.Errorf("failed to open source binary: %w", err)
 	}
 	defer src.Close()
 
@@ -235,24 +238,24 @@ func ensureDnstmInstalled(ctx *actions.Context) error {
 	tmpPath := installPath + ".tmp"
 	dst, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0755)
 	if err != nil {
-		return fmt.Errorf("failed to create destination: %w", err)
+		return false, fmt.Errorf("failed to create destination: %w", err)
 	}
 
 	if _, err := io.Copy(dst, src); err != nil {
 		dst.Close()
 		os.Remove(tmpPath)
-		return fmt.Errorf("failed to copy binary: %w", err)
+		return false, fmt.Errorf("failed to copy binary: %w", err)
 	}
 	dst.Close()
 
 	// Rename temp to final (atomic on same filesystem)
 	if err := os.Rename(tmpPath, installPath); err != nil {
 		os.Remove(tmpPath)
-		return fmt.Errorf("failed to install binary: %w", err)
+		return false, fmt.Errorf("failed to install binary: %w", err)
 	}
 
 	ctx.Output.Status("dnstm binary installed to " + installPath)
-	return nil
+	return true, nil
 }
 
 // recordInstalledBinaries brings the version manifest in line with what is
@@ -284,8 +287,9 @@ func recordInstalledBinaries(ctx *actions.Context, downloaded map[binary.BinaryT
 
 // ensureSocksProxy writes the SOCKS proxy's unit and starts it, on the
 // configured port or, the first time, on a free one. A running proxy is
-// restarted only if its unit changed, so its sessions survive a reinstall.
-func ensureSocksProxy(ctx *actions.Context, cfg *config.Config) error {
+// restarted only if its unit or the dnstm binary changed, so its sessions
+// survive a reinstall.
+func ensureSocksProxy(ctx *actions.Context, cfg *config.Config, newBinary bool) error {
 	if cfg.Proxy.Port == 0 {
 		port, err := proxy.FindAvailablePort()
 		if err != nil {
@@ -307,8 +311,8 @@ func ensureSocksProxy(ctx *actions.Context, cfg *config.Config) error {
 	switch {
 	case !running:
 		err = proxy.Start()
-	case err != nil || !bytes.Equal(before, after):
-		err = proxy.Restart() // to apply the rewritten unit
+	case newBinary || err != nil || !bytes.Equal(before, after):
+		err = proxy.Restart() // to run the new binary or unit
 	}
 	if err != nil {
 		return err

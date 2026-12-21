@@ -10,9 +10,7 @@ import (
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/binary"
-	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/syscmd"
-	"github.com/net2share/dnstm/internal/transport"
 	"github.com/net2share/dnstm/internal/updater"
 	"github.com/net2share/dnstm/internal/version"
 	"github.com/net2share/go-corelib/tui"
@@ -24,11 +22,6 @@ func init() {
 
 // HandleUpdate handles the update action.
 func HandleUpdate(ctx *actions.Context) error {
-	// A server that is set up may lack a binary a newer dnstm added; update
-	// installs it.
-	if !router.IsInitialized() && !transport.IsInstalled() {
-		return fmt.Errorf("dnstm is not installed. Run 'dnstm install' first")
-	}
 
 	force := ctx.GetBool("force")
 	selfOnly := ctx.GetBool("self")
@@ -153,8 +146,12 @@ func HandleUpdate(ctx *actions.Context) error {
 		err := runNewUpgrades(ctx)
 		errs = append(errs, err)
 		// The new version would retry failed steps before its update.
-		if err == nil && !selfOnly {
+		switch {
+		case selfOnly:
+		case err == nil:
 			errs = append(errs, runNewBinaryUpdate(ctx))
+		default:
+			errs = append(errs, errors.New("the binary updates were skipped; run 'dnstm update' again"))
 		}
 	}
 	restarted, err := updater.RestartRunning(restart, statusFn)
@@ -278,7 +275,7 @@ func runNewBinaryUpdate(ctx *actions.Context) error {
 		}
 	})
 	if err := cmd.Wait(); err != nil {
-		return fmt.Errorf("the new version's binary update failed (%v); run 'dnstm update' again", err)
+		return fmt.Errorf("the new version's binary update failed (%v); see its output above", err)
 	}
 	return nil
 }
