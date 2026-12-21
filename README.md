@@ -101,6 +101,8 @@ t.example.com.   IN  NS  ns.example.com.
 curl -sSL https://raw.githubusercontent.com/net2share/dnstm/main/install.sh | sudo bash
 ```
 
+The installer verifies the binary against the release's SHA-256 checksum before installing it.
+
 ### Configuration Methods
 
 #### 1. Interactive Menu

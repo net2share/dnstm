@@ -53,8 +53,8 @@ if [ "$EUID" -ne 0 ]; then
     error "Please run as root (sudo)"
 fi
 
-# Check if already installed
-if [ -f "${INSTALL_DIR}/${BINARY_NAME}" ]; then
+# Check if already installed (and working: a broken file is reinstalled)
+if [ -f "${INSTALL_DIR}/${BINARY_NAME}" ] && "${INSTALL_DIR}/${BINARY_NAME}" --version >/dev/null 2>&1; then
     echo "dnstm is already installed."
     if [ "$FORCE" = true ]; then
         echo "Running update with --force..."
@@ -109,9 +109,13 @@ if [ "$FORCE" = false ]; then
     fi
 fi
 
+# curl options: fail on HTTP errors (a 404 page must never become the
+# binary), retry transient failures, and give up on a stalled transfer.
+CURL="curl -fsSL --retry 3 --connect-timeout 30 --speed-limit 1 --speed-time 60"
+
 # Get latest release
 echo "Fetching latest release..."
-LATEST_RELEASE=$(curl -s "https://api.github.com/repos/${REPO}/releases/latest" | grep '"tag_name"' | sed -E 's/.*"([^"]+)".*/\1/')
+LATEST_RELEASE=$($CURL "https://api.github.com/repos/${REPO}/releases/latest" | grep '"tag_name"' | sed -E 's/.*"([^"]+)".*/\1/') || true
 
 if [ -z "$LATEST_RELEASE" ]; then
     error "Failed to fetch latest release"
@@ -119,26 +123,35 @@ fi
 
 echo "Latest version: ${LATEST_RELEASE}"
 
-# Download binary
-DOWNLOAD_URL="https://github.com/${REPO}/releases/download/${LATEST_RELEASE}/${BINARY_NAME}-${OS}-${ARCH}"
+# Download the binary and its checksum next to the target, so the final
+# move is an atomic rename.
+ASSET="${BINARY_NAME}-${OS}-${ARCH}"
+DOWNLOAD_URL="https://github.com/${REPO}/releases/download/${LATEST_RELEASE}/${ASSET}"
 echo "Downloading from: ${DOWNLOAD_URL}"
 
-TMP_FILE=$(mktemp)
-if ! curl -sL "$DOWNLOAD_URL" -o "$TMP_FILE"; then
-    rm -f "$TMP_FILE"
-    error "Failed to download binary"
+mkdir -p "$INSTALL_DIR"
+# The .binman- prefix lets dnstm sweep a file left by an interrupted run.
+TMP_FILE=$(mktemp "${INSTALL_DIR}/.binman-${BINARY_NAME}.XXXXXX")
+trap 'rm -f "$TMP_FILE"' EXIT
+
+if ! $CURL "$DOWNLOAD_URL" -o "$TMP_FILE"; then
+    error "Failed to download ${ASSET} (if ${LATEST_RELEASE} was just released, its files may still be uploading; try again in a few minutes)"
 fi
 
-# Verify download
-if [ ! -s "$TMP_FILE" ]; then
-    rm -f "$TMP_FILE"
-    error "Downloaded file is empty"
+# Verify against the release's checksum
+EXPECTED=$($CURL "${DOWNLOAD_URL}.sha256" | awk '{print $1}') || true
+if [ -z "$EXPECTED" ]; then
+    error "Failed to download the checksum for ${ASSET}"
+fi
+ACTUAL=$(sha256sum "$TMP_FILE" | awk '{print $1}')
+if [ "$EXPECTED" != "$ACTUAL" ]; then
+    error "Checksum mismatch for ${ASSET}: expected ${EXPECTED}, got ${ACTUAL}"
 fi
 
 # Install
-mkdir -p "$INSTALL_DIR"
-mv "$TMP_FILE" "${INSTALL_DIR}/${BINARY_NAME}"
-chmod +x "${INSTALL_DIR}/${BINARY_NAME}"
+chmod 755 "$TMP_FILE"
+mv -f "$TMP_FILE" "${INSTALL_DIR}/${BINARY_NAME}"
+trap - EXIT
 
 success "Successfully installed ${BINARY_NAME} ${LATEST_RELEASE} to ${INSTALL_DIR}/${BINARY_NAME}"
 echo ""

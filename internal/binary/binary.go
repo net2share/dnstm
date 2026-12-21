@@ -3,10 +3,10 @@ package binary
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/net2share/dnstm/internal/log"
@@ -247,6 +247,9 @@ func toBinmanDef(def BinaryDef) binman.BinaryDef {
 const (
 	// DefaultInstallDir is the default directory for production binaries.
 	DefaultInstallDir = "/usr/local/bin"
+	// DnstmPath is where dnstm is installed. Units refer to this path, so
+	// installs and self-updates write here whatever binary is running.
+	DnstmPath = DefaultInstallDir + "/dnstm"
 	// DefaultTestBinDir is the default directory for test binaries.
 	DefaultTestBinDir = "tests/.testbin"
 )
@@ -366,6 +369,20 @@ func GetDef(binType BinaryType) (BinaryDef, bool) {
 	return def, ok
 }
 
+// IsSupported reports whether binType has a build for this platform.
+func IsSupported(binType BinaryType) bool {
+	def, ok := DefaultBinaries[binType]
+	if !ok {
+		return false
+	}
+	if def.Platforms == nil {
+		return true
+	}
+	// As binman: an OS listed without architectures means all of them.
+	arches, ok := def.Platforms[runtime.GOOS]
+	return ok && (arches == nil || slices.Contains(arches, runtime.GOARCH))
+}
+
 // ServerBinaries returns definitions for all server binaries (excluding client/test binaries).
 func ServerBinaries() []BinaryDef {
 	serverTypes := []BinaryType{
@@ -379,35 +396,4 @@ func ServerBinaries() []BinaryDef {
 		}
 	}
 	return defs
-}
-
-// CopyToDir copies a binary from srcPath to the manager's binDir.
-func (m *Manager) CopyToDir(srcPath string, binType BinaryType) (string, error) {
-	if err := m.EnsureDir(); err != nil {
-		return "", err
-	}
-
-	destName := string(binType)
-	if runtime.GOOS == "windows" {
-		destName += ".exe"
-	}
-	destPath := filepath.Join(m.binDir, destName)
-
-	src, err := os.Open(srcPath)
-	if err != nil {
-		return "", err
-	}
-	defer src.Close()
-
-	dst, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
-	if err != nil {
-		return "", err
-	}
-	defer dst.Close()
-
-	if _, err := io.Copy(dst, src); err != nil {
-		return "", err
-	}
-
-	return destPath, nil
 }

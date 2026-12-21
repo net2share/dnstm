@@ -3,7 +3,7 @@ module github.com/net2share/dnstm
 go 1.24.0
 
 require (
-	github.com/net2share/go-corelib v0.1.13
+	github.com/net2share/go-corelib v0.1.14-0.20261221033856-fabb500bd0c1
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/crypto v0.18.0
 )

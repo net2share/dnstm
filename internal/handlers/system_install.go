@@ -17,7 +17,7 @@ import (
 	"github.com/net2share/dnstm/internal/updater"
 )
 
-const installPath = "/usr/local/bin/dnstm"
+const installPath = binary.DnstmPath
 
 func init() {
 	actions.SetSystemHandler(actions.ActionInstall, HandleInstall)

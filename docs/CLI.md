@@ -303,11 +303,10 @@ dnstm update --binaries                # Only update transport binaries
 
 The update process:
 
-- Checks for newer dnstm version on GitHub
-- Compares installed binary versions against pinned versions
-- Stops affected services before updating
-- Downloads and installs new versions
-- Restarts previously running services
+- Checks GitHub for a newer dnstm release, verifies it against the release's SHA-256 checksum and replaces `/usr/local/bin/dnstm`; a running DNS router is restarted on the new binary
+- Compares installed transport binaries with the versions this dnstm pins and installs newer ones the same way, verified where the project publishes checksums
+- Services keep running while files download; each new file replaces the old one in a single step, and only running services that use an updated binary are restarted
+- A failed download or checksum leaves the installed binary and its services untouched
 
 ## Uninstall
 
