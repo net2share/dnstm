@@ -16,7 +16,7 @@ Binary definitions in `internal/binary/binary.go` include a `PinnedVersion` fiel
 BinarySlipstreamServer: {
     Type:          BinarySlipstreamServer,
     URLPattern:    "https://github.com/.../releases/download/{version}/slipstream-server-{os}-{arch}",
-    PinnedVersion: "v2026.02.05",
+    PinnedVersion: "v2026.04.22.1",
     // ...
 },
 ```
@@ -39,11 +39,13 @@ The manifest at `/etc/dnstm/versions.json` tracks installed binary versions:
 
 ```json
 {
-  "slipstream-server": "v2026.02.05",
-  "vaydns-server": "v0.2.7",
-  "ssserver": "v1.24.0",
-  "sshtun-user": "v0.3.4",
-  "updated_at": "2026-02-06T10:00:00Z"
+  "versions": {
+    "slipstream-server": "v2026.04.22.1",
+    "vaydns-server": "v0.2.8",
+    "ssserver": "v1.25.0",
+    "sshtun-user": "v0.3.5"
+  },
+  "updated_at": "2026-12-21T10:00:00Z"
 }
 ```
 
