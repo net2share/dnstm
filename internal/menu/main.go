@@ -352,47 +352,6 @@ func runTunnelMenu() error {
 	}
 }
 
-// runTunnelListMenu shows all tunnels and allows selecting one to manage.
-func runTunnelListMenu() error {
-	for {
-		cfg, err := config.Load()
-		if err != nil {
-			_ = tui.ShowMessage(tui.AppMessage{Type: "error", Message: "Failed to load config: " + err.Error()})
-			return nil
-		}
-
-		if len(cfg.Tunnels) == 0 {
-			_ = tui.ShowMessage(tui.AppMessage{Type: "info", Message: "No tunnels configured. Add one first."})
-			return errCancelled
-		}
-
-		var options []tui.MenuOption
-		for _, t := range cfg.Tunnels {
-			tunnel := router.NewTunnel(&t)
-			status := "○"
-			if tunnel.IsActive() {
-				status = "●"
-			}
-			transportName := config.GetTransportTypeDisplayName(t.Transport)
-			label := fmt.Sprintf("%s %s (%s → %s)", status, t.Tag, transportName, t.Backend)
-			options = append(options, tui.MenuOption{Label: label, Value: t.Tag})
-		}
-		options = append(options, tui.MenuOption{Label: "Back", Value: "back"})
-
-		selected, err := tui.RunMenu(tui.MenuConfig{
-			Title:   "Select Tunnel",
-			Options: options,
-		})
-		if err != nil || selected == "" || selected == "back" {
-			return errCancelled
-		}
-
-		if err := runTunnelManageMenu(selected); err != errCancelled {
-			tui.WaitForEnter()
-		}
-	}
-}
-
 // runTunnelManageMenu shows management options for a specific tunnel.
 func runTunnelManageMenu(tag string) error {
 	for {
@@ -559,46 +518,6 @@ func runBackendMenu() error {
 			if err := runBackendManageMenu(tag); err != errCancelled {
 				tui.WaitForEnter()
 			}
-		}
-	}
-}
-
-// runBackendListMenu shows all backends and allows selecting one to manage.
-func runBackendListMenu() error {
-	for {
-		cfg, err := config.Load()
-		if err != nil {
-			_ = tui.ShowMessage(tui.AppMessage{Type: "error", Message: "Failed to load config: " + err.Error()})
-			return nil
-		}
-
-		if len(cfg.Backends) == 0 {
-			_ = tui.ShowMessage(tui.AppMessage{Type: "info", Message: "No backends configured. Add one first."})
-			return errCancelled
-		}
-
-		var options []tui.MenuOption
-		for _, b := range cfg.Backends {
-			typeName := config.GetBackendTypeDisplayName(b.Type)
-			status := ""
-			if b.IsBuiltIn() {
-				status = " [built-in]"
-			}
-			label := fmt.Sprintf("%s (%s)%s", b.Tag, typeName, status)
-			options = append(options, tui.MenuOption{Label: label, Value: b.Tag})
-		}
-		options = append(options, tui.MenuOption{Label: "Back", Value: "back"})
-
-		selected, err := tui.RunMenu(tui.MenuConfig{
-			Title:   "Select Backend",
-			Options: options,
-		})
-		if err != nil || selected == "" || selected == "back" {
-			return errCancelled
-		}
-
-		if err := runBackendManageMenu(selected); err != errCancelled {
-			tui.WaitForEnter()
 		}
 	}
 }

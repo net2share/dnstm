@@ -30,17 +30,3 @@ func TestMain(m *testing.M) {
 
 	os.Exit(m.Run())
 }
-
-func toEnvName(name string) string {
-	result := ""
-	for _, c := range name {
-		if c == '-' {
-			result += "_"
-		} else if c >= 'a' && c <= 'z' {
-			result += string(c - 32)
-		} else {
-			result += string(c)
-		}
-	}
-	return result
-}
