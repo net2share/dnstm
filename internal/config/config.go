@@ -65,13 +65,16 @@ func LoadFromPath(path string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to read config: %w", err)
 	}
+	return Parse(data)
+}
 
+// Parse decodes a configuration, as LoadFromPath does after reading it.
+func Parse(data []byte) (*Config, error) {
 	var cfg Config
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("failed to parse config: %w", err)
 	}
 	cfg.Normalize()
-
 	return &cfg, nil
 }
 
@@ -193,7 +196,7 @@ func Default() *Config {
 			Level: "info",
 		},
 		Listen: ListenConfig{
-			Address: "0.0.0.0:53",
+			Address: DefaultListenAddress,
 		},
 		Backends: []BackendConfig{},
 		Tunnels:  []TunnelConfig{},

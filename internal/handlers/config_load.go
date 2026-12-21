@@ -78,7 +78,7 @@ func HandleConfigLoad(ctx *actions.Context) error {
 	ctx.Output.Info(fmt.Sprintf("Loading configuration from %s...", filePath))
 	ctx.Output.Println()
 
-	newCfg, err := config.LoadFromPath(filePath)
+	newCfg, err := readConfigFile(ctx, filePath)
 	if err != nil {
 		return fmt.Errorf("failed to parse config file: %w", err)
 	}
@@ -319,17 +319,41 @@ func externalKeyPaths(t *config.TunnelConfig) []string {
 }
 
 func checkReadableByDnstm(tag, path string) error {
-	if _, err := os.Stat(path); err != nil {
+	info, err := os.Stat(path)
+	if err != nil {
 		return fmt.Errorf("tunnel '%s': key file not found: %s", tag, path)
 	}
-	canRead, err := system.CanDnstmUserReadFile(path)
-	if err != nil {
-		return fmt.Errorf("tunnel '%s': failed to check permissions of %s: %w", tag, path, err)
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("tunnel '%s': %s is not a regular file", tag, path)
 	}
-	if !canRead {
-		return fmt.Errorf("tunnel '%s': the dnstm user cannot read %s", tag, path)
+	if err := system.CheckDnstmUserCanRead(path, hiddenFromTunnel(tag)); err != nil {
+		return fmt.Errorf("tunnel '%s': %w", tag, err)
 	}
 	return nil
+}
+
+// hiddenFromTunnel returns the directories a tunnel's service cannot see.
+// dnstm writes its units with ProtectHome=yes and PrivateTmp=yes; for a unit
+// that exists, its effective values are used, since a drop-in may relax them
+// and survives the unit being rewritten.
+func hiddenFromTunnel(tag string) []string {
+	protectHome, privateTmp := "yes", "yes"
+	if name := router.GetServiceName(tag); service.IsServiceInstalled(name) {
+		if v, err := service.Property(name, "ProtectHome"); err == nil && v != "" {
+			protectHome = v
+		}
+		if v, err := service.Property(name, "PrivateTmp"); err == nil && v != "" {
+			privateTmp = v
+		}
+	}
+	var hidden []string
+	if protectHome == "yes" || protectHome == "tmpfs" {
+		hidden = append(hidden, "/home", "/root", "/run/user")
+	}
+	if privateTmp != "no" {
+		hidden = append(hidden, "/tmp", "/var/tmp")
+	}
+	return hidden
 }
 
 // tunnelServiceMode returns how a tunnel's service binds under cfg.

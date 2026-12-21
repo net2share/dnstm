@@ -190,6 +190,15 @@ func ActiveState(serviceName string) string {
 	return strings.TrimSpace(string(output))
 }
 
+// Property returns a unit property as 'systemctl show' gives it.
+func Property(serviceName, property string) (string, error) {
+	out, err := syscmd.Command("systemctl", "show", "-p", property, "--value", serviceName).Output()
+	if err != nil {
+		return "", fmt.Errorf("systemctl show %s: %w", serviceName, err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 // IsRunningState reports whether an ActiveState counts as running.
 func IsRunningState(state string) bool {
 	switch state {

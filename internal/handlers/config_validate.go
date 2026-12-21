@@ -3,6 +3,7 @@ package handlers
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
@@ -33,7 +34,7 @@ func HandleConfigValidate(ctx *actions.Context) error {
 	ctx.Output.Println()
 
 	// Load the configuration from the file
-	cfg, err := config.LoadFromPath(filePath)
+	cfg, err := readConfigFile(ctx, filePath)
 	if err != nil {
 		return fmt.Errorf("parse error: %w", err)
 	}
@@ -90,4 +91,23 @@ func HandleConfigValidate(ctx *actions.Context) error {
 	ctx.Output.Println()
 
 	return nil
+}
+
+// readConfigFile reads and parses a config file given to config load or
+// validate, warning about keys dnstm has no setting for: parsing drops them,
+// so a misspelt key would otherwise go unnoticed. The file is read once, so
+// it may be a pipe.
+func readConfigFile(ctx *actions.Context, path string) (*config.Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read config: %w", err)
+	}
+	cfg, err := config.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	if keys, err := config.UnknownKeys(data); err == nil && len(keys) > 0 {
+		ctx.Output.Warning("Unknown keys, ignored: " + strings.Join(keys, ", "))
+	}
+	return cfg, nil
 }

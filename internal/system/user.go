@@ -3,9 +3,11 @@ package system
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"os/user"
+	"path/filepath"
 	"strconv"
-	"syscall"
+	"strings"
 
 	"github.com/net2share/dnstm/internal/syscmd"
 )
@@ -106,39 +108,62 @@ func ChownDirToDnstm(path string) error {
 	return nil
 }
 
-// CanDnstmUserReadFile checks if the dnstm user can read the specified file.
-// Returns true if the file exists and is readable by the dnstm user.
-func CanDnstmUserReadFile(path string) (bool, error) {
-	u, err := user.Lookup(DnstmUser)
+// CheckDnstmUserCanRead returns why a dnstm service could not read path, or
+// nil if it can. The path must not be under one of hidden, the directories
+// the service cannot see, and the dnstm user must be able to open it. The
+// kernel decides the latter, so supplementary groups and ACLs count. The
+// caller must pass a regular file: opening a FIFO would block. Without
+// runuser the second check is skipped: a service that cannot read its key
+// still fails the start check.
+func CheckDnstmUserCanRead(path string, hidden []string) error {
+	if err := checkNotHidden(path, hidden); err != nil {
+		return err
+	}
+	runuser, err := exec.LookPath("runuser")
 	if err != nil {
-		return false, fmt.Errorf("user %s not found: %w", DnstmUser, err)
+		return nil
 	}
-
-	info, err := os.Stat(path)
+	head, err := exec.LookPath("head")
 	if err != nil {
-		return false, err
+		return nil
 	}
-
-	// Get file owner info
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
-		return false, fmt.Errorf("failed to get file stat")
+	out, err := syscmd.Command(runuser, "-u", DnstmUser, "--", head, "-c", "0", "--", path).CombinedOutput()
+	if err != nil {
+		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		reason := strings.TrimSpace(lines[len(lines)-1])
+		// head says "<head>: cannot open '<path>' for reading: <errno>",
+		// naming itself as invoked: keep the errno. A runuser or PAM failure
+		// is kept whole.
+		if strings.HasPrefix(reason, head+":") {
+			reason = reason[strings.LastIndex(reason, ": ")+2:]
+		}
+		if reason == "" {
+			reason = err.Error()
+		}
+		return fmt.Errorf("the %s user cannot read %s: %s", DnstmUser, path, reason)
 	}
+	return nil
+}
 
-	uid, _ := strconv.Atoi(u.Uid)
-	gid, _ := strconv.Atoi(u.Gid)
-	mode := info.Mode()
-
-	// Check if dnstm user owns the file
-	if int(stat.Uid) == uid {
-		return mode&0400 != 0, nil // Owner read permission
+// checkNotHidden fails if path, as configured or with symlinks resolved, is
+// in one of the hidden directories (each also taken with symlinks resolved).
+func checkNotHidden(path string, hidden []string) error {
+	paths := []string{filepath.Clean(path)}
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		paths = append(paths, real)
 	}
-
-	// Check if dnstm group owns the file
-	if int(stat.Gid) == gid {
-		return mode&0040 != 0, nil // Group read permission
+	for _, d := range hidden {
+		dirs := []string{filepath.Clean(d)}
+		if real, err := filepath.EvalSymlinks(d); err == nil {
+			dirs = append(dirs, real)
+		}
+		for _, p := range paths {
+			for _, dir := range dirs {
+				if p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, "/")+"/") {
+					return fmt.Errorf("%s is under %s, which dnstm's services cannot see", path, d)
+				}
+			}
+		}
 	}
-
-	// Check world read permission
-	return mode&0004 != 0, nil
+	return nil
 }

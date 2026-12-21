@@ -55,8 +55,13 @@ func runDNSRouterServe(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	// Resolve listen address (0.0.0.0 → external IP)
-	listenAddr := network.ResolveListenAddress(cfg.Listen.Address)
+	// Resolve listen address (0.0.0.0 → external IP). A config edited by
+	// hand may lack it; an empty address would listen on a random port.
+	addr := cfg.Listen.Address
+	if addr == "" {
+		addr = config.DefaultListenAddress
+	}
+	listenAddr := network.ResolveListenAddress(addr)
 
 	// Create forwarder using factory
 	forwarder, err := dnsrouter.NewForwarder(
