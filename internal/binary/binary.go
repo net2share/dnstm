@@ -57,6 +57,20 @@ var shadowsocksArchMappings = map[string]binman.ArchMapping{
 	},
 }
 
+// releaseArchMappings names architectures as net2share's own releases do:
+// 32-bit ARM builds (GOARM=7) are published as armv7.
+var releaseArchMappings = map[string]binman.ArchMapping{
+	"rarch": {
+		"linux/amd64":   "amd64",
+		"linux/arm64":   "arm64",
+		"linux/386":     "386",
+		"linux/arm":     "armv7",
+		"darwin/amd64":  "amd64",
+		"darwin/arm64":  "arm64",
+		"windows/amd64": "amd64",
+	},
+}
+
 // DefaultBinaries contains definitions for all supported binaries.
 var DefaultBinaries = map[BinaryType]BinaryDef{
 	// Server binaries - versions pinned per dnstm release
@@ -97,20 +111,20 @@ var DefaultBinaries = map[BinaryType]BinaryDef{
 	BinarySSHTunUser: {
 		Type:          BinarySSHTunUser,
 		EnvVar:        "DNSTM_SSHTUN_USER_PATH",
-		URLPattern:    "https://github.com/net2share/sshtun-user/releases/download/{version}/sshtun-user-linux-{arch}",
+		URLPattern:    "https://github.com/net2share/sshtun-user/releases/download/{version}/sshtun-user-linux-{rarch}",
 		PinnedVersion: "v0.3.5",
 		Platforms: map[string][]string{
-			"linux": {"amd64", "arm64"},
+			"linux": {"amd64", "arm64", "386", "arm"},
 		},
 	},
 	BinaryVayDNSServer: {
 		Type:          BinaryVayDNSServer,
 		EnvVar:        "DNSTM_VAYDNS_SERVER_PATH",
-		URLPattern:    "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-server-{os}-{arch}{ext}",
-		ChecksumURL:   "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-server-{os}-{arch}.sha256",
+		URLPattern:    "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-server-{os}-{rarch}{ext}",
+		ChecksumURL:   "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-server-{os}-{rarch}.sha256",
 		PinnedVersion: "v0.2.7",
 		Platforms: map[string][]string{
-			"linux":   {"amd64", "arm64"},
+			"linux":   {"amd64", "arm64", "386", "arm"},
 			"darwin":  {"amd64", "arm64"},
 			"windows": {"amd64"},
 		},
@@ -154,11 +168,11 @@ var DefaultBinaries = map[BinaryType]BinaryDef{
 	BinaryVayDNSClient: {
 		Type:          BinaryVayDNSClient,
 		EnvVar:        "DNSTM_TEST_VAYDNS_CLIENT_PATH",
-		URLPattern:    "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-client-{os}-{arch}{ext}",
-		ChecksumURL:   "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-client-{os}-{arch}.sha256",
+		URLPattern:    "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-client-{os}-{rarch}{ext}",
+		ChecksumURL:   "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-client-{os}-{rarch}.sha256",
 		PinnedVersion: "v0.2.7",
 		Platforms: map[string][]string{
-			"linux":   {"amd64", "arm64"},
+			"linux":   {"amd64", "arm64", "386", "arm"},
 			"darwin":  {"amd64", "arm64"},
 			"windows": {"amd64"},
 		},
@@ -170,6 +184,11 @@ func init() {
 	for _, bt := range []BinaryType{BinarySSServer, BinarySSLocal} {
 		def := DefaultBinaries[bt]
 		def.archMappings = shadowsocksArchMappings
+		DefaultBinaries[bt] = def
+	}
+	for _, bt := range []BinaryType{BinarySSHTunUser, BinaryVayDNSServer, BinaryVayDNSClient} {
+		def := DefaultBinaries[bt]
+		def.archMappings = releaseArchMappings
 		DefaultBinaries[bt] = def
 	}
 }
@@ -332,7 +351,8 @@ func IsSupported(binType BinaryType) bool {
 	return ok && (arches == nil || slices.Contains(arches, runtime.GOARCH))
 }
 
-// ServerBinaries returns definitions for all server binaries (excluding client/test binaries).
+// ServerBinaries returns definitions of the server binaries (not client or
+// test ones) that have a build for this platform.
 func ServerBinaries() []BinaryDef {
 	serverTypes := []BinaryType{
 		BinaryDNSTTServer, BinarySlipstreamServer, BinarySSServer,
@@ -340,7 +360,7 @@ func ServerBinaries() []BinaryDef {
 	}
 	var defs []BinaryDef
 	for _, bt := range serverTypes {
-		if def, ok := DefaultBinaries[bt]; ok {
+		if def, ok := DefaultBinaries[bt]; ok && IsSupported(bt) {
 			defs = append(defs, def)
 		}
 	}

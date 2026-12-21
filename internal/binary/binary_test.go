@@ -126,3 +126,22 @@ func TestPlatformSupport(t *testing.T) {
 		}
 	}
 }
+
+func TestReleaseArchNames(t *testing.T) {
+	// net2share releases name 32-bit ARM builds armv7; Go calls the
+	// architecture arm.
+	if got := releaseArchMappings["rarch"]["linux/arm"]; got != "armv7" {
+		t.Errorf("linux/arm maps to %q, want armv7", got)
+	}
+	for _, bt := range []BinaryType{BinarySSHTunUser, BinaryVayDNSServer, BinaryVayDNSClient} {
+		def := DefaultBinaries[bt]
+		if def.archMappings["rarch"] == nil {
+			t.Errorf("%s has no rarch mapping", bt)
+		}
+		for _, arch := range def.Platforms["linux"] {
+			if _, ok := def.archMappings["rarch"]["linux/"+arch]; !ok {
+				t.Errorf("%s supports linux/%s but rarch does not map it", bt, arch)
+			}
+		}
+	}
+}

@@ -367,6 +367,9 @@ func addTunnelNonInteractive(ctx *actions.Context, cfg *config.Config) error {
 	if transportType != config.TransportSlipstream && transportType != config.TransportDNSTT && transportType != config.TransportVayDNS {
 		return fmt.Errorf("invalid transport type: %s (must be slipstream, dnstt, or vaydns)", transportType)
 	}
+	if err := transport.Available(transportType); err != nil {
+		return err
+	}
 
 	// Validate backend exists and is compatible
 	backend := cfg.GetBackendByTag(backendTag)

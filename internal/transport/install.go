@@ -2,6 +2,8 @@ package transport
 
 import (
 	"fmt"
+	"runtime"
+	"strings"
 
 	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/config"
@@ -11,102 +13,99 @@ import (
 // StatusFunc is a callback for reporting installation status messages.
 type StatusFunc func(message string)
 
-// EnsureTransportBinariesInstalled checks and installs required binaries for a transport type.
-// This function accepts the new config.TransportType.
-func EnsureTransportBinariesInstalled(transport config.TransportType) error {
-	switch transport {
-	case config.TransportSlipstream:
-		return EnsureSlipstreamInstalled()
-	case config.TransportDNSTT:
-		return EnsureDnsttInstalled()
-	case config.TransportVayDNS:
-		return EnsureVayDNSInstalled()
-	default:
-		return nil
-	}
+// serverBinaries are the server binaries install puts in place.
+var serverBinaries = []binary.BinaryType{
+	binary.BinaryDNSTTServer,
+	binary.BinarySlipstreamServer,
+	binary.BinarySSServer,
+	binary.BinaryVayDNSServer,
 }
 
-// EnsureBackendBinariesInstalled checks and installs required binaries for a backend type.
+// transports lists each transport with its server binary and display name.
+var transports = []struct {
+	t      config.TransportType
+	binary binary.BinaryType
+	name   string
+}{
+	{config.TransportVayDNS, binary.BinaryVayDNSServer, "VayDNS"},
+	{config.TransportSlipstream, binary.BinarySlipstreamServer, "Slipstream"},
+	{config.TransportDNSTT, binary.BinaryDNSTTServer, "DNSTT"},
+}
+
+// RequiredBinaries returns the server binaries this platform has builds for.
+func RequiredBinaries() []binary.BinaryType {
+	var bins []binary.BinaryType
+	for _, b := range serverBinaries {
+		if binary.IsSupported(b) {
+			bins = append(bins, b)
+		}
+	}
+	return bins
+}
+
+// Available reports, as an error, that a transport has no build for this
+// platform.
+func Available(t config.TransportType) error {
+	for _, tr := range transports {
+		if tr.t == t && !binary.IsSupported(tr.binary) {
+			return fmt.Errorf("%s is not available on %s/%s: its server has no build for this platform", tr.name, runtime.GOOS, runtime.GOARCH)
+		}
+	}
+	return nil
+}
+
+// UnavailableNote says which transports this platform has no builds for,
+// or returns "" when it has them all.
+func UnavailableNote() string {
+	var names []string
+	for _, tr := range transports {
+		if !binary.IsSupported(tr.binary) {
+			names = append(names, tr.name)
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s: no builds for %s/%s, so not offered on this server", strings.Join(names, " and "), runtime.GOOS, runtime.GOARCH)
+}
+
+// EnsureTransportBinariesInstalled installs the server binary of a transport.
+func EnsureTransportBinariesInstalled(t config.TransportType) error {
+	if err := Available(t); err != nil {
+		return err
+	}
+	for _, tr := range transports {
+		if tr.t == t {
+			return EnsureInstalled(tr.binary, nil)
+		}
+	}
+	return nil
+}
+
+// EnsureBackendBinariesInstalled installs the binary a backend type needs.
 func EnsureBackendBinariesInstalled(backend config.BackendType) error {
-	switch backend {
-	case config.BackendShadowsocks:
-		return EnsureShadowsocksInstalled()
-	default:
-		return nil
+	if backend == config.BackendShadowsocks {
+		return EnsureInstalled(binary.BinarySSServer, nil)
 	}
-}
-
-// EnsureDnsttInstalled installs dnstt-server if not present.
-func EnsureDnsttInstalled() error {
-	return EnsureDnsttInstalledWithStatus(nil)
-}
-
-// EnsureDnsttInstalledWithStatus installs dnstt-server with status callback.
-func EnsureDnsttInstalledWithStatus(statusFn StatusFunc) error {
-	return ensureBinaryInstalled(binary.BinaryDNSTTServer, "dnstt-server", statusFn)
-}
-
-// EnsureSlipstreamInstalled installs slipstream-server if not present.
-func EnsureSlipstreamInstalled() error {
-	return EnsureSlipstreamInstalledWithStatus(nil)
-}
-
-// EnsureSlipstreamInstalledWithStatus installs slipstream-server with status callback.
-func EnsureSlipstreamInstalledWithStatus(statusFn StatusFunc) error {
-	return ensureBinaryInstalled(binary.BinarySlipstreamServer, "slipstream-server", statusFn)
-}
-
-// EnsureShadowsocksInstalled installs ssserver if not present.
-func EnsureShadowsocksInstalled() error {
-	return EnsureShadowsocksInstalledWithStatus(nil)
-}
-
-// EnsureShadowsocksInstalledWithStatus installs ssserver with status callback.
-func EnsureShadowsocksInstalledWithStatus(statusFn StatusFunc) error {
-	return ensureBinaryInstalled(binary.BinarySSServer, "ssserver", statusFn)
-}
-
-// EnsureVayDNSInstalled installs vaydns-server if not present.
-func EnsureVayDNSInstalled() error {
-	return EnsureVayDNSInstalledWithStatus(nil)
-}
-
-// EnsureVayDNSInstalledWithStatus installs vaydns-server with status callback.
-func EnsureVayDNSInstalledWithStatus(statusFn StatusFunc) error {
-	return ensureBinaryInstalled(binary.BinaryVayDNSServer, "vaydns-server", statusFn)
-}
-
-// EnsureSSHTunUserInstalled installs sshtun-user if not present.
-func EnsureSSHTunUserInstalled() error {
-	return EnsureSSHTunUserInstalledWithStatus(nil)
-}
-
-// EnsureSSHTunUserInstalledWithStatus installs sshtun-user with status callback.
-func EnsureSSHTunUserInstalledWithStatus(statusFn StatusFunc) error {
-	return ensureBinaryInstalled(binary.BinarySSHTunUser, "sshtun-user", statusFn)
+	return nil
 }
 
 // IsSSHTunUserInstalled checks if sshtun-user binary is installed.
 func IsSSHTunUserInstalled() bool {
-	mgr := binary.NewDefaultManager()
-	_, err := mgr.GetPath(binary.BinarySSHTunUser)
+	_, err := binary.NewDefaultManager().GetPath(binary.BinarySSHTunUser)
 	return err == nil
 }
 
-// ensureBinaryInstalled uses the binary manager to ensure a binary is available.
-func ensureBinaryInstalled(binType binary.BinaryType, displayName string, statusFn StatusFunc) error {
-	mgr := binary.NewDefaultManager()
-
-	// EnsureInstalled downloads if needed
-	path, err := mgr.EnsureInstalled(binType)
+// EnsureInstalled downloads binType if it is missing, reporting through
+// statusFn, which may be nil.
+func EnsureInstalled(binType binary.BinaryType, statusFn StatusFunc) error {
+	path, err := binary.NewDefaultManager().EnsureInstalled(binType)
 	if err != nil {
-		return fmt.Errorf("failed to install %s: %w", displayName, err)
+		return fmt.Errorf("failed to install %s: %w", binType, err)
 	}
-
-	log.Debug("%s installed at %s", displayName, path)
-
+	log.Debug("%s installed at %s", binType, path)
 	if statusFn != nil {
-		statusFn(fmt.Sprintf("%s installed", displayName))
+		statusFn(fmt.Sprintf("%s installed", binType))
 	}
 	return nil
 }
