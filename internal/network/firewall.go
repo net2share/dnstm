@@ -329,10 +329,10 @@ func isPublicIPv4(ip net.IP) bool {
 // private one. When a CGNAT address is among them (a Tailscale interface
 // next to a cloud server's private uplink, or a CGNAT uplink next to a
 // bridge), the first on the default route's interface wins, as listing
-// order is not creation order. IPv6 and loopback addresses are skipped.
+// order is not creation order; without one, the first CGNAT address does.
+// IPv6 and loopback addresses are skipped.
 func pickExternalIP(addrs []ifaceAddr, defaultIface string) net.IP {
-	var first, onDefault net.IP
-	shared := false
+	var first, shared, onDefault net.IP
 	for _, a := range addrs {
 		ip4 := a.ip.To4()
 		switch {
@@ -340,23 +340,30 @@ func pickExternalIP(addrs []ifaceAddr, defaultIface string) net.IP {
 		case isPublicIPv4(ip4):
 			return ip4
 		default:
-			shared = shared || cgnat.Contains(ip4)
 			if first == nil {
 				first = ip4
+			}
+			if shared == nil && cgnat.Contains(ip4) {
+				shared = ip4
 			}
 			if onDefault == nil && a.iface == defaultIface && defaultIface != "" {
 				onDefault = ip4
 			}
 		}
 	}
-	if shared && onDefault != nil {
+	switch {
+	case shared == nil:
+		return first
+	case onDefault != nil:
 		return onDefault
+	default:
+		return shared
 	}
-	return first
 }
 
 // defaultRouteIface returns the interface of the main routing table's IPv4
-// default route with the lowest metric, or "" if there is none.
+// default route with the lowest metric, or "" if there is none (or it is a
+// reject or blackhole route).
 func defaultRouteIface() string {
 	data, err := os.ReadFile("/proc/net/route")
 	if err != nil {
@@ -366,25 +373,25 @@ func defaultRouteIface() string {
 }
 
 // parseDefaultRoute reads /proc/net/route: Iface, Destination, Gateway,
-// Flags, RefCnt, Use, Metric, Mask, ... with addresses and flags in hex.
+// Flags, RefCnt, Use, Metric, Mask, ... with addresses in hex. A reject or
+// blackhole route has the interface "*".
 func parseDefaultRoute(table string) string {
-	best, bestMetric := "", -1
+	best, bestMetric := "", uint64(0)
 	for _, line := range strings.Split(table, "\n")[1:] {
 		f := strings.Fields(line)
 		if len(f) < 8 || f[1] != "00000000" || f[7] != "00000000" {
 			continue
 		}
-		flags, err := strconv.ParseUint(f[3], 16, 32)
-		if err != nil || flags&0x1 == 0 { // RTF_UP
-			continue
-		}
-		metric, err := strconv.Atoi(f[6])
+		metric, err := strconv.ParseUint(f[6], 10, 32)
 		if err != nil {
 			continue
 		}
-		if bestMetric < 0 || metric < bestMetric {
+		if best == "" || metric < bestMetric {
 			best, bestMetric = f[0], metric
 		}
+	}
+	if best == "*" {
+		return ""
 	}
 	return best
 }
