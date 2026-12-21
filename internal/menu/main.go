@@ -720,7 +720,7 @@ func runBackendAuthMenu(tag string, backend *config.BackendConfig) error {
 		if action == nil {
 			return fmt.Errorf("backend auth action not found")
 		}
-		return action.Run(ctx)
+		return runHandler(action, ctx)
 	case "enable", "change":
 		return runBackendAction(actions.ActionBackendAuth, tag)
 	}

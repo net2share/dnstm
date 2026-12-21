@@ -13,7 +13,12 @@ type TUIOutput struct {
 	progressView *tui.ProgressView
 	// lines is what the open progress view shows, to print when it has to
 	// close without waiting for the user.
-	lines []string
+	lines []progressLine
+}
+
+type progressLine struct {
+	kind tui.ProgressLineType
+	msg  string
 }
 
 // NewTUIOutput creates a new TUI output writer.
@@ -225,7 +230,7 @@ func (t *TUIOutput) ShowInfo(cfg actions.InfoConfig) error {
 
 // add shows a line in the progress view.
 func (t *TUIOutput) add(lineType tui.ProgressLineType, msg string) {
-	t.lines = append(t.lines, msg)
+	t.lines = append(t.lines, progressLine{lineType, msg})
 	t.progressView.AddLine(lineType, msg)
 }
 
@@ -237,8 +242,8 @@ func (t *TUIOutput) BeginProgress(title string) {
 
 // EndProgress signals progress is complete and waits for user dismissal.
 // After a signal held during a change (a dropped session or a kill), nobody
-// may be there to dismiss it: it closes at once, leaving its lines on the
-// terminal, so the signal can take effect.
+// may be there to dismiss it: it closes at once, and so does the menu's
+// screen, leaving the lines on the terminal, so the signal can take effect.
 func (t *TUIOutput) EndProgress() {
 	if t.progressView == nil {
 		return
@@ -250,8 +255,22 @@ func (t *TUIOutput) EndProgress() {
 	}
 	lines := t.lines
 	t.DismissProgress()
-	for _, line := range lines {
-		fmt.Println(line)
+	tui.EndSession()
+	for _, l := range lines {
+		switch l.kind {
+		case tui.ProgressLineInfo:
+			tui.PrintInfo(l.msg)
+		case tui.ProgressLineStatus:
+			tui.PrintStatus(l.msg)
+		case tui.ProgressLineSuccess:
+			tui.PrintSuccess(l.msg)
+		case tui.ProgressLineWarning:
+			tui.PrintWarning(l.msg)
+		case tui.ProgressLineError:
+			tui.PrintError(l.msg)
+		default:
+			fmt.Println(l.msg)
+		}
 	}
 }
 
