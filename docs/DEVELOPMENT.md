@@ -31,7 +31,7 @@ To update a transport binary version:
 2. Update the test expectations in `internal/binary/binary_test.go` if URL patterns changed
 3. Release a new dnstm version
 
-Users running `dnstm update` will then receive the new binary versions. When `dnstm update` updates dnstm itself, the new version installs the binaries, so its pins apply in the same run.
+Users running `dnstm update` will then receive the new binary versions. When `dnstm update` updates dnstm itself (without `--self`), it runs the new version's `apply-upgrades` and then its `update --binaries --force`, so the new pins apply in the same run. Older dnstm binaries call these two commands, so every release must keep them working.
 
 ### Version Manifest
 
@@ -49,9 +49,9 @@ The manifest at `/etc/dnstm/versions.json` tracks installed binary versions:
 }
 ```
 
-It records only what dnstm downloaded: `dnstm install` (and `tunnel add`) record the pinned version of each binary they download, and keep the entry of a binary that was already there, or leave it out, so `dnstm update` treats it as unknown and replaces it. Each binary update updates its entry.
+It records only what dnstm downloaded: `dnstm install` (and `tunnel add`) record the pinned version of each binary they download, keep the entry of a binary that was already there, and drop the entry of a binary that is missing. `dnstm update` treats a binary with no entry, or not on disk, as unknown and installs the pinned version. Each binary update updates its entry.
 
-`dnstm install` with the configuration present but binaries missing (for example after an install that failed at a download) runs the whole install again, keeping the configuration and mode.
+`dnstm install` with the configuration present but required transport binaries missing (for example after an install that failed at a download) runs the whole install again, keeping the configuration and mode.
 
 ## Building
 

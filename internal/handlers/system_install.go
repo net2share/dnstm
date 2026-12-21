@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/net2share/dnstm/internal/network"
 	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/router"
+	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/system"
 	"github.com/net2share/dnstm/internal/transport"
 	"github.com/net2share/dnstm/internal/updater"
@@ -260,6 +262,7 @@ func ensureDnstmInstalled(ctx *actions.Context) error {
 func recordInstalledBinaries(ctx *actions.Context, downloaded map[binary.BinaryType]bool) {
 	manifest, err := updater.LoadManifest()
 	if err != nil {
+		ctx.Output.Warning("The version manifest is unreadable (" + err.Error() + "); starting a new one")
 		manifest = updater.NewManifest()
 	}
 	mgr := binary.NewDefaultManager()
@@ -279,8 +282,9 @@ func recordInstalledBinaries(ctx *actions.Context, downloaded map[binary.BinaryT
 	}
 }
 
-// ensureSocksProxy writes the SOCKS proxy's unit and (re)starts it, on the
-// configured port or, the first time, on a free one.
+// ensureSocksProxy writes the SOCKS proxy's unit and starts it, on the
+// configured port or, the first time, on a free one. A running proxy is
+// restarted only if its unit changed, so its sessions survive a reinstall.
 func ensureSocksProxy(ctx *actions.Context, cfg *config.Config) error {
 	if cfg.Proxy.Port == 0 {
 		port, err := proxy.FindAvailablePort()
@@ -294,14 +298,19 @@ func ensureSocksProxy(ctx *actions.Context, cfg *config.Config) error {
 		}
 	}
 	running := proxy.IsRunning()
+	unit := service.GetServicePath(proxy.ServiceName)
+	before, _ := os.ReadFile(unit)
 	if err := proxy.CreateService(); err != nil {
 		return err
 	}
-	start := proxy.Start
-	if running {
-		start = proxy.Restart // to apply the rewritten unit
+	after, err := os.ReadFile(unit)
+	switch {
+	case !running:
+		err = proxy.Start()
+	case err != nil || !bytes.Equal(before, after):
+		err = proxy.Restart() // to apply the rewritten unit
 	}
-	if err := start(); err != nil {
+	if err != nil {
 		return err
 	}
 	auth := "no authentication"

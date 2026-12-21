@@ -93,6 +93,7 @@ func CheckForUpdates(currentDnstmVersion string, opts UpdateOptions) (*UpdateRep
 // checkBinaryUpdates compares installed versions against pinned versions in the codebase.
 func checkBinaryUpdates(manifest *VersionManifest) []BinaryUpdate {
 	var updates []BinaryUpdate
+	mgr := binary.NewDefaultManager()
 
 	for _, def := range binary.ServerBinaries() {
 		binType := def.Type
@@ -100,7 +101,12 @@ func checkBinaryUpdates(manifest *VersionManifest) []BinaryUpdate {
 			continue
 		}
 
+		// A binary that is not on disk is unknown, whatever the manifest
+		// says, so update installs it.
 		currentVersion := manifest.GetVersion(string(binType))
+		if _, err := mgr.GetPath(binType); err != nil {
+			currentVersion = ""
+		}
 
 		if IsNewer(currentVersion, def.PinnedVersion) {
 			affectedServices := GetActiveServicesForBinary(binType)

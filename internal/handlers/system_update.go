@@ -4,12 +4,15 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/binary"
+	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/syscmd"
+	"github.com/net2share/dnstm/internal/transport"
 	"github.com/net2share/dnstm/internal/updater"
 	"github.com/net2share/dnstm/internal/version"
 	"github.com/net2share/go-corelib/tui"
@@ -21,6 +24,12 @@ func init() {
 
 // HandleUpdate handles the update action.
 func HandleUpdate(ctx *actions.Context) error {
+	// A server that is set up may lack a binary a newer dnstm added; update
+	// installs it.
+	if !router.IsInitialized() && !transport.IsInstalled() {
+		return fmt.Errorf("dnstm is not installed. Run 'dnstm install' first")
+	}
+
 	force := ctx.GetBool("force")
 	selfOnly := ctx.GetBool("self")
 	binariesOnly := ctx.GetBool("binaries")
@@ -66,6 +75,9 @@ func HandleUpdate(ctx *actions.Context) error {
 
 	// Display available updates
 	displayUpdateReport(ctx, report)
+	if report.DnstmUpdate != nil && !binariesOnly && !selfOnly {
+		ctx.Output.Info(newPinsNote)
+	}
 
 	// If dry-run, stop here
 	if checkOnly {
@@ -79,9 +91,13 @@ func HandleUpdate(ctx *actions.Context) error {
 	if !force {
 		if ctx.IsInteractive {
 			ctx.Output.DismissProgress()
+			summary := formatUpdateSummary(report)
+			if report.DnstmUpdate != nil && !binariesOnly && !selfOnly {
+				summary += "\n\n" + newPinsNote
+			}
 			confirm, err := tui.RunConfirm(tui.ConfirmConfig{
 				Title:       "Install updates?",
-				Description: formatUpdateSummary(report),
+				Description: summary,
 			})
 			if err != nil {
 				return err
@@ -134,8 +150,10 @@ func HandleUpdate(ctx *actions.Context) error {
 	// hidden.
 	release := holdSignals(heldSignals...)
 	if selfUpdated {
-		errs = append(errs, runNewUpgrades(ctx))
-		if !selfOnly {
+		err := runNewUpgrades(ctx)
+		errs = append(errs, err)
+		// The new version would retry failed steps before its update.
+		if err == nil && !selfOnly {
 			errs = append(errs, runNewBinaryUpdate(ctx))
 		}
 	}
@@ -171,6 +189,9 @@ func HandleUpdate(ctx *actions.Context) error {
 	}
 	return nil
 }
+
+// newPinsNote says that the binary versions listed are this version's pins.
+const newPinsNote = "After updating itself, dnstm updates the binaries to the versions the new release pins."
 
 // formatUpdateSummary builds a summary string of available updates for the confirm dialog.
 func formatUpdateSummary(report *updater.UpdateReport) string {
@@ -251,14 +272,28 @@ func runNewBinaryUpdate(ctx *actions.Context) error {
 	if err != nil {
 		return fmt.Errorf("could not run the new version to update the binaries: %w", err)
 	}
-	scanner := bufio.NewScanner(r)
-	for scanner.Scan() {
-		if line := strings.TrimRight(scanner.Text(), " "); strings.TrimSpace(line) != "" {
+	streamLines(r, func(line string) {
+		if line = strings.TrimRight(line, " "); strings.TrimSpace(line) != "" {
 			ctx.Output.Println(line)
 		}
-	}
+	})
 	if err := cmd.Wait(); err != nil {
 		return fmt.Errorf("the new version's binary update failed (%v); run 'dnstm update' again", err)
 	}
 	return nil
+}
+
+// streamLines calls fn for each line read from r, of any length, until r
+// ends: a child writing to r never blocks on a full pipe.
+func streamLines(r io.Reader, fn func(string)) {
+	br := bufio.NewReader(r)
+	for {
+		line, err := br.ReadString('\n')
+		if line = strings.TrimRight(line, "\r\n"); line != "" {
+			fn(line)
+		}
+		if err != nil {
+			return
+		}
+	}
 }
