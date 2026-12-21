@@ -30,28 +30,13 @@ func TestDNSTT_LocalMode(t *testing.T) {
 	t.Logf("Generated DNSTT public key: %s", pubKey)
 
 	// Allocate ports
-	socksPort, err := env.AllocatePort()
-	if err != nil {
-		t.Fatalf("failed to allocate SOCKS port: %v", err)
-	}
-
 	dnsPort, err := env.AllocatePort()
 	if err != nil {
 		t.Fatalf("failed to allocate DNS port: %v", err)
 	}
 
-	// Start microsocks backend
-	microsocksPath := env.GetBinaryPath("microsocks")
-	microsocksCmd := exec.Command(microsocksPath, "-p", itoa(socksPort))
-	if err := microsocksCmd.Start(); err != nil {
-		t.Skipf("failed to start microsocks: %v", err)
-	}
-	env.Processes = append(env.Processes, microsocksCmd)
-
-	// Wait for microsocks to start
-	if err := env.WaitForPort(socksPort, 5*time.Second); err != nil {
-		t.Fatalf("microsocks failed to start: %v", err)
-	}
+	// dnstm's SOCKS5 server as the backend
+	socksPort := env.StartSOCKSServer(t)
 
 	// Start dnstt-server
 	dnsttServerPath := env.GetBinaryPath("dnstt-server")

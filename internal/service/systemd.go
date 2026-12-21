@@ -11,14 +11,16 @@ import (
 
 // ServiceConfig contains configuration for a systemd service.
 type ServiceConfig struct {
-	Name             string // Service name (e.g., "dnstt-server", "slipstream-server")
-	Description      string
-	User             string
-	Group            string
-	Command          []string // Executable path followed by its arguments
-	ReadOnlyPaths    []string // Paths that should be read-only
-	ReadWritePaths   []string // Paths that should be read-write
-	BindToPrivileged bool     // Whether service needs CAP_NET_BIND_SERVICE
+	Name           string // Service name (e.g., "dnstt-server", "slipstream-server")
+	Description    string
+	User           string
+	Group          string
+	Command        []string // Executable path followed by its arguments
+	ReadOnlyPaths  []string // Paths that should be read-only
+	ReadWritePaths []string // Paths that should be read-write
+	// InaccessiblePaths are hidden from the service; missing ones are ignored.
+	InaccessiblePaths []string
+	BindToPrivileged  bool // Whether service needs CAP_NET_BIND_SERVICE
 }
 
 // RealSystemdManager implements SystemdManager using actual systemd commands.

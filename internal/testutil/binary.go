@@ -34,7 +34,6 @@ func (m *TestBinaryManager) EnsureTestBinaries() error {
 		binary.BinarySlipstreamServer,
 		binary.BinarySSLocal,
 		binary.BinarySSServer,
-		binary.BinaryMicrosocks,
 	}
 
 	for _, binType := range required {

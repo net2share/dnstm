@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -29,7 +31,7 @@ type Config struct {
 	Route    RouteConfig     `json:"route,omitempty"`
 }
 
-// ProxyConfig configures the built-in SOCKS proxy (microsocks).
+// ProxyConfig configures the built-in SOCKS proxy.
 type ProxyConfig struct {
 	Port int `json:"port,omitempty"`
 }
@@ -134,16 +136,38 @@ func (c *Config) SaveToPath(path string) error {
 		return fmt.Errorf("failed to marshal config: %w", err)
 	}
 
-	if err := WriteFileAtomic(path, data, 0644); err != nil {
+	if err := WriteConfigFile(path, data); err != nil {
 		return fmt.Errorf("failed to write config: %w", err)
 	}
 
 	return nil
 }
 
+// configGroup may read the config file: dnstm's services run as it. The
+// file holds the backends' credentials, so nobody else may.
+const configGroup = "dnstm"
+
+// WriteConfigFile writes a config file atomically, readable by root and,
+// when dnstm runs as root and the group exists, by the dnstm group.
+func WriteConfigFile(path string, data []byte) error {
+	gid := -1
+	if os.Geteuid() == 0 {
+		if g, err := user.LookupGroup(configGroup); err == nil {
+			gid, _ = strconv.Atoi(g.Gid)
+		}
+	}
+	return writeFileAtomic(path, data, 0640, gid)
+}
+
 // WriteFileAtomic writes data to a temporary file in the same directory and
 // renames it over path, so readers never see a partially written file.
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
+	return writeFileAtomic(path, data, perm, -1)
+}
+
+// writeFileAtomic is WriteFileAtomic, also giving the file group gid unless
+// it is -1.
+func writeFileAtomic(path string, data []byte, perm os.FileMode, gid int) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
 		return err
@@ -158,6 +182,12 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 	if err := tmp.Chmod(perm); err != nil {
 		tmp.Close()
 		return err
+	}
+	if gid != -1 {
+		if err := tmp.Chown(-1, gid); err != nil {
+			tmp.Close()
+			return err
+		}
 	}
 	if err := tmp.Sync(); err != nil {
 		tmp.Close()

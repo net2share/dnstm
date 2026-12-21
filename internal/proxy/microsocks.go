@@ -1,137 +1,64 @@
 package proxy
 
 import (
+	"errors"
 	"fmt"
-	"math/rand"
-	"net"
-	"strconv"
-	"strings"
+	"io/fs"
+	"os"
 
-	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/service"
-	"github.com/net2share/dnstm/internal/syscmd"
 )
 
+// microsocks served the socks backend before the built-in proxy. These
+// remove it from servers set up by older versions of dnstm.
 const (
-	MicrosocksServiceName = "microsocks"
-	MicrosocksBindAddr    = "127.0.0.1"
+	microsocksService = "microsocks"
+	microsocksBinary  = "/usr/local/bin/microsocks"
 )
 
-// InstallMicrosocks downloads and installs the microsocks binary.
-func InstallMicrosocks(progressFn func(downloaded, total int64)) error {
-	mgr := binary.NewDefaultManager()
-	_, err := mgr.EnsureInstalled(binary.BinaryMicrosocks)
-	return err
+// MicrosocksInstalled reports whether the microsocks unit exists.
+func MicrosocksInstalled() bool {
+	return service.IsServiceInstalled(microsocksService)
 }
 
-// ConfigureMicrosocks creates the systemd service for microsocks with the specified port (no auth).
-func ConfigureMicrosocks(port int) error {
-	return ConfigureMicrosocksWithAuth(port, "", "")
+// MicrosocksRunning reports whether microsocks is running or starting.
+func MicrosocksRunning() bool {
+	return service.IsServiceRunning(microsocksService)
 }
 
-// ConfigureMicrosocksWithAuth creates the systemd service for microsocks with optional authentication.
-func ConfigureMicrosocksWithAuth(port int, user, password string) error {
-	mgr := binary.NewDefaultManager()
-	binaryPath, err := mgr.GetPath(binary.BinaryMicrosocks)
-	if err != nil {
-		return fmt.Errorf("microsocks binary not found: %w", err)
+// MicrosocksEnabled reports whether microsocks starts at boot.
+func MicrosocksEnabled() bool {
+	return service.IsServiceEnabled(microsocksService)
+}
+
+// StopMicrosocks stops microsocks.
+func StopMicrosocks() error {
+	if err := service.StopService(microsocksService); err != nil {
+		return fmt.Errorf("failed to stop microsocks: %w", err)
 	}
-
-	command := []string{binaryPath, "-i", MicrosocksBindAddr, "-p", strconv.Itoa(port), "-q"}
-	if user != "" && password != "" {
-		command = append(command, "-u", user, "-P", password)
-	}
-
-	return service.CreateGenericService(&service.ServiceConfig{
-		Name:             MicrosocksServiceName,
-		Description:      "Microsocks SOCKS5 Proxy",
-		User:             "nobody",
-		Group:            getNobodyGroup(),
-		Command:          command,
-		ReadOnlyPaths:    []string{binaryPath},
-		BindToPrivileged: false,
-	})
+	return nil
 }
 
-// ReconfigureMicrosocks reconfigures and restarts microsocks with the given auth settings.
-func ReconfigureMicrosocks(port int, user, password string) error {
-	if err := ConfigureMicrosocksWithAuth(port, user, password); err != nil {
-		return err
-	}
-	return RestartMicrosocks()
+// StartMicrosocks starts microsocks again.
+func StartMicrosocks() error {
+	return service.StartService(microsocksService)
 }
 
-// FindAvailablePort finds an available port in the range 10000-60000.
-func FindAvailablePort() (int, error) {
-	// Try random ports in the high range to avoid conflicts
-	for i := 0; i < 100; i++ {
-		port := 10000 + rand.Intn(50000) // Range: 10000-60000
-		if isPortAvailable(port) {
-			return port, nil
+// RemoveMicrosocks stops and removes the microsocks unit and binary, if
+// present.
+func RemoveMicrosocks() error {
+	if MicrosocksInstalled() {
+		if MicrosocksRunning() {
+			if err := StopMicrosocks(); err != nil {
+				return err
+			}
+		}
+		if err := service.RemoveService(microsocksService); err != nil {
+			return fmt.Errorf("failed to remove the microsocks service: %w", err)
 		}
 	}
-	return 0, fmt.Errorf("could not find available port")
-}
-
-// isPortAvailable checks if a port is available for binding.
-func isPortAvailable(port int) bool {
-	addr := fmt.Sprintf("127.0.0.1:%d", port)
-	listener, err := net.Listen("tcp", addr)
-	if err != nil {
-		return false
+	if err := os.Remove(microsocksBinary); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("failed to remove %s: %w", microsocksBinary, err)
 	}
-	listener.Close()
-	return true
-}
-
-// StartMicrosocks enables and starts the microsocks service.
-func StartMicrosocks() error {
-	if err := service.EnableService(MicrosocksServiceName); err != nil {
-		return err
-	}
-	return service.StartService(MicrosocksServiceName)
-}
-
-// RestartMicrosocks restarts the microsocks service.
-func RestartMicrosocks() error {
-	return service.RestartService(MicrosocksServiceName)
-}
-
-// StopMicrosocks stops the microsocks service.
-func StopMicrosocks() error {
-	return service.StopService(MicrosocksServiceName)
-}
-
-// IsMicrosocksInstalled checks if the microsocks binary is installed.
-func IsMicrosocksInstalled() bool {
-	mgr := binary.NewDefaultManager()
-	_, err := mgr.GetPath(binary.BinaryMicrosocks)
-	return err == nil
-}
-
-// IsMicrosocksRunning checks if the microsocks service is active.
-func IsMicrosocksRunning() bool {
-	return service.IsServiceActive(MicrosocksServiceName)
-}
-
-// getNobodyGroup returns the appropriate "nobody" group for the current system.
-// Debian/Ubuntu use "nogroup", RHEL/Fedora use "nobody".
-func getNobodyGroup() string {
-	// Check if nogroup exists (Debian/Ubuntu)
-	out, err := syscmd.Command("getent", "group", "nogroup").Output()
-	if err == nil && strings.HasPrefix(string(out), "nogroup:") {
-		return "nogroup"
-	}
-	// Fall back to nobody (RHEL/Fedora)
-	return "nobody"
-}
-
-// UninstallMicrosocks removes the microsocks binary and service.
-func UninstallMicrosocks() error {
-	if service.IsServiceRunning(MicrosocksServiceName) {
-		service.StopService(MicrosocksServiceName)
-	}
-	service.RemoveService(MicrosocksServiceName)
-	// Note: We don't remove the binary as it's managed by the binary manager
 	return nil
 }

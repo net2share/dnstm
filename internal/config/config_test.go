@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -91,9 +92,9 @@ func TestConfig_Default(t *testing.T) {
 
 func TestConfig_ModeChecks(t *testing.T) {
 	tests := []struct {
-		mode         string
-		wantSingle   bool
-		wantMulti    bool
+		mode       string
+		wantSingle bool
+		wantMulti  bool
 	}{
 		{"", true, false},
 		{"single", true, false},
@@ -246,5 +247,81 @@ func TestTunnelConfig_KeyPaths(t *testing.T) {
 	s.Slipstream = &SlipstreamConfig{Cert: "/opt/c.pem"}
 	if got := s.CertPath(); got != "/opt/c.pem" {
 		t.Errorf("configured CertPath = %q", got)
+	}
+}
+
+func TestBuiltinSocksGetsCredentials(t *testing.T) {
+	c := &Config{}
+	c.EnsureBuiltinBackends()
+	b := c.GetBackendByTag(BuiltinSocksTag)
+	if b == nil || !b.HasSocksAuth() {
+		t.Fatalf("built-in socks backend %+v has no credentials", b)
+	}
+	if len(b.Socks.Password) < 20 || strings.ContainsAny(b.Socks.Password, "+/=:@") {
+		t.Errorf("password %q is short or not URL-safe", b.Socks.Password)
+	}
+	c2 := &Config{}
+	c2.EnsureBuiltinBackends()
+	if c2.GetBackendByTag(BuiltinSocksTag).Socks.Password == b.Socks.Password {
+		t.Error("two configs got the same password")
+	}
+}
+
+func TestReservedTunnelTags(t *testing.T) {
+	for _, tag := range []string{"dnsrouter", "socks", "Socks"} {
+		c := &Config{}
+		c.ApplyDefaults()
+		c.EnsureBuiltinBackends()
+		c.Tunnels = []TunnelConfig{{Tag: tag, Transport: TransportDNSTT, Backend: BuiltinSocksTag, Domain: "t.example.com", Port: 5310}}
+		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "reserved") {
+			t.Errorf("tunnel tag %q: got %v, want a reserved-tag error", tag, err)
+		}
+	}
+}
+
+func TestConfigFileIsNotWorldReadable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := (&Config{}).SaveToPath(path); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0640 {
+		t.Errorf("mode %v, want 0640", fi.Mode().Perm())
+	}
+}
+
+func TestBuiltinSocksMustBeLoopback(t *testing.T) {
+	for addr, ok := range map[string]bool{"127.0.0.1:1080": true, "[::1]:1080": true, "0.0.0.0:1080": false, "203.0.113.5:1080": false, "localhost:1080": false} {
+		c := &Config{}
+		c.ApplyDefaults()
+		c.EnsureBuiltinBackends()
+		c.GetBackendByTag(BuiltinSocksTag).Address = addr
+		if err := c.Validate(); (err == nil) != ok {
+			t.Errorf("address %s: Validate() = %v, want ok=%v", addr, err, ok)
+		}
+	}
+}
+
+func TestBuiltinSocksCredentials(t *testing.T) {
+	long := strings.Repeat("x", 256)
+	for name, c := range map[string]struct {
+		auth *SocksConfig
+		ok   bool
+	}{
+		"none":              {nil, true},
+		"both":              {&SocksConfig{User: "u", Password: "p"}, true},
+		"user only":         {&SocksConfig{User: "u"}, false},
+		"password only":     {&SocksConfig{Password: "p"}, false},
+		"user too long":     {&SocksConfig{User: long, Password: "p"}, false},
+		"password too long": {&SocksConfig{User: "u", Password: long}, false},
+		"255 bytes":         {&SocksConfig{User: long[:255], Password: long[:255]}, true},
+	} {
+		b := &BackendConfig{Tag: BuiltinSocksTag, Type: BackendSOCKS, Address: "127.0.0.1:1080", Socks: c.auth}
+		if err := b.CheckBuiltinSocks(); (err == nil) != c.ok {
+			t.Errorf("%s: CheckBuiltinSocks() = %v, want ok=%v", name, err, c.ok)
+		}
 	}
 }

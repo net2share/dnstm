@@ -79,7 +79,12 @@ func TestRenderUnit_NoInjection(t *testing.T) {
 			t.Fatalf("injected directive in unit:\n%s", unit)
 		}
 	}
-	for _, want := range []string{"Description=100%% test\n", "ReadOnlyPaths=/opt/50%%/k\n"} {
+	cfg.InaccessiblePaths = []string{"/etc/dnstm/tunnels"}
+	unit, err = renderUnit(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Description=100%% test\n", "ReadOnlyPaths=/opt/50%%/k\n", "InaccessiblePaths=-/etc/dnstm/tunnels\n"} {
 		if !strings.Contains(unit, want) {
 			t.Errorf("unit missing %q:\n%s", want, unit)
 		}

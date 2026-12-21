@@ -179,6 +179,13 @@ get_server_ip() {
     echo "$SERVER_IP"
 }
 
+# socks_userinfo prints "user:password@" for the server's built-in SOCKS
+# backend (URL-encoded), or nothing if it has no credentials. curl still
+# offers no authentication, so it also suits local proxies (ssh -D, sslocal).
+socks_userinfo() {
+    remote "jq -r '.backends[] | select(.tag == \"socks\").socks // empty | (.user|@uri) + \":\" + (.password|@uri) + \"@\"' /etc/dnstm/config.json" 2>/dev/null || true
+}
+
 check_result() {
     local label="$1"
     local socks_port="$2"
@@ -186,7 +193,7 @@ check_result() {
     local timeout="${4:-15}"
 
     local result
-    result=$(curl -sf --max-time "$timeout" -x "socks5h://127.0.0.1:$socks_port" https://httpbin.org/ip 2>/dev/null || true)
+    result=$(curl -sf --max-time "$timeout" -x "socks5h://$(socks_userinfo)127.0.0.1:$socks_port" https://httpbin.org/ip 2>/dev/null || true)
     local origin
     origin=$(echo "$result" | jq -r '.origin' 2>/dev/null || true)
 
@@ -243,8 +250,9 @@ check_result_noauth_fails() {
 wait_for_port() {
     local port="$1"
     local retries="${2:-20}"
-    local i=0
-    while ! curl -sf --max-time 2 -x "socks5h://127.0.0.1:$port" https://httpbin.org/ip >/dev/null 2>&1; do
+    local i=0 userinfo
+    userinfo=$(socks_userinfo)
+    while ! curl -sf --max-time 2 -x "socks5h://${userinfo}127.0.0.1:$port" https://httpbin.org/ip >/dev/null 2>&1; do
         i=$((i + 1))
         if [[ $i -ge $retries ]]; then
             return 1
@@ -905,17 +913,18 @@ phase_config_reload() {
         fail "Validate cleanup" "some cleanup checks failed"
     fi
 
-    # Validate microsocks auth
+    # Validate the loaded SOCKS credentials, kept out of the proxy's unit
     local socks_user socks_pass
     socks_user=$(jq -r '.socks_auth.user // ""' "$CONFIG_FILE")
     socks_pass=$(jq -r '.socks_auth.password // ""' "$CONFIG_FILE")
     if [[ -n "$socks_user" && -n "$socks_pass" ]]; then
-        local ms_exec
-        ms_exec=$(remote "systemctl cat microsocks 2>/dev/null | grep ExecStart" || true)
-        if echo "$ms_exec" | grep -qF "\"-u\" \"$socks_user\""; then
-            pass "Microsocks has auth flags"
+        local cfg_user unit_has_pass
+        cfg_user=$(remote "jq -r '.backends[] | select(.tag == \"socks\").socks.user // \"\"' /etc/dnstm/config.json" || true)
+        unit_has_pass=$(remote "systemctl cat dnstm-socks 2>/dev/null" | grep -cF -- "$socks_pass" || true)
+        if [[ "$cfg_user" == "$socks_user" && "$unit_has_pass" == "0" ]]; then
+            pass "SOCKS proxy uses the loaded credentials"
         else
-            fail "Microsocks has auth flags" "ExecStart: $ms_exec"
+            fail "SOCKS proxy uses the loaded credentials" "config user=$cfg_user, password in unit: $unit_has_pass"
         fi
     fi
 

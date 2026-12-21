@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/rand"
+	"encoding/base64"
 	"fmt"
 	"net"
 )
@@ -173,13 +175,28 @@ func (c *Config) AllocateNextPort() int {
 	return allocatePort(c.getUsedPorts())
 }
 
-// EnsureBuiltinBackends ensures the default socks and ssh backends exist.
+// BuiltinSocksTag is the tag of the built-in SOCKS backend, served by
+// 'dnstm socks serve'.
+const BuiltinSocksTag = "socks"
+
+// NewSocksCredentials returns a fresh user and password for SOCKS5
+// authentication, safe to use in a socks5h://user:pass@host URL.
+func NewSocksCredentials() *SocksConfig {
+	b := make([]byte, 18)
+	if _, err := rand.Read(b); err != nil {
+		panic("crypto/rand failed: " + err.Error())
+	}
+	return &SocksConfig{User: "dnstm", Password: base64.RawURLEncoding.EncodeToString(b)}
+}
+
+// EnsureBuiltinBackends ensures the default socks and ssh backends exist. A
+// new socks backend requires a generated user and password.
 func (c *Config) EnsureBuiltinBackends() {
 	hasSocks := false
 	hasSSH := false
 
 	for _, b := range c.Backends {
-		if b.Tag == "socks" && b.Type == BackendSOCKS {
+		if b.IsBuiltinSocks() {
 			hasSocks = true
 		}
 		if b.Tag == "ssh" && b.Type == BackendSSH {
@@ -195,9 +212,10 @@ func (c *Config) EnsureBuiltinBackends() {
 
 	if !hasSocks {
 		c.Backends = append([]BackendConfig{{
-			Tag:     "socks",
+			Tag:     BuiltinSocksTag,
 			Type:    BackendSOCKS,
 			Address: fmt.Sprintf("127.0.0.1:%d", socksPort),
+			Socks:   NewSocksCredentials(),
 		}}, c.Backends...)
 	}
 
@@ -213,7 +231,7 @@ func (c *Config) EnsureBuiltinBackends() {
 // UpdateSocksBackendPort updates the socks backend port to match the proxy port.
 func (c *Config) UpdateSocksBackendPort(port int) {
 	for i := range c.Backends {
-		if c.Backends[i].Tag == "socks" && c.Backends[i].Type == BackendSOCKS {
+		if c.Backends[i].IsBuiltinSocks() {
 			c.Backends[i].Address = fmt.Sprintf("127.0.0.1:%d", port)
 			return
 		}

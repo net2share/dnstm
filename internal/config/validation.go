@@ -3,7 +3,9 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +39,15 @@ func (c *Config) Validate() error {
 	return nil
 }
 
+// reservedTags cannot name a tunnel. Tunnel units are dnstm-<tag>, and
+// dnstm-dnsrouter and dnstm-socks are dnstm's own services.
+var reservedTags = []string{"dnsrouter", "socks", "router", "default", "all", "none"}
+
+// IsReservedTag reports whether tag is reserved.
+func IsReservedTag(tag string) bool {
+	return slices.Contains(reservedTags, strings.ToLower(tag))
+}
+
 // validateTagUniqueness ensures all tags are unique within their scope.
 func (c *Config) validateTagUniqueness() error {
 	// Check backend tags
@@ -63,6 +74,9 @@ func (c *Config) validateTagUniqueness() error {
 		if !tagRegex.MatchString(t.Tag) {
 			return fmt.Errorf("tunnel '%s': tag must start with a letter and contain only alphanumeric characters, underscores, and hyphens", t.Tag)
 		}
+		if IsReservedTag(t.Tag) {
+			return fmt.Errorf("tunnel '%s': tag is reserved", t.Tag)
+		}
 		if tunnelTags[t.Tag] {
 			return fmt.Errorf("duplicate tunnel tag: %s", t.Tag)
 		}
@@ -84,17 +98,16 @@ func (c *Config) validateBackends() error {
 			if b.Address == "" {
 				return fmt.Errorf("backend '%s': address is required for type %s", b.Tag, b.Type)
 			}
+			if b.IsBuiltinSocks() {
+				if err := b.CheckBuiltinSocks(); err != nil {
+					return err
+				}
+			}
 			if err := validateHostPort(b.Address); err != nil {
 				return fmt.Errorf("backend '%s': invalid address: %w", b.Tag, err)
 			}
-			if b.Type == BackendSOCKS && b.Socks != nil {
-				if b.Socks.User == "" || b.Socks.Password == "" {
-					return fmt.Errorf("backend '%s': socks auth requires both user and password", b.Tag)
-				}
-				if err := validateCredential("socks.user", b.Socks.User); err != nil {
-					return fmt.Errorf("backend '%s': %w", b.Tag, err)
-				}
-				if err := validateCredential("socks.password", b.Socks.Password); err != nil {
+			if b.Type == BackendSOCKS {
+				if err := checkSocksAuth(b.Socks); err != nil {
 					return fmt.Errorf("backend '%s': %w", b.Tag, err)
 				}
 			}
@@ -386,6 +399,39 @@ func validateHostPort(s string) error {
 	for _, l := range strings.Split(strings.TrimSuffix(host, "."), ".") {
 		if err := validateLabel(l); err != nil {
 			return fmt.Errorf("%q: invalid host: %w", s, err)
+		}
+	}
+	return nil
+}
+
+// CheckBuiltinSocks checks what 'dnstm socks serve' needs of the built-in
+// socks backend: a loopback address, since it is the only thing keeping a
+// proxy without a password from the outside, and valid credentials.
+func (b *BackendConfig) CheckBuiltinSocks() error {
+	if ap, err := netip.ParseAddrPort(b.Address); err != nil || !ap.Addr().IsLoopback() {
+		return fmt.Errorf("backend '%s': the built-in SOCKS proxy needs a loopback address (127.0.0.1:PORT), not %q", b.Tag, b.Address)
+	}
+	if err := checkSocksAuth(b.Socks); err != nil {
+		return fmt.Errorf("backend '%s': %w", b.Tag, err)
+	}
+	return nil
+}
+
+// checkSocksAuth checks SOCKS5 credentials, if set: a user and a password,
+// each at most 255 bytes (RFC 1929).
+func checkSocksAuth(a *SocksConfig) error {
+	if a == nil {
+		return nil
+	}
+	if a.User == "" || a.Password == "" {
+		return fmt.Errorf("socks auth requires both user and password")
+	}
+	for field, v := range map[string]string{"socks.user": a.User, "socks.password": a.Password} {
+		if len(v) > 255 {
+			return fmt.Errorf("%s must be at most 255 bytes", field)
+		}
+		if err := validateCredential(field, v); err != nil {
+			return err
 		}
 	}
 	return nil

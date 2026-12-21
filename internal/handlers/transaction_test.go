@@ -110,9 +110,8 @@ func TestHeldSignalIsRaisedAfterTheCommand(t *testing.T) {
 		}
 		waitFor(t, sig.String()+" to arrive", func() bool { return len(outer) == i+1 })
 	}
-	if !signalHeld() {
-		t.Fatal("no signal held")
-	}
+	// The hold's own goroutine records signals as they arrive.
+	waitFor(t, "a signal to be held", signalHeld)
 	release()
 	release() // idempotent
 	if len(raised) != 0 {

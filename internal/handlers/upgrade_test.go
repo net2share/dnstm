@@ -1,0 +1,98 @@
+package handlers
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/net2share/dnstm/internal/config"
+)
+
+func TestUpgradeState(t *testing.T) {
+	upgradeStatePath = filepath.Join(t.TempDir(), "upgrade.json")
+	t.Cleanup(func() { upgradeStatePath = filepath.Join(config.ConfigDir, "upgrade.json") })
+
+	if n, err := upgradesApplied(); err != nil || n != 0 {
+		t.Fatalf("no state file: %d, %v; want 0 (set up before upgrade steps)", n, err)
+	}
+	if err := MarkUpgradesApplied(); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := upgradesApplied(); err != nil || n != len(upgradeSteps) {
+		t.Fatalf("after a new install: %d, %v; want %d", n, err, len(upgradeSteps))
+	}
+	os.WriteFile(upgradeStatePath, []byte("{"), 0644)
+	if _, err := upgradesApplied(); err == nil {
+		t.Error("a corrupt state file was read as valid")
+	}
+}
+
+func TestRetagTunnel(t *testing.T) {
+	td := useTempTunnelsDir(t)
+	tun := dnsttTunnel("socks", filepath.Join(td, "socks", "server.key"))
+	retagTunnel(&tun, "socks-tunnel")
+	if want := filepath.Join(td, "socks-tunnel", "server.key"); tun.Tag != "socks-tunnel" || tun.DNSTT.PrivateKey != want {
+		t.Errorf("retagged: %s, key %s; want key %s", tun.Tag, tun.DNSTT.PrivateKey, want)
+	}
+
+	external := dnsttTunnel("socks", "/srv/keys/socks/server.key")
+	retagTunnel(&external, "socks-tunnel")
+	if external.DNSTT.PrivateKey != "/srv/keys/socks/server.key" {
+		t.Errorf("a key outside the tunnel's directory moved: %s", external.DNSTT.PrivateKey)
+	}
+
+	slip := config.TunnelConfig{Tag: "socks", Transport: config.TransportSlipstream, Slipstream: &config.SlipstreamConfig{
+		Cert: filepath.Join(td, "socks", "cert.pem"), Key: filepath.Join(td, "socks", "key.pem")}}
+	retagTunnel(&slip, "s2")
+	if slip.Slipstream.Cert != filepath.Join(td, "s2", "cert.pem") || slip.Slipstream.Key != filepath.Join(td, "s2", "key.pem") {
+		t.Errorf("slipstream paths: %+v", slip.Slipstream)
+	}
+}
+
+func TestFreeTunnelTag(t *testing.T) {
+	td := useTempTunnelsDir(t)
+	cfg := &config.Config{Tunnels: []config.TunnelConfig{dnsttTunnel("socks", ""), dnsttTunnel("socks-tunnel", "")}}
+	taken := func(tag string) bool { return cfg.GetTunnelByTag(tag) != nil }
+	os.MkdirAll(filepath.Join(td, "socks-tunnel-2"), 0750) // an orphaned directory
+	if got := freeTunnelTag("socks-tunnel", taken); got != "socks-tunnel-3" {
+		t.Errorf("got %s, want socks-tunnel-3", got)
+	}
+}
+
+func TestPlanRenamesSurvivesARetry(t *testing.T) {
+	useTempTunnelsDir(t)
+	renamePlanPath = filepath.Join(t.TempDir(), "upgrade-renames.json")
+	oldState := unitRunState
+	unitRunState = func(string) (bool, bool) { return false, false }
+	t.Cleanup(func() {
+		renamePlanPath = filepath.Join(config.ConfigDir, "upgrade-renames.json")
+		unitRunState = oldState
+	})
+
+	cfg := &config.Config{Tunnels: []config.TunnelConfig{dnsttTunnel("socks", ""), dnsttTunnel("dnsrouter", ""), dnsttTunnel("t1", "")}}
+	plan := planRenames(cfg)
+	if len(plan) != 2 || plan[0].New != "socks-tunnel" || plan[1].New != "dnsrouter-tunnel" {
+		t.Fatalf("plan: %+v", plan)
+	}
+	// A retry reads the plan saved before anything changed, not a new one.
+	plan[0].Running, plan[0].Enabled = true, true
+	if err := writeJSON(renamePlanPath, plan); err != nil {
+		t.Fatal(err)
+	}
+	var again []tunnelRename
+	if found, err := readJSON(renamePlanPath, &again); err != nil || !found || again[0] != plan[0] {
+		t.Errorf("saved plan: %+v, %v, %v", again, found, err)
+	}
+}
+
+func TestRetagConfigSkipsWhatIsDone(t *testing.T) {
+	useTempTunnelsDir(t)
+	plan := []tunnelRename{{Old: "socks", New: "socks-tunnel"}}
+	cfg := &config.Config{Route: config.RouteConfig{Active: "socks"}, Tunnels: []config.TunnelConfig{dnsttTunnel("socks", "")}}
+	if !retagConfig(cfg, plan) || cfg.Tunnels[0].Tag != "socks-tunnel" || cfg.Route.Active != "socks-tunnel" {
+		t.Fatalf("first pass: %+v", cfg)
+	}
+	if retagConfig(cfg, plan) {
+		t.Error("a second pass changed the config again")
+	}
+}

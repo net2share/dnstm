@@ -82,7 +82,6 @@ Use environment variables to override binary paths:
 | `DNSTM_SLIPSTREAM_SERVER_PATH` | slipstream-server |
 | `DNSTM_VAYDNS_SERVER_PATH`     | vaydns-server     |
 | `DNSTM_SSSERVER_PATH`          | ssserver          |
-| `DNSTM_MICROSOCKS_PATH`        | microsocks        |
 
 **Client binaries (test only):**
 
@@ -108,7 +107,6 @@ make test-e2e
 | slipstream-\* | amd64, arm64   | -              | -            |
 | vaydns-\*     | amd64, arm64   | amd64, arm64   | amd64        |
 | ss\*          | amd64, arm64   | amd64, arm64   | -            |
-| microsocks    | manual install | manual install | -            |
 
 ## Troubleshooting
 
@@ -121,22 +119,6 @@ To use local binaries instead:
 ```bash
 export DNSTM_TEST_DNSTT_CLIENT_PATH=/path/to/dnstt-client
 export DNSTM_DNSTT_SERVER_PATH=/path/to/dnstt-server
-```
-
-### microsocks Not Available
-
-microsocks must be installed manually (no auto-download):
-
-```bash
-# Fedora/RHEL
-sudo dnf install microsocks
-
-# Debian/Ubuntu
-sudo apt install microsocks
-
-# From source
-git clone https://github.com/rofl0r/microsocks
-cd microsocks && make && sudo make install
 ```
 
 ### Port Already in Use

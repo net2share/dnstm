@@ -79,27 +79,10 @@ func TestArchMappings_Shadowsocks(t *testing.T) {
 	}
 }
 
-func TestArchMappings_Microsocks(t *testing.T) {
-	def := DefaultBinaries[BinaryMicrosocks]
-	if def.archMappings == nil {
-		t.Fatal("Microsocks archMappings should be populated by init()")
-	}
-
-	msarch, ok := def.archMappings["microsocksarch"]
-	if !ok {
-		t.Fatal("Microsocks should have microsocksarch mapping")
-	}
-
-	// Should have at least linux/amd64 mapping
-	if _, ok := msarch["linux/amd64"]; !ok {
-		t.Error("Microsocks should have linux/amd64 mapping")
-	}
-}
-
 func TestServerBinaries(t *testing.T) {
 	defs := ServerBinaries()
-	if len(defs) != 6 {
-		t.Errorf("ServerBinaries() returned %d, want 6", len(defs))
+	if len(defs) != 5 {
+		t.Errorf("ServerBinaries() returned %d, want 5", len(defs))
 	}
 
 	// Check VayDNS is included
@@ -127,14 +110,6 @@ func TestChecksumURLs(t *testing.T) {
 		if def.ChecksumURL == "" {
 			t.Errorf("%s should have a ChecksumURL", def.Type)
 		}
-	}
-}
-
-func TestDetectLibc(t *testing.T) {
-	// detectLibc should return either "glibc" or "musl"
-	libc := detectLibc()
-	if libc != "glibc" && libc != "musl" {
-		t.Errorf("detectLibc() = %s, want glibc or musl", libc)
 	}
 }
 

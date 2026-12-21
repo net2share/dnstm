@@ -11,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/net2share/dnstm/internal/ratelog"
 )
 
 const (
@@ -24,9 +26,6 @@ const (
 	// maxPending is the most queries awaiting a response per backend: one per
 	// transaction ID.
 	maxPending = 1 << 16
-
-	// logInterval limits how often each kind of per-query problem is logged.
-	logInterval = time.Minute
 )
 
 // Route defines a domain suffix to backend mapping.
@@ -62,7 +61,7 @@ type Router struct {
 
 	queriesTotal atomic.Uint64
 	errorsTotal  atomic.Uint64
-	logs         logLimiter
+	logs         ratelog.Logger
 }
 
 // pendingQuery is a forwarded query awaiting its response.
@@ -224,7 +223,7 @@ func (r *Router) serve() {
 			if r.stopping() {
 				return
 			}
-			r.logs.printf("read", "[dnsrouter] Read error: %v", err)
+			r.logs.Printf("read", "[dnsrouter] Read error: %v", err)
 			continue
 		}
 		r.queriesTotal.Add(1)
@@ -238,25 +237,25 @@ func (r *Router) forward(packet []byte, client *net.UDPAddr) {
 	// would let anyone pin pending slots on backends that ignore them.
 	if len(packet) >= dnsHeaderSize && (packet[2]&0x80 != 0 || (packet[2]>>3)&0x0f != 0) {
 		r.errorsTotal.Add(1)
-		r.logs.printf("notquery", "[dnsrouter] Dropping a packet that is not a standard query")
+		r.logs.Printf("notquery", "[dnsrouter] Dropping a packet that is not a standard query")
 		return
 	}
 	name, question, err := questionKey(packet)
 	if err != nil {
 		r.errorsTotal.Add(1)
-		r.logs.printf("parse", "[dnsrouter] Dropping malformed query: %v", err)
+		r.logs.Printf("parse", "[dnsrouter] Dropping malformed query: %v", err)
 		return
 	}
 	b := r.backendFor(name)
 	if b == nil {
 		r.errorsTotal.Add(1)
-		r.logs.printf("route", "[dnsrouter] No route for query: %q", name)
+		r.logs.Printf("route", "[dnsrouter] No route for query: %q", name)
 		return
 	}
 	id, evicted := b.register(binary.BigEndian.Uint16(packet), client, question, time.Since(r.epoch)+r.timeout)
 	if evicted {
 		r.errorsTotal.Add(1)
-		r.logs.printf("full "+b.addr, "[dnsrouter] %s: %d queries pending; dropping the oldest", b.addr, maxPending)
+		r.logs.Printf("full "+b.addr, "[dnsrouter] %s: %d queries pending; dropping the oldest", b.addr, maxPending)
 	}
 	binary.BigEndian.PutUint16(packet, id)
 	if _, err := b.conn.Write(packet); err != nil {
@@ -265,7 +264,7 @@ func (r *Router) forward(packet []byte, client *net.UDPAddr) {
 			return
 		}
 		r.errorsTotal.Add(1)
-		r.logs.printf("send "+b.addr, "[dnsrouter] Forward error to %s: %v", b.addr, err)
+		r.logs.Printf("send "+b.addr, "[dnsrouter] Forward error to %s: %v", b.addr, err)
 	}
 }
 
@@ -292,7 +291,7 @@ func (r *Router) readResponses(b *backend) {
 				return
 			}
 			// ECONNREFUSED while the tunnel is down or restarting.
-			r.logs.printf("recv "+b.addr, "[dnsrouter] Backend %s: %v", b.addr, err)
+			r.logs.Printf("recv "+b.addr, "[dnsrouter] Backend %s: %v", b.addr, err)
 			continue
 		}
 		if n < dnsHeaderSize {
@@ -310,7 +309,7 @@ func (r *Router) readResponses(b *backend) {
 				return
 			}
 			r.errorsTotal.Add(1)
-			r.logs.printf("write", "[dnsrouter] Write error: %v", err)
+			r.logs.Printf("write", "[dnsrouter] Write error: %v", err)
 		}
 	}
 }
@@ -415,39 +414,6 @@ func (b *backend) unlink(id uint16) {
 	}
 	*s = pendingQuery{}
 	b.pending--
-}
-
-// logLimiter logs each kind of message at most once per logInterval and
-// reports how many were suppressed, so a flood of bad or stray packets
-// cannot flood the journal.
-type logLimiter struct {
-	mu         sync.Mutex
-	last       map[string]time.Time
-	suppressed map[string]int
-}
-
-func (l *logLimiter) printf(kind, format string, args ...any) {
-	l.mu.Lock()
-	if l.last == nil {
-		l.last = make(map[string]time.Time)
-		l.suppressed = make(map[string]int)
-	}
-	now := time.Now()
-	if t, ok := l.last[kind]; ok && now.Sub(t) < logInterval {
-		l.suppressed[kind]++
-		l.mu.Unlock()
-		return
-	}
-	n := l.suppressed[kind]
-	l.suppressed[kind] = 0
-	l.last[kind] = now
-	l.mu.Unlock()
-
-	msg := fmt.Sprintf(format, args...)
-	if n > 0 {
-		msg += fmt.Sprintf(" (%d similar since the last report)", n)
-	}
-	log.Print(msg)
 }
 
 // Stats returns router statistics.

@@ -186,3 +186,33 @@ func TestGeneratedTunnelFiles(t *testing.T) {
 		t.Errorf("generatedTunnelFiles() = %v, want %v", got, want)
 	}
 }
+
+func TestConfigLoadKeepsSocksCredentials(t *testing.T) {
+	prev := &config.Config{Proxy: config.ProxyConfig{Port: 20962}, Backends: []config.BackendConfig{{
+		Tag: "socks", Type: config.BackendSOCKS, Address: "127.0.0.1:20962",
+		Socks: &config.SocksConfig{User: "dnstm", Password: "kept"},
+	}}}
+
+	cfg := &config.Config{Tunnels: []config.TunnelConfig{dnsttTunnel("t1", "")}}
+	cfg.Tunnels[0].DNSTT = nil
+	if err := prepareLoadedConfig(cfg, prev); err != nil {
+		t.Fatal(err)
+	}
+	b := cfg.GetBackendByTag("socks")
+	if b == nil || !b.HasSocksAuth() || b.Socks.Password != "kept" || b.Address != "127.0.0.1:20962" {
+		t.Errorf("a config without a socks backend did not keep the server's: %+v", b)
+	}
+	b.Socks.Password = "changed"
+	if prev.Backends[0].Socks.Password != "kept" {
+		t.Error("the loaded config shares credentials with the previous one")
+	}
+
+	// A file that defines the socks backend says what it wants.
+	cfg = &config.Config{Backends: []config.BackendConfig{{Tag: "socks", Type: config.BackendSOCKS, Address: "127.0.0.1:20962"}}}
+	if err := prepareLoadedConfig(cfg, prev); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.GetBackendByTag("socks").HasSocksAuth() {
+		t.Error("credentials added to a socks backend defined without them")
+	}
+}

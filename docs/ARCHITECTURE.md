@@ -16,7 +16,7 @@ Transports forward traffic to backends:
 
 | Backend Type  | Description                        | Transport Support |
 | ------------- | ---------------------------------- | ----------------- |
-| `socks`       | Built-in SOCKS5 proxy (microsocks) | All               |
+| `socks`       | Built-in SOCKS5 proxy (`dnstm socks serve`) | All               |
 | `ssh`         | Built-in SSH server                | All               |
 | `shadowsocks` | Shadowsocks server (SIP003 plugin) | Slipstream only   |
 | `custom`      | Custom target address              | All               |
@@ -109,15 +109,11 @@ Each tunnel stores its cryptographic material in `/etc/dnstm/tunnels/<tag>/`:
 
 ```
 /etc/dnstm/
-├── config.json           # Main router configuration
-├── certs/                # TLS certificates
-│   ├── domain_cert.pem
-│   └── domain_key.pem
-├── keys/                 # DNSTT keys
-│   ├── domain_server.key
-│   └── domain_server.pub
-└── tunnels/              # Per-tunnel configs
-    └── <tag>/
+├── config.json           # Configuration (0640 root:dnstm)
+├── versions.json         # Installed binary versions
+├── upgrade.json          # Upgrade steps this server has run
+└── tunnels/
+    └── <tag>/            # cert.pem and key.pem, or server.key and server.pub
 
 /usr/local/bin/
 ├── dnstm                 # CLI binary
@@ -125,9 +121,14 @@ Each tunnel stores its cryptographic material in `/etc/dnstm/tunnels/<tag>/`:
 ├── dnstt-server          # DNSTT binary
 ├── vaydns-server         # VayDNS binary
 ├── ssserver              # Shadowsocks binary
-├── microsocks            # SOCKS proxy binary
 └── sshtun-user           # SSH user management tool
 ```
+
+## Upgrades
+
+Servers upgrade in place. When a new dnstm needs to change what an older one set up (services, config, files), it does so in upgrade steps: each runs once, in order, and `/etc/dnstm/upgrade.json` records how many have run. `dnstm update` runs the new version's steps right after updating dnstm, and any dnstm command run as root runs those still pending. A new install records them all as run.
+
+For example, servers set up before the built-in SOCKS proxy move from microsocks to it, on the same port with the same credentials (or none), and a tunnel whose tag is now reserved (`socks`, `dnsrouter`) is renamed `<tag>-tunnel`.
 
 ## Service Management
 

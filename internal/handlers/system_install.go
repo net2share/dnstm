@@ -26,6 +26,8 @@ func init() {
 // HandleInstall performs system installation.
 func HandleInstall(ctx *actions.Context) error {
 	force := ctx.GetBool("force")
+	// A reinstall keeps the upgrade state: steps that failed must still run.
+	newInstall := !router.IsInitialized()
 
 	// Check if already installed
 	if router.IsInitialized() && !force {
@@ -121,42 +123,9 @@ func HandleInstall(ctx *actions.Context) error {
 		ctx.Output.Warning("sshtun-user: " + err.Error())
 	}
 
-	if !proxy.IsMicrosocksInstalled() {
-		ctx.Output.Info("Installing microsocks...")
-		if err := proxy.InstallMicrosocks(nil); err != nil {
-			return fmt.Errorf("failed to install microsocks: %w", err)
-		}
-	}
-	// Ensure microsocks service is configured and running
-	if !proxy.IsMicrosocksRunning() {
-		ctx.Output.Info("Configuring microsocks service...")
-		port, err := proxy.FindAvailablePort()
-		if err != nil {
-			ctx.Output.Warning("Could not find available port: " + err.Error())
-		} else {
-			cfg.Proxy.Port = port
-			cfg.UpdateSocksBackendPort(port)
-			if err := cfg.Save(); err != nil {
-				ctx.Output.Warning("Failed to save proxy port: " + err.Error())
-			}
-			// Preserve existing auth config on reinstall
-			var socksUser, socksPass string
-			if socksBackend := cfg.GetBackendByTag("socks"); socksBackend != nil && socksBackend.HasSocksAuth() {
-				socksUser = socksBackend.Socks.User
-				socksPass = socksBackend.Socks.Password
-			}
-			if err := proxy.ConfigureMicrosocksWithAuth(port, socksUser, socksPass); err != nil {
-				ctx.Output.Warning("microsocks service config: " + err.Error())
-			} else {
-				if err := proxy.StartMicrosocks(); err != nil {
-					ctx.Output.Warning("microsocks service start: " + err.Error())
-				} else {
-					ctx.Output.Status(fmt.Sprintf("microsocks installed and running on port %d", port))
-				}
-			}
-		}
-	} else {
-		ctx.Output.Status("microsocks already running")
+	// The built-in SOCKS proxy is dnstm itself, serving the socks backend.
+	if err := ensureSocksProxy(ctx, cfg); err != nil {
+		ctx.Output.Warning("SOCKS proxy: " + err.Error())
 	}
 
 	// Step 6: Configure firewall
@@ -174,6 +143,12 @@ func HandleInstall(ctx *actions.Context) error {
 	// Step 7: Create version manifest
 	if err := createVersionManifest(ctx); err != nil {
 		ctx.Output.Warning("Failed to create version manifest: " + err.Error())
+	}
+	// A new install is current: no upgrade step applies to it.
+	if newInstall {
+		if err := MarkUpgradesApplied(); err != nil {
+			ctx.Output.Warning("Failed to record the upgrade state: " + err.Error())
+		}
 	}
 
 	ctx.Output.Success("Installation complete!")
@@ -327,4 +302,37 @@ func createVersionManifest(ctx *actions.Context) error {
 	}
 
 	return manifest.Save()
+}
+
+// ensureSocksProxy writes the SOCKS proxy's unit and (re)starts it, on the
+// configured port or, the first time, on a free one.
+func ensureSocksProxy(ctx *actions.Context, cfg *config.Config) error {
+	if cfg.Proxy.Port == 0 {
+		port, err := proxy.FindAvailablePort()
+		if err != nil {
+			return err
+		}
+		cfg.Proxy.Port = port
+		cfg.UpdateSocksBackendPort(port)
+		if err := cfg.Save(); err != nil {
+			return fmt.Errorf("failed to save the proxy port: %w", err)
+		}
+	}
+	running := proxy.IsRunning()
+	if err := proxy.CreateService(); err != nil {
+		return err
+	}
+	start := proxy.Start
+	if running {
+		start = proxy.Restart // to apply the rewritten unit
+	}
+	if err := start(); err != nil {
+		return err
+	}
+	auth := "no authentication"
+	if b := cfg.GetBackendByTag(config.BuiltinSocksTag); b != nil && b.HasSocksAuth() {
+		auth = "user " + b.Socks.User
+	}
+	ctx.Output.Status(fmt.Sprintf("SOCKS proxy running on port %d (%s)", cfg.Proxy.Port, auth))
+	return nil
 }
