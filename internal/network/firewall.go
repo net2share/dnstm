@@ -105,19 +105,27 @@ func RemovePort53Rules() {
 	_ = iptablesPort53(false)
 }
 
-// ufwPort53 runs "ufw allow" or "ufw delete allow" for port 53.
+// ufwPort53 runs "ufw allow" or "ufw delete allow" for port 53, for both
+// protocols even if one fails.
 func ufwPort53(verb string) error {
 	args := []string{"allow"}
 	if verb == "delete" {
 		args = []string{"delete", "allow"}
 	}
+	var errs []error
 	for _, rule := range []string{"53/udp", "53/tcp"} {
-		if err := run("ufw", append(args, rule)...); err != nil {
-			return err
-		}
+		errs = append(errs, run("ufw", append(args, rule)...))
 	}
-	return nil
+	return errors.Join(errs...)
 }
+
+// lockWait is how long iptables waits for the xtables lock ("-w 5").
+// Without a timeout, -w waits forever behind a stuck holder.
+var lockWait = []string{"-w", "5"}
+
+// maxCopies bounds how many copies of a rule removal deletes, so a broken
+// iptables cannot loop forever.
+const maxCopies = 100
 
 // iptablesPort53 adds the port-53 rules once, or removes every copy, for
 // IPv4 and (when the host has it) IPv6. It carries on past a failure so one
@@ -131,24 +139,32 @@ func iptablesPort53(add bool) error {
 		}
 		// IPv6 may be disabled (ipv6.disable=1) or unsupported in a
 		// container; then there is nothing to open.
-		if bin == "ip6tables" && exec.Command(bin, "-w", "-S", "INPUT").Run() != nil {
+		if bin == "ip6tables" && exec.Command(bin, append(lockWait, "-S", "INPUT")...).Run() != nil {
 			continue
 		}
 		for _, rule := range port53Rules {
-			for {
+			if add {
+				present, err := hasRule(bin, rule)
+				if err == nil && !present {
+					err = run(bin, append(append(lockWait, "-I"), rule...)...)
+					changed = changed || err == nil
+				}
+				if err != nil {
+					errs = append(errs, err)
+				}
+				continue
+			}
+			// Remove every copy: delete until iptables finds none.
+			for i := 0; i < maxCopies; i++ {
 				present, err := hasRule(bin, rule)
 				if err != nil {
 					errs = append(errs, err)
 					break
 				}
-				if present == add {
+				if !present {
 					break
 				}
-				op := "-D"
-				if add {
-					op = "-I"
-				}
-				if err := run(bin, append([]string{"-w", op}, rule...)...); err != nil {
+				if err := run(bin, append(append(lockWait, "-D"), rule...)...); err != nil {
 					errs = append(errs, err)
 					break
 				}
@@ -157,16 +173,18 @@ func iptablesPort53(add bool) error {
 		}
 	}
 	if changed {
-		saveIptablesRules()
+		if err := saveIptablesRules(); err != nil {
+			errs = append(errs, fmt.Errorf("rules are active but were not saved: %w", err))
+		}
 	}
 	return errors.Join(errs...)
 }
 
 // hasRule reports whether rule is in the chain. iptables -C exits 1 when
-// the rule is missing; anything else (a held xtables lock, a missing match
-// module) is an error, not "missing".
+// the rule is missing; anything else (the xtables lock still held after
+// lockWait, a missing match module) is an error, not "missing".
 func hasRule(bin string, rule []string) (bool, error) {
-	out, err := exec.Command(bin, append([]string{"-w", "-C"}, rule...)...).CombinedOutput()
+	out, err := exec.Command(bin, append(append(lockWait, "-C"), rule...)...).CombinedOutput()
 	if err == nil {
 		return true, nil
 	}
@@ -183,20 +201,48 @@ var sysconfigDir = "/etc/sysconfig"
 // saveIptablesRules persists the current rules where the host already
 // persists them (netfilter-persistent or iptables-services); otherwise it
 // does nothing.
-func saveIptablesRules() {
+func saveIptablesRules() error {
 	if _, err := exec.LookPath("netfilter-persistent"); err == nil {
-		_ = exec.Command("netfilter-persistent", "save").Run()
-		return
+		return run("netfilter-persistent", "save")
 	}
+	var errs []error
 	for bin, name := range map[string]string{"iptables-save": "iptables", "ip6tables-save": "ip6tables"} {
 		path := filepath.Join(sysconfigDir, name)
 		if _, err := os.Stat(path); err != nil {
 			continue
 		}
-		if out, err := exec.Command(bin).Output(); err == nil {
-			_ = os.WriteFile(path, out, 0600)
+		out, err := exec.Command(bin).Output()
+		if err == nil {
+			err = writeAtomic(path, out)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", path, err))
 		}
 	}
+	return errors.Join(errs...)
+}
+
+// writeAtomic replaces path with data through a temp file and a rename, so
+// a crash cannot leave a truncated rules file for the boot to load.
+func writeAtomic(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err = tmp.Write(data); err == nil {
+		err = tmp.Chmod(0600)
+	}
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // run runs a command and includes its output in the error.

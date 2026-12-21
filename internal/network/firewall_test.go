@@ -5,15 +5,18 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeIptables keeps one rule per line in $FAKE_DIR/<name>.rules. It uses
 // only shell builtins, because PATH holds nothing but the fakes.
-// FAKE_FAIL_<name>_<op> makes an operation (S, C, I, D) exit with that code.
+// FAKE_FAIL_<name>_<op> makes an operation (S, C, I, D) exit with that code
+// without doing anything (so FAKE_FAIL_iptables_C=1 is a -C that never
+// finds a rule).
 const fakeIptables = `#!/bin/sh
 name=${0##*/}
 printf '%s\n' "$name $*" >> "$FAKE_DIR/calls"
-[ "$1" = "-w" ] && shift
+if [ "$1" = "-w" ]; then shift; case $1 in [0-9]*) shift ;; esac; fi
 op=$1; shift
 eval "code=\${FAKE_FAIL_${name}_${op#-}:-}"
 if [ -n "$code" ]; then printf '%s\n' "$name: $op failed" >&2; exit "$code"; fi
@@ -162,10 +165,63 @@ func TestAllowPort53CheckErrorIsNotMissing(t *testing.T) {
 	if err := AllowPort53(); err == nil {
 		t.Fatal("AllowPort53 succeeded, want the iptables -C error")
 	}
-	if n := countCalls(t, dir, "iptables -w -I"); n != 0 {
+	if n := countCalls(t, dir, "iptables -w 5 -I"); n != 0 {
 		t.Errorf("inserted %d iptables rules after a failed check, want 0", n)
 	}
 	wantPort53Rules(t, dir, "ip6tables")
+}
+
+// within fails the test if f does not return in time: the add and remove
+// loops must end even when iptables misbehaves.
+func within(t *testing.T, f func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { f(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("did not return")
+	}
+}
+
+func TestAddEndsWhenCheckNeverFindsTheRule(t *testing.T) {
+	dir := iptablesHost(t)
+	t.Setenv("FAKE_FAIL_iptables_C", "1")
+	within(t, func() { AllowPort53() })
+	if n := countCalls(t, dir, "iptables -w 5 -I"); n != 2 {
+		t.Errorf("inserted %d times, want once per rule", n)
+	}
+}
+
+func TestRemoveEndsWhenRulesNeverGo(t *testing.T) {
+	dir := iptablesHost(t)
+	t.Setenv("FAKE_FAIL_iptables_C", "0") // always "present"
+	t.Setenv("FAKE_FAIL_iptables_D", "0") // and every delete "succeeds"
+	within(t, RemovePort53Rules)
+	if n := countCalls(t, dir, "iptables -w 5 -D"); n != 2*maxCopies {
+		t.Errorf("deleted %d times, want %d", n, 2*maxCopies)
+	}
+}
+
+func TestSaveFailureIsReported(t *testing.T) {
+	dir := fakeHost(t, map[string]string{"iptables": fakeIptables, "netfilter-persistent": "#!/bin/sh\nexit 1\n"})
+	err := AllowPort53()
+	if err == nil || !strings.Contains(err.Error(), "not saved") {
+		t.Errorf("AllowPort53 = %v, want a not-saved error", err)
+	}
+	wantPort53Rules(t, dir, "iptables")
+}
+
+func TestIPv6CheckErrorKeepsIPv4(t *testing.T) {
+	dir := iptablesHost(t)
+	t.Setenv("FAKE_FAIL_ip6tables_C", "4")
+	if err := AllowPort53(); err == nil {
+		t.Fatal("AllowPort53 succeeded, want the ip6tables error")
+	}
+	wantPort53Rules(t, dir, "iptables")
+	if n := countCalls(t, dir, "netfilter-persistent save"); n != 1 {
+		t.Errorf("saved %d times, want 1", n)
+	}
 }
 
 func TestRemovePort53Rules(t *testing.T) {

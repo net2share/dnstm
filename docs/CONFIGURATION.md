@@ -371,6 +371,8 @@ iptables -I INPUT -p udp --dport 53 -m comment --comment dnstm -j ACCEPT
 iptables -I INPUT -p tcp --dport 53 -m comment --comment dnstm -j ACCEPT
 ```
 
+`netfilter-persistent save` stores the whole live ruleset, so rules other tools added since the last save (Docker, fail2ban) are saved with dnstm's. A failed save is reported as a warning.
+
 ## Binaries
 
 Transport binaries are stored in `/usr/local/bin/`:
