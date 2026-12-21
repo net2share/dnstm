@@ -105,7 +105,7 @@ make test-e2e
 | ------------- | -------------- | -------------- | ------------ |
 | dnstt-\*      | amd64, arm64   | amd64, arm64   | amd64, arm64 |
 | slipstream-\* | amd64, arm64   | -              | -            |
-| vaydns-\*     | amd64, arm64   | amd64, arm64   | amd64        |
+| vaydns-\*     | amd64, arm64, 386, armv7 | amd64, arm64 | amd64  |
 | ss\*          | amd64, arm64   | amd64, arm64   | -            |
 
 ## Troubleshooting

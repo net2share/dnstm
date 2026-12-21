@@ -301,7 +301,7 @@ sudo dnstm router mode multi
 
 ## Requirements
 
-- Linux (Debian/Ubuntu, RHEL/CentOS/Fedora)
+- Linux (Debian/Ubuntu, RHEL/CentOS/Fedora) on amd64 or arm64. On 386 and armv7, only VayDNS is offered: Slipstream and DNSTT have no server builds there
 - Root access
 - systemd
 - Domain with NS records pointing to your server
