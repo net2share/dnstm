@@ -235,11 +235,15 @@ func TestRemovePort53Rules(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "iptables.rules"), []byte(udp+"\n"+other+"\n"+udp+"\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	RemovePort53Rules()
+	if err := RemovePort53Rules(); err != nil {
+		t.Fatal(err)
+	}
 	if got := rules(t, dir, "iptables"); len(got) != 1 || got[0] != other {
 		t.Errorf("iptables rules = %q, want only %q", got, other)
 	}
-	RemovePort53Rules()
+	if err := RemovePort53Rules(); err != nil {
+		t.Fatal(err)
+	}
 	if n := countCalls(t, dir, "netfilter-persistent save"); n != 1 {
 		t.Errorf("saved %d times, want once", n)
 	}
@@ -276,7 +280,9 @@ func TestInactiveUFW(t *testing.T) {
 	if countCalls(t, dir, "ufw allow 53/udp") != 1 {
 		t.Error("inactive ufw did not get the rule for when it is enabled")
 	}
-	RemovePort53Rules()
+	if err := RemovePort53Rules(); err != nil {
+		t.Fatal(err)
+	}
 	if countCalls(t, dir, "ufw delete allow 53/udp") != 1 {
 		t.Error("ufw rule not removed")
 	}
@@ -316,5 +322,25 @@ func TestSaveToSysconfig(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(sysconfigDir, "ip6tables")); !os.IsNotExist(err) {
 		t.Error("created /etc/sysconfig/ip6tables, which the host did not have")
+	}
+}
+
+// Where iptables cannot read its chains (an unprivileged container), install
+// could not have added a rule, so removing finds nothing to fail on.
+func TestRemovePort53RulesWhereIptablesIsUnusable(t *testing.T) {
+	iptablesHost(t)
+	t.Setenv("FAKE_FAIL_iptables_S", "3")
+	t.Setenv("FAKE_FAIL_iptables_C", "3")
+	t.Setenv("FAKE_FAIL_ip6tables_S", "3")
+	if err := RemovePort53Rules(); err != nil {
+		t.Fatalf("RemovePort53Rules: %v", err)
+	}
+}
+
+func TestRemovePort53RulesReportsCheckFailure(t *testing.T) {
+	iptablesHost(t)
+	t.Setenv("FAKE_FAIL_iptables_C", "3")
+	if err := RemovePort53Rules(); err == nil {
+		t.Fatal("RemovePort53Rules succeeded, want the iptables -C error")
 	}
 }

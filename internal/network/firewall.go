@@ -142,8 +142,10 @@ func iptablesPort53(add bool) error {
 			continue
 		}
 		// IPv6 may be disabled (ipv6.disable=1) or unsupported in a
-		// container; then there is nothing to open.
-		if bin == "ip6tables" && syscmd.Command(bin, append(lockWait, "-S", "INPUT")...).Run() != nil {
+		// container; then there is nothing to open. Likewise nothing can
+		// have been added where the chain cannot be read (an unprivileged
+		// container), so there is nothing to remove.
+		if (bin == "ip6tables" || !add) && syscmd.Command(bin, append(lockWait, "-S", "INPUT")...).Run() != nil {
 			continue
 		}
 		for _, rule := range port53Rules {
@@ -169,7 +171,7 @@ func iptablesPort53(add bool) error {
 					break
 				}
 				if i == maxCopies {
-					errs = append(errs, fmt.Errorf("%s: the port-53 rule is still there after %d deletions", bin, maxCopies))
+					errs = append(errs, fmt.Errorf("%s: %q is still there after %d deletions", bin, strings.Join(rule, " "), maxCopies))
 					break
 				}
 				if err := run(bin, append(append(lockWait, "-D"), rule...)...); err != nil {

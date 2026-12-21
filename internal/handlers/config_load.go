@@ -444,7 +444,7 @@ func applyLoadedConfig(ctx *actions.Context, newCfg *config.Config, plans map[st
 		}
 	}
 
-	units, err := installedTunnelUnits()
+	units, err := router.InstalledTunnelUnits()
 	if err != nil {
 		return fmt.Errorf("failed to list tunnel services: %w", err)
 	}

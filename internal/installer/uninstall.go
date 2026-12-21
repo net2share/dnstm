@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"slices"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/dnsrouter"
 	"github.com/net2share/dnstm/internal/network"
 	"github.com/net2share/dnstm/internal/proxy"
+	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/system"
 )
@@ -25,8 +25,8 @@ var transportBinaries = []string{
 }
 
 // PerformFullUninstall removes all dnstm components from the system. Every
-// step runs even if an earlier one failed; the failures are reported at the
-// end.
+// step runs even if an earlier one failed; the failures are returned at the
+// end, with the progress view (interactive) still open.
 func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error {
 	if isInteractive {
 		output.BeginProgress("Uninstall")
@@ -78,13 +78,7 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 	report("Firewall rules removed", "firewall rules", network.RemovePort53Rules())
 
 	if err := errors.Join(errs...); err != nil {
-		err = fmt.Errorf("uninstall incomplete: %w", err)
-		if isInteractive {
-			output.Error(fmt.Sprintf("Failed: %v", err))
-			output.EndProgress()
-			return nil
-		}
-		return err
+		return fmt.Errorf("uninstall incomplete: %w", err)
 	}
 
 	output.Success("Uninstallation complete!")
@@ -101,20 +95,19 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 }
 
 // removeTunnelUnits stops and removes every dnstm unit except the DNS router
-// and the SOCKS proxy, which have their own steps.
+// and the SOCKS proxy, which have their own steps. A unit that cannot be
+// stopped keeps its file, so running uninstall again finds it.
 func removeTunnelUnits() error {
-	names, err := service.InstalledServices("dnstm-")
+	names, err := router.InstalledTunnelUnits()
 	if err != nil {
 		return err
 	}
 	var errs []error
 	for _, name := range names {
-		if slices.Contains([]string{dnsrouter.ServiceName, proxy.ServiceName}, name) {
-			continue
-		}
 		if service.IsServiceRunning(name) {
 			if err := service.StopService(name); err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", name, err))
+				continue
 			}
 		}
 		if err := service.RemoveService(name); err != nil {

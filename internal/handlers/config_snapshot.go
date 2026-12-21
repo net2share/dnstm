@@ -9,7 +9,6 @@ import (
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/dnsrouter"
-	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/system"
@@ -56,21 +55,6 @@ func managedUnits() ([]string, error) {
 		return nil, err
 	}
 	return names, nil
-}
-
-// installedTunnelUnits returns the names of installed tunnel units.
-func installedTunnelUnits() ([]string, error) {
-	names, err := service.InstalledServices(router.ServicePrefix)
-	if err != nil {
-		return nil, err
-	}
-	tunnels := names[:0]
-	for _, n := range names {
-		if n != dnsrouter.ServiceName && n != proxy.ServiceName {
-			tunnels = append(tunnels, n)
-		}
-	}
-	return tunnels, nil
 }
 
 func takeSnapshot() (*systemSnapshot, error) {

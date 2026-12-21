@@ -7,6 +7,9 @@ import (
 	"strings"
 
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/dnsrouter"
+	"github.com/net2share/dnstm/internal/proxy"
+	"github.com/net2share/dnstm/internal/service"
 )
 
 var adjectives = []string{
@@ -116,6 +119,22 @@ func SuggestSimilarTags(baseTag string, cfg *config.Config, count int) []string 
 
 // ServicePrefix is the prefix of every dnstm systemd unit name.
 const ServicePrefix = "dnstm-"
+
+// InstalledTunnelUnits returns the installed tunnel units: every dnstm unit
+// but the DNS router and the SOCKS proxy.
+func InstalledTunnelUnits() ([]string, error) {
+	names, err := service.InstalledServices(ServicePrefix)
+	if err != nil {
+		return nil, err
+	}
+	tunnels := names[:0]
+	for _, n := range names {
+		if n != dnsrouter.ServiceName && n != proxy.ServiceName {
+			tunnels = append(tunnels, n)
+		}
+	}
+	return tunnels, nil
+}
 
 // GetServiceName returns the systemd service name for a tunnel.
 func GetServiceName(tag string) string {
