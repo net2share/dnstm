@@ -32,13 +32,9 @@ func HandleInstall(ctx *actions.Context) error {
 	// A reinstall keeps the upgrade state: steps that failed must still run.
 	newInstall := !router.IsInitialized()
 
-	// Check if already installed
-	if router.IsInitialized() && !force {
-		// If binaries are missing, install just the missing ones
-		missing := transport.GetMissingBinaries()
-		if len(missing) > 0 {
-			return installMissingBinaries(ctx, missing)
-		}
+	// An install with binaries missing is finished, like a reinstall: one
+	// that failed part way skipped the steps after the failure.
+	if router.IsInitialized() && !force && transport.IsInstalled() {
 		return fmt.Errorf("dnstm is already installed. Use --force to reinstall")
 	}
 
@@ -94,6 +90,13 @@ func HandleInstall(ctx *actions.Context) error {
 		return failProgress(ctx, fmt.Errorf("failed to initialize router: %w", err))
 	}
 	ctx.Output.Status("Router initialized")
+	// A new install is current: no upgrade step applies to it, even if
+	// this install fails and is finished by a later one.
+	if newInstall {
+		if err := MarkUpgradesApplied(); err != nil {
+			ctx.Output.Warning("Failed to record the upgrade state: " + err.Error())
+		}
+	}
 
 	// Step 3: Set operating mode and ensure built-in backends
 	cfg, err := config.Load()
@@ -128,13 +131,19 @@ func HandleInstall(ctx *actions.Context) error {
 	// Status callback routes output through the context
 	statusFn := func(msg string) { ctx.Output.Status(msg) }
 
+	downloaded := map[binary.BinaryType]bool{}
 	for _, bin := range transport.RequiredBinaries() {
-		if err := transport.EnsureInstalled(bin, statusFn); err != nil {
+		got, err := transport.EnsureInstalled(bin, statusFn)
+		if err != nil {
+			recordInstalledBinaries(ctx, downloaded)
 			return failProgress(ctx, err)
 		}
+		downloaded[bin] = got
 	}
-	if err := transport.EnsureInstalled(binary.BinarySSHTunUser, statusFn); err != nil {
+	if got, err := transport.EnsureInstalled(binary.BinarySSHTunUser, statusFn); err != nil {
 		ctx.Output.Warning("sshtun-user: " + err.Error())
+	} else {
+		downloaded[binary.BinarySSHTunUser] = got
 	}
 	if note := transport.UnavailableNote(); note != "" {
 		ctx.Output.Info(note)
@@ -157,16 +166,8 @@ func HandleInstall(ctx *actions.Context) error {
 		ctx.Output.Status("Firewall configured (port 53 UDP/TCP)")
 	}
 
-	// Step 7: Create version manifest
-	if err := createVersionManifest(ctx); err != nil {
-		ctx.Output.Warning("Failed to create version manifest: " + err.Error())
-	}
-	// A new install is current: no upgrade step applies to it.
-	if newInstall {
-		if err := MarkUpgradesApplied(); err != nil {
-			ctx.Output.Warning("Failed to record the upgrade state: " + err.Error())
-		}
-	}
+	// Step 7: Record the binaries' versions
+	recordInstalledBinaries(ctx, downloaded)
 
 	if switchTo != "" {
 		ctx.Output.Info(fmt.Sprintf("Switching to %s...", GetModeDisplayName(switchTo)))
@@ -252,59 +253,30 @@ func ensureDnstmInstalled(ctx *actions.Context) error {
 	return nil
 }
 
-// installMissingBinaries installs only the binaries that are missing.
-// This handles the upgrade case where a new dnstm version adds a new transport binary.
-func installMissingBinaries(ctx *actions.Context, missing []string) error {
-	if ctx.IsInteractive {
-		ctx.Output.BeginProgress("Install Missing Binaries")
-	}
-
-	ctx.Output.Info("Installing missing transport binaries...")
-	statusFn := func(msg string) { ctx.Output.Status(msg) }
-
-	for _, name := range missing {
-		if err := transport.EnsureInstalled(binary.BinaryType(name), statusFn); err != nil {
-			return failProgress(ctx, err)
-		}
-	}
-
-	// Update version manifest with installed versions
+// recordInstalledBinaries brings the version manifest in line with what is
+// on disk: the pinned version of each binary just downloaded; for a binary
+// found already there, the version recorded before, or none, so that update
+// treats it as unknown and replaces it; and no entry for a missing binary.
+func recordInstalledBinaries(ctx *actions.Context, downloaded map[binary.BinaryType]bool) {
 	manifest, err := updater.LoadManifest()
 	if err != nil {
 		manifest = updater.NewManifest()
 	}
-	for _, name := range missing {
-		def, ok := binary.GetDef(binary.BinaryType(name))
-		if ok && def.PinnedVersion != "" {
-			manifest.SetVersion(name, def.PinnedVersion)
-		}
-	}
-	if err := manifest.Save(); err != nil {
-		ctx.Output.Warning("Failed to update version manifest: " + err.Error())
-	}
-
-	ctx.Output.Success("Missing binaries installed!")
-
-	if ctx.IsInteractive {
-		ctx.Output.EndProgress()
-	}
-
-	return nil
-}
-
-// createVersionManifest creates the initial version manifest after installation.
-// Uses pinned versions from binary definitions as the source of truth.
-func createVersionManifest(ctx *actions.Context) error {
-	manifest := updater.NewManifest()
-
+	mgr := binary.NewDefaultManager()
 	for _, def := range binary.ServerBinaries() {
 		if def.SkipUpdate || def.PinnedVersion == "" {
 			continue
 		}
-		manifest.SetVersion(string(def.Type), def.PinnedVersion)
+		name := string(def.Type)
+		if downloaded[def.Type] {
+			manifest.SetVersion(name, def.PinnedVersion)
+		} else if _, err := mgr.GetPath(def.Type); err != nil {
+			manifest.Remove(name)
+		}
 	}
-
-	return manifest.Save()
+	if err := manifest.Save(); err != nil {
+		ctx.Output.Warning("Failed to save the version manifest: " + err.Error())
+	}
 }
 
 // ensureSocksProxy writes the SOCKS proxy's unit and (re)starts it, on the

@@ -76,17 +76,22 @@ func UnavailableNote() string {
 	return fmt.Sprintf("%s: no builds for %s, so not offered on this server", strings.Join(names, " and "), binary.Platform())
 }
 
-// EnsureTransportBinariesInstalled installs the server binary of a transport.
-func EnsureTransportBinariesInstalled(t config.TransportType) error {
+// EnsureTransportBinariesInstalled installs the server binary of a
+// transport. It returns the binary if it downloaded it, or "".
+func EnsureTransportBinariesInstalled(t config.TransportType) (binary.BinaryType, error) {
 	if err := Available(t); err != nil {
-		return err
+		return "", err
 	}
 	for _, tr := range transportServers {
 		if tr.t == t {
-			return EnsureInstalled(tr.binary, nil)
+			downloaded, err := EnsureInstalled(tr.binary, nil)
+			if err != nil || !downloaded {
+				return "", err
+			}
+			return tr.binary, nil
 		}
 	}
-	return nil
+	return "", nil
 }
 
 // IsSSHTunUserInstalled checks if sshtun-user binary is installed.
@@ -95,15 +100,23 @@ func IsSSHTunUserInstalled() bool {
 	return err == nil
 }
 
-// EnsureInstalled downloads binType if it is missing, reporting through
-// statusFn, which may be nil.
-func EnsureInstalled(binType binary.BinaryType, statusFn StatusFunc) error {
-	_, err := binary.NewDefaultManager().EnsureInstalled(binType)
-	if err != nil {
-		return err
+// EnsureInstalled downloads binType at its pinned version unless a copy of
+// it is found, reporting through statusFn, which may be nil. It reports
+// whether it downloaded one: a copy found is kept as it is, whatever its
+// version.
+func EnsureInstalled(binType binary.BinaryType, statusFn StatusFunc) (downloaded bool, err error) {
+	mgr := binary.NewDefaultManager()
+	if _, err := mgr.GetPath(binType); err == nil {
+		if statusFn != nil {
+			statusFn(fmt.Sprintf("%s already installed", binType))
+		}
+		return false, nil
+	}
+	if _, err := mgr.EnsureInstalled(binType); err != nil {
+		return false, err
 	}
 	if statusFn != nil {
 		statusFn(fmt.Sprintf("%s installed", binType))
 	}
-	return nil
+	return true, nil
 }

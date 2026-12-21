@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/net2share/dnstm/internal/actions"
+	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/certs"
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/keys"
@@ -480,8 +481,12 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	// Step 1: Install required binaries
 	currentStep++
 	ctx.Output.Step(currentStep, totalSteps, "Installing transport binaries...")
-	if err := transport.EnsureTransportBinariesInstalled(tunnelCfg.Transport); err != nil {
+	downloaded, err := transport.EnsureTransportBinariesInstalled(tunnelCfg.Transport)
+	if err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to install required binaries: %w", err))
+	}
+	if downloaded != "" {
+		recordInstalledBinaries(ctx, map[binary.BinaryType]bool{downloaded: true})
 	}
 	ctx.Output.Status("Transport binaries ready")
 

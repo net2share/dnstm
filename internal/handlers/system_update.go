@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/net2share/dnstm/internal/actions"
@@ -117,7 +119,9 @@ func HandleUpdate(ctx *actions.Context) error {
 			restart = append(restart, updater.DnstmServices()...)
 		}
 	}
-	if len(report.BinaryUpdates) > 0 && !selfOnly {
+	// After a self-update the new dnstm installs the binaries, by its own
+	// pins (below).
+	if len(report.BinaryUpdates) > 0 && !selfOnly && !selfUpdated {
 		affected, err := updater.InstallBinaryUpdates(report.BinaryUpdates, statusFn)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("binary update failed: %w", err))
@@ -131,6 +135,9 @@ func HandleUpdate(ctx *actions.Context) error {
 	release := holdSignals(heldSignals...)
 	if selfUpdated {
 		errs = append(errs, runNewUpgrades(ctx))
+		if !selfOnly {
+			errs = append(errs, runNewBinaryUpdate(ctx))
+		}
 	}
 	restarted, err := updater.RestartRunning(restart, statusFn)
 	errs = append(errs, err, checkRunning(restarted))
@@ -221,6 +228,37 @@ func runNewUpgrades(ctx *actions.Context) error {
 	}
 	if err != nil {
 		return fmt.Errorf("the new version's upgrade steps failed (%v); they are retried by the next dnstm command", err)
+	}
+	return nil
+}
+
+// runNewBinaryUpdate has the new dnstm install the binary updates its own
+// pins call for, and restart the services they affect. Its output is shown
+// as it comes.
+func runNewBinaryUpdate(ctx *actions.Context) error {
+	ctx.Output.Info("Updating binaries with the new version...")
+	r, w, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	// In its own process group, like every child: a held signal must not
+	// reach it.
+	cmd := syscmd.Command(binary.DnstmPath, "update", "--binaries", "--force")
+	cmd.Stdout, cmd.Stderr = w, w
+	err = cmd.Start()
+	w.Close()
+	if err != nil {
+		return fmt.Errorf("could not run the new version to update the binaries: %w", err)
+	}
+	scanner := bufio.NewScanner(r)
+	for scanner.Scan() {
+		if line := strings.TrimRight(scanner.Text(), " "); strings.TrimSpace(line) != "" {
+			ctx.Output.Println(line)
+		}
+	}
+	if err := cmd.Wait(); err != nil {
+		return fmt.Errorf("the new version's binary update failed (%v); run 'dnstm update' again", err)
 	}
 	return nil
 }
