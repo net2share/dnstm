@@ -319,8 +319,12 @@ func externalKeyPaths(t *config.TunnelConfig) []string {
 }
 
 func checkReadableByDnstm(tag, path string) error {
-	if _, err := os.Stat(path); err != nil {
+	info, err := os.Stat(path)
+	if err != nil {
 		return fmt.Errorf("tunnel '%s': key file not found: %s", tag, path)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("tunnel '%s': %s is not a regular file", tag, path)
 	}
 	if err := system.CheckDnstmUserCanRead(path, hiddenFromTunnel(tag)); err != nil {
 		return fmt.Errorf("tunnel '%s': %w", tag, err)

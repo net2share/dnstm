@@ -111,7 +111,8 @@ func ChownDirToDnstm(path string) error {
 // CheckDnstmUserCanRead returns why a dnstm service could not read path, or
 // nil if it can. The path must not be under one of hidden, the directories
 // the service cannot see, and the dnstm user must be able to open it. The
-// kernel decides the latter, so supplementary groups and ACLs count. Without
+// kernel decides the latter, so supplementary groups and ACLs count. The
+// caller must pass a regular file: opening a FIFO would block. Without
 // runuser the second check is skipped: a service that cannot read its key
 // still fails the start check.
 func CheckDnstmUserCanRead(path string, hidden []string) error {
@@ -122,11 +123,19 @@ func CheckDnstmUserCanRead(path string, hidden []string) error {
 	if err != nil {
 		return nil
 	}
-	out, err := syscmd.Command(runuser, "-u", DnstmUser, "--", "head", "-c", "0", "--", path).CombinedOutput()
+	head, err := exec.LookPath("head")
 	if err != nil {
-		reason := strings.TrimSpace(string(out))
-		if i := strings.LastIndex(reason, ": "); i >= 0 {
-			reason = reason[i+2:]
+		return nil
+	}
+	out, err := syscmd.Command(runuser, "-u", DnstmUser, "--", head, "-c", "0", "--", path).CombinedOutput()
+	if err != nil {
+		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		reason := strings.TrimSpace(lines[len(lines)-1])
+		// head says "<head>: cannot open '<path>' for reading: <errno>",
+		// naming itself as invoked: keep the errno. A runuser or PAM failure
+		// is kept whole.
+		if strings.HasPrefix(reason, head+":") {
+			reason = reason[strings.LastIndex(reason, ": ")+2:]
 		}
 		if reason == "" {
 			reason = err.Error()
