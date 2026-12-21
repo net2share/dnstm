@@ -81,11 +81,6 @@ func (s *Service) Disable() error {
 	return service.DisableService(ServiceName)
 }
 
-// GetStatus returns the systemctl status output.
-func (s *Service) GetStatus() (string, error) {
-	return service.GetServiceStatus(ServiceName)
-}
-
 // GetLogs returns recent logs from the service.
 func (s *Service) GetLogs(lines int) (string, error) {
 	return service.GetServiceLogs(ServiceName, lines)
@@ -94,11 +89,6 @@ func (s *Service) GetLogs(lines int) (string, error) {
 // IsActive checks if the DNS router service is active.
 func (s *Service) IsActive() bool {
 	return service.IsServiceActive(ServiceName)
-}
-
-// IsEnabled checks if the DNS router service is enabled.
-func (s *Service) IsEnabled() bool {
-	return service.IsServiceEnabled(ServiceName)
 }
 
 // IsServiceInstalled checks if the DNS router service unit exists.
@@ -113,17 +103,4 @@ func (s *Service) Remove() error {
 		_ = service.StopService(ServiceName)
 	}
 	return service.RemoveService(ServiceName)
-}
-
-// StatusString returns a human-readable status string.
-func (s *Service) StatusString() string {
-	if s.IsActive() {
-		return "Running"
-	}
-	return "Stopped"
-}
-
-// EnsureUser ensures the dnstm user exists.
-func EnsureUser() error {
-	return system.CreateDnstmUser()
 }

@@ -2,7 +2,6 @@ package actions
 
 import (
 	"sort"
-	"strings"
 	"sync"
 )
 
@@ -86,21 +85,6 @@ func GetChildren(actionID string) []*Action {
 	})
 
 	return children
-}
-
-// GetCommandName returns the command name portion of an action ID.
-// For "tunnel.list", returns "list".
-// For "tunnel", returns "tunnel".
-func GetCommandName(actionID string) string {
-	parts := strings.Split(actionID, ".")
-	return parts[len(parts)-1]
-}
-
-// Clear clears the registry (useful for testing).
-func Clear() {
-	mu.Lock()
-	defer mu.Unlock()
-	registry = make(map[string]*Action)
 }
 
 // SetHandler sets the handler for an action in a thread-safe manner.

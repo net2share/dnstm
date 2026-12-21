@@ -21,65 +21,10 @@ import (
 // errCancelled is returned when user cancels/backs out.
 var errCancelled = errors.New("cancelled")
 
-// Version and BuildTime are set by cmd package.
-var (
-	Version   = "dev"
-	BuildTime = "unknown"
-)
-
-const dnstmBanner = `
-    ____  _   _______  ________  ___
-   / __ \/ | / / ___/ /_  __/  |/  /
-  / / / /  |/ /\__ \   / / / /|_/ /
- / /_/ / /|  /___/ /  / / / /  / /
-/_____/_/ |_//____/  /_/ /_/  /_/
-`
-
-// PrintBanner displays the dnstm banner with version info.
-func PrintBanner() {
-	tui.PrintBanner(tui.BannerConfig{
-		AppName:   "DNS Tunnel Manager",
-		Version:   Version,
-		BuildTime: BuildTime,
-		ASCII:     dnstmBanner,
-	})
-}
-
 // InitTUI sets up the TUI environment. Must be called before any interactive menu.
 func InitTUI() {
-	Version = version.Version
-	BuildTime = version.BuildTime
 	tui.SetAppInfo("dnstm", version.Version, version.BuildTime)
 	tui.BeginSession()
-}
-
-// HasInteractiveMenu returns true if the action has a registered interactive submenu.
-func HasInteractiveMenu(actionID string) bool {
-	switch actionID {
-	case actions.ActionTunnel, actions.ActionBackend, actions.ActionRouter:
-		return true
-	}
-	return false
-}
-
-// RunSubmenuByID launches the interactive submenu for a parent action.
-// Returns nil when user exits.
-func RunSubmenuByID(actionID string) error {
-	var err error
-	switch actionID {
-	case actions.ActionTunnel:
-		err = runTunnelMenu()
-	case actions.ActionBackend:
-		err = runBackendMenu()
-	case actions.ActionRouter:
-		err = RunSubmenu(actions.ActionRouter)
-	default:
-		return fmt.Errorf("no interactive menu for '%s'", actionID)
-	}
-	if err == errCancelled {
-		return nil
-	}
-	return err
 }
 
 // RunInteractive shows the main interactive menu.

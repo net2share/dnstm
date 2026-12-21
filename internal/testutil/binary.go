@@ -49,35 +49,3 @@ func (m *TestBinaryManager) EnsureTestBinaries() error {
 func (m *TestBinaryManager) GetPath(binType binary.BinaryType) (string, error) {
 	return m.manager.GetPath(binType)
 }
-
-// MustGetPath returns the path to a test binary or panics.
-func (m *TestBinaryManager) MustGetPath(binType binary.BinaryType) string {
-	path, err := m.GetPath(binType)
-	if err != nil {
-		panic(fmt.Sprintf("failed to get binary %s: %v", binType, err))
-	}
-	return path
-}
-
-// BinDir returns the test binary directory.
-func (m *TestBinaryManager) BinDir() string {
-	return m.manager.BinDir()
-}
-
-// ClientBinaries returns the list of client binary types used in tests.
-func ClientBinaries() []binary.BinaryType {
-	return []binary.BinaryType{
-		binary.BinaryDNSTTClient,
-		binary.BinarySlipstreamClient,
-		binary.BinarySSLocal,
-	}
-}
-
-// ServerBinaries returns the list of server binary types used in tests.
-func ServerBinaries() []binary.BinaryType {
-	return []binary.BinaryType{
-		binary.BinaryDNSTTServer,
-		binary.BinarySlipstreamServer,
-		binary.BinarySSServer,
-	}
-}

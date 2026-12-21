@@ -60,23 +60,3 @@ type CertConfig struct {
 func Load() (*Config, error) {
 	return config.Load()
 }
-
-// LoadOrDefault reads the configuration from disk, or returns a default config if not found.
-func LoadOrDefault() (*Config, error) {
-	return config.LoadOrDefault()
-}
-
-// Default returns a default configuration.
-func Default() *Config {
-	return config.Default()
-}
-
-// ConfigExists checks if the config file exists.
-func ConfigExists() bool {
-	return config.ConfigExists()
-}
-
-// GetConfigPath returns the path to the config file.
-func GetConfigPath() string {
-	return config.GetConfigPath()
-}

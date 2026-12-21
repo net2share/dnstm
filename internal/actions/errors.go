@@ -80,15 +80,6 @@ func NewActionError(message, hint string) *ActionError {
 	}
 }
 
-// WrapError wraps an error with a message and hint.
-func WrapError(err error, message, hint string) *ActionError {
-	return &ActionError{
-		Message: message,
-		Hint:    hint,
-		Err:     err,
-	}
-}
-
 // TunnelNotFoundError creates a tunnel not found error.
 func TunnelNotFoundError(tag string) *ActionError {
 	hint := "Use 'dnstm tunnel list' to see available tunnels"
@@ -162,14 +153,5 @@ func SingleModeOnlyError() *ActionError {
 		Message: "this command is only available in single-tunnel mode",
 		Hint:    "Use 'dnstm router mode single' to switch modes first",
 		Err:     ErrSingleModeOnly,
-	}
-}
-
-// NoBackendsError creates an error for no backends configured.
-func NoBackendsError() *ActionError {
-	return &ActionError{
-		Message: "no backends configured",
-		Hint:    "Use 'dnstm backend add' to create one",
-		Err:     ErrNoBackends,
 	}
 }

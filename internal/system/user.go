@@ -55,21 +55,6 @@ func CreateDnstmUser() error {
 	return CreateSystemUser(DnstmUser)
 }
 
-// DnstmUserExists checks if the dnstm user exists.
-func DnstmUserExists() bool {
-	return UserExists(DnstmUser)
-}
-
-// RemoveDnstmUserIfOrphaned removes the dnstm user only if no providers are installed.
-// This should be called during uninstall instead of provider-specific remove functions.
-func RemoveDnstmUserIfOrphaned(checkInstalled func() bool) {
-	if checkInstalled() {
-		// At least one provider is still installed, keep the user
-		return
-	}
-	RemoveSystemUser(DnstmUser)
-}
-
 // RemoveDnstmUser removes the dnstm user unconditionally.
 func RemoveDnstmUser() {
 	RemoveSystemUser(DnstmUser)

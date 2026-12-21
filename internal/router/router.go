@@ -4,12 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 
-	"github.com/net2share/dnstm/internal/certs"
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/dnsrouter"
-	"github.com/net2share/dnstm/internal/keys"
 	"github.com/net2share/dnstm/internal/notice"
 	"github.com/net2share/dnstm/internal/system"
 )
@@ -203,117 +200,6 @@ func (r *Router) Restart() error {
 	return nil
 }
 
-// AddTunnel adds a new tunnel.
-func (r *Router) AddTunnel(cfg *config.TunnelConfig) error {
-	if err := ValidateTag(cfg.Tag); err != nil {
-		return err
-	}
-
-	if _, exists := r.tunnels[cfg.Tag]; exists {
-		return fmt.Errorf("tunnel %s already exists", cfg.Tag)
-	}
-
-	if cfg.Port == 0 {
-		cfg.Port = r.config.AllocateNextPort()
-	}
-
-	// Generate or reuse certificate/keys
-	if err := r.ensureCryptoMaterial(cfg); err != nil {
-		return err
-	}
-
-	// Create tunnel
-	tunnel := NewTunnel(cfg)
-
-	// Update config
-	r.config.Tunnels = append(r.config.Tunnels, *cfg)
-	r.tunnels[cfg.Tag] = tunnel
-
-	// In single mode: auto-set as active if first tunnel
-	if r.config.IsSingleMode() {
-		if r.config.Route.Active == "" {
-			r.config.Route.Active = cfg.Tag
-		}
-	} else {
-		// In multi mode: restart DNS router to pick up new route
-		if r.dnsrouter.IsActive() {
-			if err := r.dnsrouter.Restart(); err != nil {
-				return fmt.Errorf("failed to restart DNS router: %w", err)
-			}
-		}
-		// Set as default if first tunnel
-		if r.config.Route.Default == "" {
-			r.config.Route.Default = cfg.Tag
-		}
-	}
-
-	// Save config
-	if err := r.config.Save(); err != nil {
-		return fmt.Errorf("failed to save config: %w", err)
-	}
-
-	return nil
-}
-
-// RemoveTunnel removes a tunnel.
-func (r *Router) RemoveTunnel(tag string) error {
-	tunnel, exists := r.tunnels[tag]
-	if !exists {
-		return fmt.Errorf("tunnel %s not found", tag)
-	}
-
-	// Remove service
-	if err := tunnel.RemoveService(); err != nil {
-		return fmt.Errorf("failed to remove service: %w", err)
-	}
-
-	// Remove tunnel config directory
-	if err := tunnel.RemoveConfigDir(); err != nil {
-		return fmt.Errorf("failed to remove config directory: %w", err)
-	}
-
-	// Remove from config
-	var newTunnels []config.TunnelConfig
-	for _, t := range r.config.Tunnels {
-		if t.Tag != tag {
-			newTunnels = append(newTunnels, t)
-		}
-	}
-	r.config.Tunnels = newTunnels
-	delete(r.tunnels, tag)
-
-	// Handle mode-specific cleanup
-	if r.config.IsSingleMode() {
-		// Clear active if removing the active tunnel
-		if r.config.Route.Active == tag {
-			r.config.Route.Active = ""
-		}
-	} else {
-		// Update default route if needed
-		if r.config.Route.Default == tag {
-			r.config.Route.Default = ""
-			// Set to first available tunnel
-			if len(r.config.Tunnels) > 0 {
-				r.config.Route.Default = r.config.Tunnels[0].Tag
-			}
-		}
-
-		// Restart DNS router to pick up removed route
-		if r.dnsrouter.IsActive() {
-			if err := r.dnsrouter.Restart(); err != nil {
-				return fmt.Errorf("failed to restart DNS router: %w", err)
-			}
-		}
-	}
-
-	// Save config
-	if err := r.config.Save(); err != nil {
-		return fmt.Errorf("failed to save config: %w", err)
-	}
-
-	return nil
-}
-
 // GetTunnel returns a tunnel by tag.
 func (r *Router) GetTunnel(tag string) *Tunnel {
 	return r.tunnels[tag]
@@ -322,95 +208,6 @@ func (r *Router) GetTunnel(tag string) *Tunnel {
 // GetAllTunnels returns all tunnels.
 func (r *Router) GetAllTunnels() map[string]*Tunnel {
 	return r.tunnels
-}
-
-// GetConfig returns the current configuration.
-func (r *Router) GetConfig() *config.Config {
-	return r.config
-}
-
-// Reload reloads the configuration and restarts the DNS router if active.
-func (r *Router) Reload() error {
-	cfg, err := config.Load()
-	if err != nil {
-		return fmt.Errorf("failed to load config: %w", err)
-	}
-
-	r.config = cfg
-
-	// Recreate tunnels
-	r.tunnels = make(map[string]*Tunnel)
-	for i := range cfg.Tunnels {
-		t := &cfg.Tunnels[i]
-		r.tunnels[t.Tag] = NewTunnel(t)
-	}
-
-	// Restart DNS router in multi mode to pick up config changes
-	if r.config.IsMultiMode() && r.dnsrouter.IsActive() {
-		if err := r.dnsrouter.Restart(); err != nil {
-			return fmt.Errorf("failed to restart DNS router: %w", err)
-		}
-	}
-
-	return nil
-}
-
-// ensureCryptoMaterial ensures certificates or keys exist for the tunnel.
-func (r *Router) ensureCryptoMaterial(cfg *config.TunnelConfig) error {
-	tunnelDir := filepath.Join(config.TunnelsDir, cfg.Tag)
-	if err := os.MkdirAll(tunnelDir, 0750); err != nil {
-		return fmt.Errorf("failed to create tunnel directory: %w", err)
-	}
-
-	if cfg.Transport == config.TransportSlipstream {
-		certInfo, err := certs.GetOrCreateInDir(tunnelDir, cfg.Domain)
-		if err != nil {
-			return fmt.Errorf("failed to get certificate: %w", err)
-		}
-
-		// Update slipstream config with cert paths
-		if cfg.Slipstream == nil {
-			cfg.Slipstream = &config.SlipstreamConfig{}
-		}
-		cfg.Slipstream.Cert = certInfo.CertPath
-		cfg.Slipstream.Key = certInfo.KeyPath
-	} else if cfg.Transport == config.TransportDNSTT {
-		keyInfo, err := keys.GetOrCreateInDir(tunnelDir)
-		if err != nil {
-			return fmt.Errorf("failed to get keys: %w", err)
-		}
-
-		if cfg.DNSTT == nil {
-			cfg.DNSTT = &config.DNSTTConfig{MTU: 1232}
-		}
-		cfg.DNSTT.PrivateKey = keyInfo.PrivateKeyPath
-	}
-
-	return nil
-}
-
-// SetDefaultRoute sets the default routing tunnel.
-func (r *Router) SetDefaultRoute(tag string) error {
-	if tag != "" {
-		if _, exists := r.tunnels[tag]; !exists {
-			return fmt.Errorf("tunnel %s not found", tag)
-		}
-	}
-
-	r.config.Route.Default = tag
-
-	if err := r.config.Save(); err != nil {
-		return err
-	}
-
-	// Restart DNS router to pick up new default route
-	if r.dnsrouter.IsActive() {
-		if err := r.dnsrouter.Restart(); err != nil {
-			return err
-		}
-	}
-
-	return nil
 }
 
 // Initialize initializes the router configuration and directories.
@@ -453,16 +250,4 @@ func IsInitialized() bool {
 // GetDNSRouterService returns the DNS router service.
 func (r *Router) GetDNSRouterService() *dnsrouter.Service {
 	return r.dnsrouter
-}
-
-// GetModeDisplayName returns a human-readable name for a mode.
-func GetModeDisplayName(mode string) string {
-	switch mode {
-	case "single":
-		return "Single-tunnel"
-	case "multi":
-		return "Multi-tunnel"
-	default:
-		return mode
-	}
 }

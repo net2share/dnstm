@@ -1,9 +1,5 @@
 package actions
 
-import (
-	"github.com/net2share/dnstm/internal/config"
-)
-
 // EncryptionMethodOptions returns the available Shadowsocks encryption methods.
 func EncryptionMethodOptions() []SelectOption {
 	return []SelectOption{
@@ -39,19 +35,5 @@ func OperatingModeOptions() []SelectOption {
 			Value:       "multi",
 			Description: "Multiple tunnels with DNS-based routing",
 		},
-	}
-}
-
-// GetTransportTypeByValue returns the transport type for a value.
-func GetTransportTypeByValue(value string) config.TransportType {
-	return config.TransportType(value)
-}
-
-// ValidTransportTypes returns all valid transport type values.
-func ValidTransportTypes() []string {
-	return []string{
-		string(config.TransportSlipstream),
-		string(config.TransportDNSTT),
-		string(config.TransportVayDNS),
 	}
 }

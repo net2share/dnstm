@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/net2share/dnstm/internal/log"
 	"github.com/net2share/go-corelib/binman"
 	"golang.org/x/sys/cpu"
 )
@@ -325,7 +324,6 @@ func (m *Manager) EnsureInstalled(binType BinaryType) (string, error) {
 		return "", fmt.Errorf("failed to install %s: %w", binType, err)
 	}
 
-	log.Debug("binary %s: available at %s", binType, path)
 	return path, nil
 }
 
@@ -347,11 +345,6 @@ func (m *Manager) DownloadVersion(binType BinaryType, version string) error {
 // EnsureDir creates the binary directory if it doesn't exist.
 func (m *Manager) EnsureDir() error {
 	return m.bm.EnsureDir()
-}
-
-// BinDir returns the binary directory path.
-func (m *Manager) BinDir() string {
-	return m.binDir
 }
 
 // GetDef returns the binary definition for a binary type.

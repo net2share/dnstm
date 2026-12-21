@@ -55,68 +55,6 @@ func GetTunnelByTag(ctx *actions.Context, tag string) (*config.TunnelConfig, err
 	return tunnel, nil
 }
 
-// GetBackendByTag retrieves a backend by tag from the config.
-func GetBackendByTag(ctx *actions.Context, tag string) (*config.BackendConfig, error) {
-	cfg, err := LoadConfig(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	backend := cfg.GetBackendByTag(tag)
-	if backend == nil {
-		return nil, actions.BackendNotFoundError(tag)
-	}
-
-	return backend, nil
-}
-
-// RequireSingleMode returns an error if not in single mode.
-func RequireSingleMode(ctx *actions.Context) error {
-	cfg, err := LoadConfig(ctx)
-	if err != nil {
-		return err
-	}
-
-	if !cfg.IsSingleMode() {
-		return actions.SingleModeOnlyError()
-	}
-
-	return nil
-}
-
-// RequireTunnels returns an error if no tunnels are configured.
-func RequireTunnels(ctx *actions.Context) error {
-	cfg, err := LoadConfig(ctx)
-	if err != nil {
-		return err
-	}
-
-	if len(cfg.Tunnels) == 0 {
-		return actions.NoTunnelsError()
-	}
-
-	return nil
-}
-
-// RequireBackends returns an error if no backends are configured.
-func RequireBackends(ctx *actions.Context) error {
-	cfg, err := LoadConfig(ctx)
-	if err != nil {
-		return err
-	}
-
-	if len(cfg.Backends) == 0 {
-		return actions.NoBackendsError()
-	}
-
-	return nil
-}
-
-// RequireRoot checks for root privileges.
-func RequireRoot() error {
-	return osdetect.RequireRoot()
-}
-
 // GeneratePassword generates a random base64-encoded password.
 func GeneratePassword() string {
 	bytes := make([]byte, 32)

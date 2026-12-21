@@ -42,19 +42,6 @@ func AllocatePort() (int, error) {
 	return addr.Port, nil
 }
 
-// AllocatePorts allocates n consecutive-ish ports.
-func AllocatePorts(n int) ([]int, error) {
-	ports := make([]int, n)
-	for i := 0; i < n; i++ {
-		port, err := AllocatePort()
-		if err != nil {
-			return nil, err
-		}
-		ports[i] = port
-	}
-	return ports, nil
-}
-
 // isPortAvailable checks if a port is available for binding.
 func isPortAvailable(port int) bool {
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
@@ -119,29 +106,4 @@ func WaitForUDPPort(port int, timeout time.Duration) error {
 	}
 
 	return fmt.Errorf("UDP port %d not in use after %v", port, timeout)
-}
-
-// WaitForPortClosed waits for a port to become free (not listening).
-func WaitForPortClosed(port int, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	addr := fmt.Sprintf("127.0.0.1:%d", port)
-
-	for time.Now().Before(deadline) {
-		conn, err := net.DialTimeout("tcp", addr, 100*time.Millisecond)
-		if err != nil {
-			// Port is closed
-			return nil
-		}
-		conn.Close()
-		time.Sleep(50 * time.Millisecond)
-	}
-
-	return fmt.Errorf("port %d still in use after %v", port, timeout)
-}
-
-// ResetPortCounter resets the port counter (for test isolation).
-func ResetPortCounter() {
-	portMu.Lock()
-	defer portMu.Unlock()
-	lastPort = 15000
 }
