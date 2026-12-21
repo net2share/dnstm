@@ -1,8 +1,11 @@
 package handlers
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"strings"
 
 	"github.com/net2share/dnstm/internal/actions"
@@ -64,6 +67,9 @@ func HandleUpdate(ctx *actions.Context) error {
 
 	// Display available updates
 	displayUpdateReport(ctx, report)
+	if report.DnstmUpdate != nil && !binariesOnly && !selfOnly {
+		ctx.Output.Info(newPinsNote)
+	}
 
 	// If dry-run, stop here
 	if checkOnly {
@@ -77,9 +83,13 @@ func HandleUpdate(ctx *actions.Context) error {
 	if !force {
 		if ctx.IsInteractive {
 			ctx.Output.DismissProgress()
+			summary := formatUpdateSummary(report)
+			if report.DnstmUpdate != nil && !binariesOnly && !selfOnly {
+				summary += "\n\n" + newPinsNote
+			}
 			confirm, err := tui.RunConfirm(tui.ConfirmConfig{
 				Title:       "Install updates?",
-				Description: formatUpdateSummary(report),
+				Description: summary,
 			})
 			if err != nil {
 				return err
@@ -117,7 +127,9 @@ func HandleUpdate(ctx *actions.Context) error {
 			restart = append(restart, updater.DnstmServices()...)
 		}
 	}
-	if len(report.BinaryUpdates) > 0 && !selfOnly {
+	// After a self-update the new dnstm installs the binaries, by its own
+	// pins (below).
+	if len(report.BinaryUpdates) > 0 && !selfOnly && !selfUpdated {
 		affected, err := updater.InstallBinaryUpdates(report.BinaryUpdates, statusFn)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("binary update failed: %w", err))
@@ -130,7 +142,16 @@ func HandleUpdate(ctx *actions.Context) error {
 	// hidden.
 	release := holdSignals(heldSignals...)
 	if selfUpdated {
-		errs = append(errs, runNewUpgrades(ctx))
+		err := runNewUpgrades(ctx)
+		errs = append(errs, err)
+		// The new version would retry failed steps before its update.
+		switch {
+		case selfOnly:
+		case err == nil:
+			errs = append(errs, runNewBinaryUpdate(ctx))
+		default:
+			errs = append(errs, errors.New("the binary updates were skipped; run 'dnstm update' again"))
+		}
 	}
 	restarted, err := updater.RestartRunning(restart, statusFn)
 	errs = append(errs, err, checkRunning(restarted))
@@ -164,6 +185,9 @@ func HandleUpdate(ctx *actions.Context) error {
 	}
 	return nil
 }
+
+// newPinsNote says that the binary versions listed are this version's pins.
+const newPinsNote = "After updating itself, dnstm updates the binaries to the versions the new release pins."
 
 // formatUpdateSummary builds a summary string of available updates for the confirm dialog.
 func formatUpdateSummary(report *updater.UpdateReport) string {
@@ -223,4 +247,49 @@ func runNewUpgrades(ctx *actions.Context) error {
 		return fmt.Errorf("the new version's upgrade steps failed (%v); they are retried by the next dnstm command", err)
 	}
 	return nil
+}
+
+// runNewBinaryUpdate has the new dnstm install the binary updates its own
+// pins call for, and restart the services they affect. Its output is shown
+// as it comes.
+func runNewBinaryUpdate(ctx *actions.Context) error {
+	ctx.Output.Info("Updating binaries with the new version...")
+	r, w, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	// In its own process group, like every child: a held signal must not
+	// reach it.
+	cmd := syscmd.Command(binary.DnstmPath, "update", "--binaries", "--force")
+	cmd.Stdout, cmd.Stderr = w, w
+	err = cmd.Start()
+	w.Close()
+	if err != nil {
+		return fmt.Errorf("could not run the new version to update the binaries: %w", err)
+	}
+	streamLines(r, func(line string) {
+		if line = strings.TrimRight(line, " "); strings.TrimSpace(line) != "" {
+			ctx.Output.Println(line)
+		}
+	})
+	if err := cmd.Wait(); err != nil {
+		return fmt.Errorf("the new version's binary update failed (%v): see its output above, then run 'dnstm update' again", err)
+	}
+	return nil
+}
+
+// streamLines calls fn for each line read from r, of any length, until r
+// ends: a child writing to r never blocks on a full pipe.
+func streamLines(r io.Reader, fn func(string)) {
+	br := bufio.NewReader(r)
+	for {
+		line, err := br.ReadString('\n')
+		if line = strings.TrimRight(line, "\r\n"); line != "" {
+			fn(line)
+		}
+		if err != nil {
+			return
+		}
+	}
 }
