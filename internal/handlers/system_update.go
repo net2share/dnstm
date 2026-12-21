@@ -3,7 +3,6 @@ package handlers
 import (
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/net2share/dnstm/internal/actions"
@@ -149,14 +148,15 @@ func HandleUpdate(ctx *actions.Context) error {
 
 	ctx.Output.Success("Update completed successfully")
 
-	// If dnstm itself was updated, exit so the user runs the new version
-	if report.DnstmUpdate != nil && !binariesOnly {
+	// If dnstm itself was updated, the menu must exit so the user runs the
+	// new version.
+	if selfUpdated {
 		ctx.Output.Info("Please restart dnstm to use the new version")
 		if ctx.IsInteractive {
 			ctx.Output.EndProgress()
+			return actions.ErrRestartRequired
 		}
-		tui.EndSession()
-		os.Exit(0)
+		return nil
 	}
 
 	if ctx.IsInteractive {

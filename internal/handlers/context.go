@@ -10,6 +10,7 @@ import (
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/transport"
 	"github.com/net2share/go-corelib/osdetect"
+	"github.com/net2share/go-corelib/tui"
 )
 
 // CheckRequirements validates common action requirements.
@@ -101,6 +102,17 @@ func endProgress(ctx *actions.Context) {
 	if ctx.IsInteractive {
 		ctx.Output.EndProgress()
 	}
+}
+
+// reportNoChange reports that an action had nothing to do. In the menu it is
+// shown in a message box, since the menu redraws straight after the action
+// and would erase plain output.
+func reportNoChange(ctx *actions.Context, msg string) {
+	if ctx.IsInteractive {
+		_ = tui.ShowMessage(tui.AppMessage{Type: "info", Message: msg})
+		return
+	}
+	ctx.Output.Info(msg)
 }
 
 // failProgress shows an error in the progress view and returns the error.

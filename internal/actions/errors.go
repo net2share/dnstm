@@ -9,6 +9,10 @@ import (
 
 // Common errors for action handling.
 var (
+	// ErrRestartRequired is returned in the menu after dnstm replaced its own
+	// binary: the running menu is the old version and must exit.
+	ErrRestartRequired = errors.New("dnstm was updated; restart it to use the new version")
+
 	// ErrCancelled indicates the user cancelled the operation.
 	ErrCancelled = errors.New("cancelled")
 

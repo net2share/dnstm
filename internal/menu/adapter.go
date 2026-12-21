@@ -232,6 +232,7 @@ func collectInputs(ctx *actions.Context, action *actions.Action) error {
 					Description: description,
 					Placeholder: input.Placeholder,
 					Value:       defaultVal,
+					Password:    input.Type == actions.InputTypePassword,
 				})
 				if err != nil {
 					return err
@@ -427,7 +428,10 @@ func RunSubmenu(parentID string) error {
 		// Load config for dynamic menu building
 		var cfg *config.Config
 		if router.IsInitialized() {
-			cfg, _ = config.Load()
+			var err error
+			if cfg, err = config.Load(); err != nil && parentID == actions.ActionRouter {
+				return fmt.Errorf("cannot read the configuration: %w", err)
+			}
 		}
 
 		// For router submenu, build options manually to include mode and switch labels

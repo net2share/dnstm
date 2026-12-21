@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -118,52 +119,24 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 	}
 
 	// Get domain
-	var domain string
-	for {
-		var confirmed bool
-		domain, confirmed, err = tui.RunInput(tui.InputConfig{
-			Title:       "Domain",
-			Description: "e.g., t1.example.com",
-		})
-		if err != nil {
-			return err
+	domain, ok, err := promptUntilValid("Domain", "e.g., t1.example.com", "", func(v string) error {
+		if v == "" {
+			return errors.New("domain is required")
 		}
-		if !confirmed {
-			return nil
-		}
-		if domain == "" {
-			ctx.Output.Error("Domain is required")
-			continue
-		}
-		break
+		return nil
+	})
+	if err != nil || !ok {
+		return err
 	}
 
 	// Get MTU for DNSTT/VayDNS
 	mtu := 1232
 	if config.TransportType(transportType) == config.TransportDNSTT || config.TransportType(transportType) == config.TransportVayDNS {
-		for {
-			mtuStr, confirmed, mtuErr := tui.RunInput(tui.InputConfig{
-				Title:       "MTU",
-				Description: "DNS packet MTU (512-1400)",
-				Value:       "1232",
-			})
-			if mtuErr != nil {
-				return mtuErr
-			}
-			if !confirmed {
-				return nil
-			}
-			if mtuStr == "" {
-				mtuStr = "1232"
-			}
-			parsed, parseErr := strconv.Atoi(mtuStr)
-			if parseErr != nil || parsed < 512 || parsed > 1400 {
-				ctx.Output.Error("MTU must be a number between 512 and 1400")
-				continue
-			}
-			mtu = parsed
-			break
+		mtuStr, ok, err := promptUntilValid("MTU", "DNS packet MTU (512-1400)", "1232", intBetween("MTU", 512, 1400))
+		if err != nil || !ok {
+			return err
 		}
+		mtu, _ = strconv.Atoi(mtuStr)
 	}
 
 	var vaydnsDnsttCompat bool
@@ -181,29 +154,11 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 
 		// clientid_size: only if not dnstt-compat (compat forces 8-byte)
 		if !vaydnsDnsttCompat {
-			for {
-				cidStr, confirmed, cidErr := tui.RunInput(tui.InputConfig{
-					Title:       "Client ID Size",
-					Description: "Client ID size in bytes (1-8)",
-					Value:       "2",
-				})
-				if cidErr != nil {
-					return cidErr
-				}
-				if !confirmed {
-					return nil
-				}
-				if cidStr == "" {
-					cidStr = "2"
-				}
-				parsed, parseErr := strconv.Atoi(cidStr)
-				if parseErr != nil || parsed < 1 || parsed > 8 {
-					ctx.Output.Error("Client ID size must be between 1 and 8")
-					continue
-				}
-				vaydnsClientIDSize = parsed
-				break
+			cidStr, ok, err := promptUntilValid("Client ID Size", "Client ID size in bytes (1-8)", "2", intBetween("Client ID size", 1, 8))
+			if err != nil || !ok {
+				return err
 			}
+			vaydnsClientIDSize, _ = strconv.Atoi(cidStr)
 		}
 
 		// idle_timeout
@@ -211,27 +166,14 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 		if vaydnsDnsttCompat {
 			defaultIdle = "2m"
 		}
-		for {
-			idleStr, confirmed, idleErr := tui.RunInput(tui.InputConfig{
-				Title:       "Idle Timeout",
-				Description: "Session idle timeout (e.g. 60s, 2m)",
-				Value:       defaultIdle,
-			})
-			if idleErr != nil {
-				return idleErr
+		vaydnsIdleTimeout, ok, err = promptUntilValid("Idle Timeout", "Session idle timeout (e.g. 60s, 2m)", defaultIdle, func(v string) error {
+			if _, err := time.ParseDuration(v); err != nil {
+				return errors.New("invalid duration format (e.g. 60s, 2m)")
 			}
-			if !confirmed {
-				return nil
-			}
-			if idleStr == "" {
-				idleStr = defaultIdle
-			}
-			if _, parseErr := time.ParseDuration(idleStr); parseErr != nil {
-				ctx.Output.Error("Invalid duration format (e.g. 60s, 2m)")
-				continue
-			}
-			vaydnsIdleTimeout = idleStr
-			break
+			return nil
+		})
+		if err != nil || !ok {
+			return err
 		}
 
 		// keepalive
@@ -239,59 +181,27 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 		if vaydnsDnsttCompat {
 			defaultKeep = "10s"
 		}
-		for {
-			keepStr, confirmed, keepErr := tui.RunInput(tui.InputConfig{
-				Title:       "Keepalive Interval",
-				Description: "Keepalive ping interval; must be less than idle timeout",
-				Value:       defaultKeep,
-			})
-			if keepErr != nil {
-				return keepErr
+		idleDur, _ := time.ParseDuration(vaydnsIdleTimeout)
+		vaydnsKeepAlive, ok, err = promptUntilValid("Keepalive Interval", "Keepalive ping interval; must be less than idle timeout", defaultKeep, func(v string) error {
+			keepDur, err := time.ParseDuration(v)
+			if err != nil {
+				return errors.New("invalid duration format (e.g. 10s, 5s)")
 			}
-			if !confirmed {
-				return nil
-			}
-			if keepStr == "" {
-				keepStr = defaultKeep
-			}
-			keepDur, parseErr := time.ParseDuration(keepStr)
-			if parseErr != nil {
-				ctx.Output.Error("Invalid duration format (e.g. 10s, 5s)")
-				continue
-			}
-			idleDur, _ := time.ParseDuration(vaydnsIdleTimeout)
 			if keepDur >= idleDur {
-				ctx.Output.Error("Keepalive must be less than idle timeout")
-				continue
+				return errors.New("keepalive must be less than idle timeout")
 			}
-			vaydnsKeepAlive = keepStr
-			break
+			return nil
+		})
+		if err != nil || !ok {
+			return err
 		}
 
 		// queue-size
-		for {
-			qsStr, confirmed, qsErr := tui.RunInput(tui.InputConfig{
-				Title:       "Queue Size",
-				Description: "Packet queue size for transport (32-65535)",
-				Value:       "512",
-			})
-			if qsErr != nil {
-				return qsErr
-			}
-			if !confirmed {
-				return nil
-			}
-			if qsStr == "" {
-				qsStr = "512"
-			}
-			parsed, parseErr := strconv.Atoi(qsStr)
-			if parseErr != nil || parsed < 32 || parsed > 65535 {
-				ctx.Output.Error("Queue size must be between 32 and 65535")
-				continue
-			}
-			vaydnsQueueSize = parsed
-			break
+		qsStr, ok, err := promptUntilValid("Queue Size", "Packet queue size for transport (32-65535)", "512", intBetween("Queue size", 32, 65535))
+		if err != nil || !ok {
+			return err
 		}
+		vaydnsQueueSize, _ = strconv.Atoi(qsStr)
 
 		// record-type: only if not dnstt-compat (compat forces txt)
 		if !vaydnsDnsttCompat {
@@ -792,4 +702,37 @@ func validateWithTunnel(cfg *config.Config, t *config.TunnelConfig) error {
 		return fmt.Errorf("invalid tunnel: %w", err)
 	}
 	return nil
+}
+
+// promptUntilValid asks for a value until check accepts it; an empty answer
+// takes def. A rejected answer's reason is shown in the next prompt: printed
+// output would be erased by it. ok is false if the user cancelled.
+func promptUntilValid(title, description, def string, check func(string) error) (value string, ok bool, err error) {
+	var problem error
+	for {
+		desc := description
+		if problem != nil {
+			desc = strings.TrimSpace(desc + "\n" + tui.WarnStyle.Render("⚠ "+problem.Error()))
+		}
+		value, ok, err = tui.RunInput(tui.InputConfig{Title: title, Description: desc, Value: def})
+		if err != nil || !ok {
+			return "", false, err
+		}
+		if value == "" {
+			value = def
+		}
+		if problem = check(value); problem == nil {
+			return value, true, nil
+		}
+	}
+}
+
+// intBetween accepts a whole number from lo to hi.
+func intBetween(what string, lo, hi int) func(string) error {
+	return func(v string) error {
+		if n, err := strconv.Atoi(v); err != nil || n < lo || n > hi {
+			return fmt.Errorf("%s must be a number between %d and %d", what, lo, hi)
+		}
+		return nil
+	}
 }

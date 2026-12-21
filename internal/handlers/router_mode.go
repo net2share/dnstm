@@ -76,7 +76,7 @@ func switchMode(ctx *actions.Context, cfg *config.Config, newMode string) error 
 	newModeName := GetModeDisplayName(newMode)
 
 	if cfg.Route.Mode == newMode {
-		ctx.Output.Info(fmt.Sprintf("Already in %s mode", newModeName))
+		reportNoChange(ctx, fmt.Sprintf("Already in %s mode", newModeName))
 		return nil
 	}
 
