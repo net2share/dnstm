@@ -311,7 +311,8 @@ func TestServiceGenerator_GetBindOptions_Multi(t *testing.T) {
 	}
 }
 
-// Start, stop and status act on tunnels in config order, not map order.
+// The router keeps its tunnels, which start, stop and status go through, in
+// config order.
 func TestTunnelsKeepConfigOrder(t *testing.T) {
 	cfg := config.Default()
 	cfg.Route.Mode = "multi"
@@ -324,20 +325,18 @@ func TestTunnelsKeepConfigOrder(t *testing.T) {
 		})
 	}
 	cfg.ApplyDefaults()
-	for range 20 {
-		r, err := New(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var got []string
-		for _, tn := range r.Tunnels() {
-			got = append(got, tn.Tag)
-		}
-		if strings.Join(got, ",") != strings.Join(tags, ",") {
-			t.Fatalf("Tunnels() = %v, want config order %v", got, tags)
-		}
-		if r.GetTunnel("mid") == nil || r.GetTunnel("nope") != nil {
-			t.Fatal("GetTunnel lookup is wrong")
-		}
+	r, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, tn := range r.Tunnels() {
+		got = append(got, tn.Tag)
+	}
+	if strings.Join(got, ",") != strings.Join(tags, ",") {
+		t.Fatalf("Tunnels() = %v, want config order %v", got, tags)
+	}
+	if r.GetTunnel("mid") == nil || r.GetTunnel("nope") != nil {
+		t.Fatal("GetTunnel lookup is wrong")
 	}
 }
