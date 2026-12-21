@@ -54,10 +54,10 @@ func BackendAvailable(b config.BackendType) error {
 		return nil
 	}
 	if err := Available(config.TransportSlipstream); err != nil {
-		return fmt.Errorf("Shadowsocks backends need Slipstream, which is not available on %s", binary.Platform())
+		return fmt.Errorf("a Shadowsocks backend needs Slipstream, which is not available on %s", binary.Platform())
 	}
 	if !binary.IsSupported(binary.BinarySSServer) {
-		return fmt.Errorf("Shadowsocks is not available on %s: ssserver has no build for this platform", binary.Platform())
+		return fmt.Errorf("the Shadowsocks server (ssserver) is not available on %s: it has no build for this platform", binary.Platform())
 	}
 	return nil
 }

@@ -278,10 +278,7 @@ func isTestEnvironment() bool {
 			return true
 		}
 	}
-	if strings.HasSuffix(os.Args[0], ".test") {
-		return true
-	}
-	return false
+	return strings.HasSuffix(os.Args[0], ".test")
 }
 
 // getTestBinDir finds the test binary directory by looking for go.mod.

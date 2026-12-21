@@ -198,7 +198,7 @@ func (m *MockSystemdManager) GetServiceStatus(name string) (string, error) {
 	}
 
 	status := fmt.Sprintf("● %s.service - %s\n", name, svc.Config.Description)
-	status += fmt.Sprintf("   Loaded: loaded\n")
+	status += "   Loaded: loaded\n"
 	status += fmt.Sprintf("   Active: %s\n", svc.Status)
 	if svc.StartedAt != nil {
 		status += fmt.Sprintf("   Started: %s\n", svc.StartedAt.Format(time.RFC3339))

@@ -11,11 +11,11 @@ import (
 
 // CleanupResult contains the results of a cleanup operation.
 type CleanupResult struct {
-	TunnelsRemoved   []string
-	TunnelErrors     map[string]error
-	RouterStopped    bool
-	RouterStopError  error
-	DirsRemoved      int
+	TunnelsRemoved  []string
+	TunnelErrors    map[string]error
+	RouterStopped   bool
+	RouterStopError error
+	DirsRemoved     int
 }
 
 // CleanupTunnelsAndRouter removes all tunnel services and stops the DNS router.
