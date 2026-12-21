@@ -38,7 +38,7 @@ func HandleTunnelStart(ctx *actions.Context) error {
 	}
 
 	tunnel := router.NewTunnel(tunnelCfg)
-	isRunning := tunnel.IsActive()
+	isRunning := tunnel.IsRunning()
 
 	if isRunning {
 		beginProgress(ctx, fmt.Sprintf("Restart Tunnel: %s", tag))
@@ -93,8 +93,9 @@ func HandleTunnelStop(ctx *actions.Context) error {
 
 	tunnel := router.NewTunnel(tunnelCfg)
 
-	// Guard: if not running, just inform
-	if !tunnel.IsActive() {
+	// Nothing to do only if the service is neither running (a crash-looping
+	// one counts) nor set to start at boot (a failed one may still be).
+	if !tunnel.IsRunning() && !tunnel.IsEnabled() {
 		ctx.Output.Info(fmt.Sprintf("Tunnel '%s' is not running", tag))
 		return nil
 	}
@@ -160,8 +161,8 @@ func HandleTunnelRestart(ctx *actions.Context) error {
 
 	tunnel := router.NewTunnel(tunnelCfg)
 
-	// Guard: must be running
-	if !tunnel.IsActive() {
+	// Guard: must be running (or crash-looping)
+	if !tunnel.IsRunning() {
 		return fmt.Errorf("tunnel '%s' is not running. Use start instead", tag)
 	}
 
@@ -186,7 +187,7 @@ func enableAndStartTunnel(ctx *actions.Context, cfg *config.Config, tunnel *rout
 		}
 	}
 
-	if tunnel.IsActive() {
+	if tunnel.IsRunning() {
 		return tunnel.Restart()
 	}
 	return tunnel.Start()
