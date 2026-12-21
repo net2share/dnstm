@@ -53,7 +53,6 @@ func GetOrCreateInDir(dir string) (*KeyInfo, error) {
 		if err := config.WriteFileAtomic(pubPath, []byte(pubKey+"\n"), 0644); err != nil {
 			return nil, fmt.Errorf("failed to write public key: %w", err)
 		}
-		chownKeyFiles(privPath, pubPath)
 	}
 
 	return &KeyInfo{

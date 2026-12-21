@@ -16,8 +16,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/net2share/dnstm/internal/system"
 )
 
 // Default certificate file names inside a tunnel directory.
@@ -57,7 +55,6 @@ func GetOrCreateInDir(dir, domain string) (*CertInfo, error) {
 		if err != nil {
 			return nil, err
 		}
-		chownCertFiles(certPath, keyPath)
 		return &CertInfo{CertPath: certPath, KeyPath: keyPath, Fingerprint: fingerprint}, nil
 	}
 
@@ -126,7 +123,6 @@ func GenerateCertificate(certPath, keyPath, domain string) (fingerprint string, 
 	if err != nil {
 		return "", err
 	}
-	chownCertFiles(certPath, keyPath)
 	return fingerprint, nil
 }
 
@@ -188,15 +184,6 @@ func readECPrivateKey(path string) (*ecdsa.PrivateKey, error) {
 		return nil, fmt.Errorf("invalid private key in %s: not an ECDSA key", path)
 	}
 	return key, nil
-}
-
-// chownCertFiles hands the certificate, key and their directory to the dnstm
-// user so the service can read them. Failure is tolerated: the user may not
-// exist yet (for example in tests).
-func chownCertFiles(certPath, keyPath string) {
-	for _, p := range []string{certPath, keyPath, filepath.Dir(certPath)} {
-		_ = system.ChownToDnstm(p)
-	}
 }
 
 // ReadCertificateFingerprint reads a certificate and returns its SHA256 fingerprint.

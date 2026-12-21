@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/net2share/dnstm/internal/config"
-	"github.com/net2share/dnstm/internal/system"
 	"golang.org/x/crypto/curve25519"
 )
 
@@ -45,8 +44,6 @@ func Generate(privateKeyPath, publicKeyPath string) (publicKey string, err error
 	if err := config.WriteFileAtomic(publicKeyPath, []byte(publicKeyHex+"\n"), 0644); err != nil {
 		return "", fmt.Errorf("failed to write public key: %w", err)
 	}
-
-	chownKeyFiles(privateKeyPath, publicKeyPath)
 
 	return publicKeyHex, nil
 }
@@ -115,14 +112,4 @@ func parseHexKey(s string) ([]byte, error) {
 		return nil, fmt.Errorf("not valid hex: %w", err)
 	}
 	return raw, nil
-}
-
-// chownKeyFiles hands key files and their directory to the dnstm user so the
-// service can read them. Failure is tolerated: the user may not exist yet
-// (for example in tests), and the builder chowns the tunnel directory again
-// when the service is created.
-func chownKeyFiles(privateKeyPath, publicKeyPath string) {
-	for _, p := range []string{privateKeyPath, publicKeyPath, filepath.Dir(privateKeyPath)} {
-		_ = system.ChownToDnstm(p)
-	}
 }
