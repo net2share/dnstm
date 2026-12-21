@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const (
@@ -65,8 +66,29 @@ func LoadFromPath(path string) (*Config, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("failed to parse config: %w", err)
 	}
+	cfg.Normalize()
 
 	return &cfg, nil
+}
+
+// Normalize trims values that tools ignore anyway, so validation does not
+// reject them: surrounding whitespace, and a trailing dot on tunnel domains.
+func (c *Config) Normalize() {
+	for i := range c.Tunnels {
+		t := &c.Tunnels[i]
+		t.Domain = NormalizeDomain(t.Domain)
+		if t.VayDNS != nil {
+			t.VayDNS.Fallback = strings.TrimSpace(t.VayDNS.Fallback)
+		}
+	}
+	for i := range c.Backends {
+		c.Backends[i].Address = strings.TrimSpace(c.Backends[i].Address)
+	}
+}
+
+// NormalizeDomain trims surrounding whitespace and one trailing dot.
+func NormalizeDomain(s string) string {
+	return strings.TrimSuffix(strings.TrimSpace(s), ".")
 }
 
 // LoadOrDefault reads the configuration from disk, or returns a default config if not found.

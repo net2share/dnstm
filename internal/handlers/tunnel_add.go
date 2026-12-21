@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/net2share/dnstm/internal/actions"
@@ -506,6 +507,11 @@ func promptModeSwitch(ctx *actions.Context, cfg *config.Config, newTunnel *confi
 }
 
 func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *config.Config) error {
+	tunnelCfg.Domain = config.NormalizeDomain(tunnelCfg.Domain)
+	if tunnelCfg.VayDNS != nil {
+		tunnelCfg.VayDNS.Fallback = strings.TrimSpace(tunnelCfg.VayDNS.Fallback)
+	}
+
 	// Check for duplicate domain in multi mode
 	if cfg.IsMultiMode() {
 		for _, t := range cfg.Tunnels {

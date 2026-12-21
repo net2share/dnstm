@@ -13,7 +13,7 @@ func TestMockSystemdManager_CreateAndRemove(t *testing.T) {
 		Description: "Test Service",
 		User:        "dnstm",
 		Group:       "dnstm",
-		ExecStart:   "/usr/bin/test",
+		Command:     []string{"/usr/bin/test"},
 	})
 	if err != nil {
 		t.Fatalf("CreateService failed: %v", err)
@@ -38,7 +38,7 @@ func TestMockSystemdManager_StartStop(t *testing.T) {
 
 	mock.CreateService("test-service", ServiceConfig{
 		Description: "Test Service",
-		ExecStart:   "/usr/bin/test",
+		Command:     []string{"/usr/bin/test"},
 	})
 
 	// Not active initially
@@ -70,7 +70,7 @@ func TestMockSystemdManager_EnableDisable(t *testing.T) {
 
 	mock.CreateService("test-service", ServiceConfig{
 		Description: "Test Service",
-		ExecStart:   "/usr/bin/test",
+		Command:     []string{"/usr/bin/test"},
 	})
 
 	// Not enabled initially
@@ -102,7 +102,7 @@ func TestMockSystemdManager_Restart(t *testing.T) {
 
 	mock.CreateService("test-service", ServiceConfig{
 		Description: "Test Service",
-		ExecStart:   "/usr/bin/test",
+		Command:     []string{"/usr/bin/test"},
 	})
 
 	// Restart should start it if stopped
@@ -120,7 +120,7 @@ func TestMockSystemdManager_GetStatus(t *testing.T) {
 
 	mock.CreateService("test-service", ServiceConfig{
 		Description: "My Test Service",
-		ExecStart:   "/usr/bin/test",
+		Command:     []string{"/usr/bin/test"},
 	})
 
 	status, err := mock.GetServiceStatus("test-service")
@@ -142,7 +142,7 @@ func TestMockSystemdManager_GetLogs(t *testing.T) {
 
 	mock.CreateService("test-service", ServiceConfig{
 		Description: "Test Service",
-		ExecStart:   "/usr/bin/test",
+		Command:     []string{"/usr/bin/test"},
 	})
 
 	mock.StartService("test-service")
@@ -192,7 +192,7 @@ func TestMockSystemdManager_SimulateFailure(t *testing.T) {
 
 	mock.CreateService("test-service", ServiceConfig{
 		Description: "Test Service",
-		ExecStart:   "/usr/bin/test",
+		Command:     []string{"/usr/bin/test"},
 	})
 
 	mock.StartService("test-service")
@@ -210,9 +210,9 @@ func TestMockSystemdManager_SimulateFailure(t *testing.T) {
 func TestMockSystemdManager_GetServices(t *testing.T) {
 	mock := NewMockSystemdManager("")
 
-	mock.CreateService("service-1", ServiceConfig{ExecStart: "/bin/test"})
-	mock.CreateService("service-2", ServiceConfig{ExecStart: "/bin/test"})
-	mock.CreateService("service-3", ServiceConfig{ExecStart: "/bin/test"})
+	mock.CreateService("service-1", ServiceConfig{Command: []string{"/bin/test"}})
+	mock.CreateService("service-2", ServiceConfig{Command: []string{"/bin/test"}})
+	mock.CreateService("service-3", ServiceConfig{Command: []string{"/bin/test"}})
 
 	services := mock.GetServices()
 	if len(services) != 3 {
@@ -223,8 +223,8 @@ func TestMockSystemdManager_GetServices(t *testing.T) {
 func TestMockSystemdManager_Reset(t *testing.T) {
 	mock := NewMockSystemdManager("")
 
-	mock.CreateService("service-1", ServiceConfig{ExecStart: "/bin/test"})
-	mock.CreateService("service-2", ServiceConfig{ExecStart: "/bin/test"})
+	mock.CreateService("service-1", ServiceConfig{Command: []string{"/bin/test"}})
+	mock.CreateService("service-2", ServiceConfig{Command: []string{"/bin/test"}})
 
 	mock.Reset()
 
@@ -250,7 +250,7 @@ func TestMockSystemdManager_Persistence(t *testing.T) {
 	mock1 := NewMockSystemdManager(tmpDir)
 	mock1.CreateService("persistent-service", ServiceConfig{
 		Description: "Persistent Service",
-		ExecStart:   "/bin/test",
+		Command:     []string{"/bin/test"},
 	})
 	mock1.StartService("persistent-service")
 	mock1.EnableService("persistent-service")
@@ -327,7 +327,7 @@ func TestMockSystemdManager_Concurrency(t *testing.T) {
 	done := make(chan bool, 10)
 	for i := 0; i < 10; i++ {
 		go func(n int) {
-			mock.CreateService("service-"+string(rune('0'+n)), ServiceConfig{ExecStart: "/bin/test"})
+			mock.CreateService("service-"+string(rune('0'+n)), ServiceConfig{Command: []string{"/bin/test"}})
 			mock.StartService("service-" + string(rune('0'+n)))
 			time.Sleep(10 * time.Millisecond)
 			mock.StopService("service-" + string(rune('0'+n)))

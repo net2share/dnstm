@@ -912,7 +912,7 @@ phase_config_reload() {
     if [[ -n "$socks_user" && -n "$socks_pass" ]]; then
         local ms_exec
         ms_exec=$(remote "systemctl cat microsocks 2>/dev/null | grep ExecStart" || true)
-        if echo "$ms_exec" | grep -q "\-u $socks_user"; then
+        if echo "$ms_exec" | grep -qF "\"-u\" \"$socks_user\""; then
             pass "Microsocks has auth flags"
         else
             fail "Microsocks has auth flags" "ExecStart: $ms_exec"

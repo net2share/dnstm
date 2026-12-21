@@ -1,8 +1,6 @@
 package dnsrouter
 
 import (
-	"fmt"
-
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/system"
 )
@@ -37,7 +35,7 @@ func (s *Service) CreateService() error {
 		Description:      "DNSTM DNS Router",
 		User:             system.DnstmUser,
 		Group:            system.DnstmUser,
-		ExecStart:        fmt.Sprintf("%s dnsrouter serve", s.binaryPath),
+		Command:          []string{s.binaryPath, "dnsrouter", "serve"},
 		ReadOnlyPaths:    []string{"/etc/dnstm"},
 		BindToPrivileged: true,
 	}

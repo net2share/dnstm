@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
@@ -59,7 +60,7 @@ func HandleBackendAdd(ctx *actions.Context) error {
 		if address == "" {
 			return fmt.Errorf("address is required for custom backend")
 		}
-		backend.Address = address
+		backend.Address = strings.TrimSpace(address)
 
 	case config.BackendShadowsocks:
 		password := ctx.GetString("password")
