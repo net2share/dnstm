@@ -136,7 +136,7 @@ func checkBinaryUpdates(manifest *VersionManifest) []BinaryUpdate {
 // checking it against the release's checksum. The services that run the
 // dnstm binary (DnstmServices) keep the old one until restarted.
 func PerformSelfUpdate(latestVersion string, statusFn StatusFunc) error {
-	asset := fmt.Sprintf("https://github.com/net2share/dnstm/releases/download/{version}/dnstm-%s-%s", runtime.GOOS, releaseArch())
+	asset := fmt.Sprintf("https://github.com/net2share/dnstm/releases/download/{version}/dnstm-%s-%s", runtime.GOOS, binary.ReleaseArch())
 	return binman.SelfUpdate(binman.SelfUpdateConfig{
 		Repo:               "net2share/dnstm",
 		URLPattern:         asset,
@@ -149,14 +149,6 @@ func PerformSelfUpdate(latestVersion string, statusFn StatusFunc) error {
 // DnstmServices are the services that run the dnstm binary itself.
 func DnstmServices() []string {
 	return []string{dnsrouter.ServiceName, proxy.ServiceName}
-}
-
-// releaseArch is the architecture in dnstm's release asset names.
-func releaseArch() string {
-	if runtime.GOARCH == "arm" {
-		return "armv7"
-	}
-	return runtime.GOARCH
 }
 
 // InstallBinaryUpdates installs every update, recording each in the

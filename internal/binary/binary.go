@@ -193,6 +193,15 @@ func init() {
 	}
 }
 
+// ReleaseArch names this machine's architecture as net2share's releases do,
+// dnstm's own included.
+func ReleaseArch() string {
+	if a, ok := releaseArchMappings["rarch"][runtime.GOOS+"/"+runtime.GOARCH]; ok {
+		return a
+	}
+	return runtime.GOARCH
+}
+
 // toBinmanDef converts a local BinaryDef to a binman.BinaryDef.
 func toBinmanDef(def BinaryDef) binman.BinaryDef {
 	archiveType := ""
