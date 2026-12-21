@@ -48,11 +48,12 @@ type BinaryDef struct {
 	archMappings map[string]binman.ArchMapping
 }
 
-// Static arch mappings for shadowsocks-rust.
+// Static arch mappings for shadowsocks-rust. On Linux, the musl builds:
+// they are static, while the gnu ones need a recent glibc (2.39 for v1.25.0).
 var shadowsocksArchMappings = map[string]binman.ArchMapping{
 	"ssarch": {
-		"linux/amd64":  "x86_64-unknown-linux-gnu",
-		"linux/arm64":  "aarch64-unknown-linux-gnu",
+		"linux/amd64":  "x86_64-unknown-linux-musl",
+		"linux/arm64":  "aarch64-unknown-linux-musl",
 		"darwin/amd64": "x86_64-apple-darwin",
 		"darwin/arm64": "aarch64-apple-darwin",
 	},
