@@ -342,6 +342,8 @@ Directory permissions:
 
 ## Firewall Rules
 
+dnstm opens port 53 (UDP and TCP) in the active firewall on install, on every router start and on mode switches, and removes it on uninstall. It adds nothing else: no NAT rules and no firewall reloads.
+
 ### UFW
 
 ```bash
@@ -349,12 +351,27 @@ ufw allow 53/udp
 ufw allow 53/tcp
 ```
 
+An installed but inactive ufw gets these rules too (next to the iptables rules below), so enabling ufw later keeps port 53 open.
+
 ### firewalld
 
+Applied to both the runtime and the permanent configuration:
+
 ```bash
-firewall-cmd --permanent --add-port=53/udp
-firewall-cmd --permanent --add-port=53/tcp
+firewall-cmd --add-port=53/udp --add-port=53/tcp
+firewall-cmd --permanent --add-port=53/udp --add-port=53/tcp
 ```
+
+### iptables
+
+Inserted once for IPv4, and for IPv6 when the host has it, marked with the comment `dnstm`. They are saved only when they change, and only where the host already persists rules (`netfilter-persistent` or `/etc/sysconfig/iptables`):
+
+```bash
+iptables -I INPUT -p udp --dport 53 -m comment --comment dnstm -j ACCEPT
+iptables -I INPUT -p tcp --dport 53 -m comment --comment dnstm -j ACCEPT
+```
+
+`netfilter-persistent save` stores the whole live ruleset, so rules other tools added since the last save (Docker, fail2ban) are saved with dnstm's. A failed save is reported as a warning.
 
 ## Binaries
 

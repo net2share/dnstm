@@ -3,8 +3,10 @@ package actions
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/notice"
 )
 
 // InputType defines the type of input field.
@@ -144,6 +146,18 @@ type Context struct {
 	Output OutputWriter
 	// IsInteractive indicates if running in interactive mode.
 	IsInteractive bool
+}
+
+// Run runs the action's handler, with warnings from the system packages
+// going to the context's output.
+func (a *Action) Run(ctx *Context) error {
+	if a.Handler == nil {
+		return fmt.Errorf("no handler for action %s", a.ID)
+	}
+	if ctx.Output != nil {
+		defer notice.SetWarner(ctx.Output.Warning)()
+	}
+	return a.Handler(ctx)
 }
 
 // GetString returns a string value from the context.

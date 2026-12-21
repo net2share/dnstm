@@ -375,16 +375,15 @@ func reportKeyProvisioning(ctx *actions.Context, tag, what string, reused bool) 
 // are no longer configured are found by listing installed units, so stray
 // units are removed even when the previous config could not be read.
 func applyLoadedConfig(ctx *actions.Context, newCfg *config.Config, plans map[string]*tunnelPlan, restartMicrosocks bool) error {
-	// Stop the DNS router so port 53 is free; in single mode it must not
-	// come back at boot either.
+	// Stop the DNS router so port 53 is free and it cannot restart on the old
+	// routes, also when it is not active (a crash loop). Stop also disables
+	// it, which single mode needs; startLoadedConfig enables it again in
+	// multi mode.
 	routerSvc := dnsrouter.NewService()
-	if routerSvc.IsActive() {
+	if routerSvc.IsServiceInstalled() {
 		if err := routerSvc.Stop(); err != nil {
 			return fmt.Errorf("failed to stop DNS router: %w", err)
 		}
-	}
-	if newCfg.IsSingleMode() && routerSvc.IsServiceInstalled() {
-		_ = service.DisableService(dnsrouter.ServiceName)
 	}
 
 	units, err := installedTunnelUnits()

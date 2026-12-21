@@ -2,12 +2,12 @@ package router
 
 import (
 	"fmt"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
 
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/notice"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/system"
 )
@@ -39,7 +39,7 @@ func NewTunnel(cfg *config.TunnelConfig) *Tunnel {
 // Start enables and starts the tunnel service.
 func (t *Tunnel) Start() error {
 	if err := service.EnableService(t.ServiceName); err != nil {
-		log.Printf("[warning] failed to enable service %s: %v", t.ServiceName, err)
+		notice.Warnf("failed to enable service %s: %v", t.ServiceName, err)
 	}
 	return service.StartService(t.ServiceName)
 }
@@ -50,7 +50,7 @@ func (t *Tunnel) Stop() error {
 		return err
 	}
 	if err := service.DisableService(t.ServiceName); err != nil {
-		log.Printf("[warning] failed to disable service %s: %v", t.ServiceName, err)
+		notice.Warnf("failed to disable service %s: %v", t.ServiceName, err)
 	}
 	return nil
 }
@@ -58,7 +58,7 @@ func (t *Tunnel) Stop() error {
 // Restart enables and restarts the tunnel service.
 func (t *Tunnel) Restart() error {
 	if err := service.EnableService(t.ServiceName); err != nil {
-		log.Printf("[warning] failed to enable service %s: %v", t.ServiceName, err)
+		notice.Warnf("failed to enable service %s: %v", t.ServiceName, err)
 	}
 	return service.RestartService(t.ServiceName)
 }
@@ -101,10 +101,10 @@ func (t *Tunnel) SetPermissions() error {
 
 	// Set ownership of tunnel config directory
 	if err := exec.Command("chown", "-R", system.DnstmUser+":"+system.DnstmUser, configDir).Run(); err != nil {
-		log.Printf("[warning] failed to set ownership on %s: %v", configDir, err)
+		notice.Warnf("failed to set ownership on %s: %v", configDir, err)
 	}
 	if err := exec.Command("chmod", "750", configDir).Run(); err != nil {
-		log.Printf("[warning] failed to set permissions on %s: %v", configDir, err)
+		notice.Warnf("failed to set permissions on %s: %v", configDir, err)
 	}
 
 	return nil
@@ -171,4 +171,3 @@ Status:    %s
 	}
 	return info
 }
-

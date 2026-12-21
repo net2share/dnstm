@@ -1,19 +1,14 @@
 package network
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
-)
-
-// Legacy port constants used for cleaning up old firewall rules.
-const (
-	legacyDnsttPort       = "5300"
-	legacySlipstreamPort  = "5301"
-	legacyShadowsocksPort = "5302"
 )
 
 type FirewallType int
@@ -26,467 +21,236 @@ const (
 )
 
 func DetectFirewall() FirewallType {
-	if _, err := exec.LookPath("firewall-cmd"); err == nil {
-		cmd := exec.Command("systemctl", "is-active", "firewalld")
-		if err := cmd.Run(); err == nil {
-			return FirewallFirewalld
-		}
+	if firewalldActive() {
+		return FirewallFirewalld
 	}
-
-	if _, err := exec.LookPath("ufw"); err == nil {
-		cmd := exec.Command("ufw", "status")
-		output, err := cmd.Output()
-		if err == nil && strings.Contains(string(output), "active") {
-			return FirewallUFW
-		}
+	if ufwActive() {
+		return FirewallUFW
 	}
-
 	if _, err := exec.LookPath("iptables"); err == nil {
 		return FirewallIptables
 	}
-
 	return FirewallNone
 }
 
-// ConfigureFirewallForPort configures the firewall to redirect port 53 to the given port.
-func ConfigureFirewallForPort(port string) error {
-	fwType := DetectFirewall()
-
-	switch fwType {
-	case FirewallFirewalld:
-		return configureFirewalldForPort(port)
-	case FirewallUFW:
-		return configureUFWForPort(port)
-	case FirewallIptables, FirewallNone:
-		return configureIptablesForPort(port)
+func firewalldActive() bool {
+	if _, err := exec.LookPath("firewall-cmd"); err != nil {
+		return false
 	}
-
-	return nil
+	return exec.Command("systemctl", "is-active", "--quiet", "firewalld").Run() == nil
 }
 
-func configureFirewalldForPort(port string) error {
-	cmds := [][]string{
-		{"firewall-cmd", "--permanent", "--add-port=53/udp"},
-		{"firewall-cmd", "--permanent", "--add-port=53/tcp"},
-		{"firewall-cmd", "--permanent", "--add-port=" + port + "/udp"},
-		{"firewall-cmd", "--permanent", "--add-port=" + port + "/tcp"},
-		{"firewall-cmd", "--permanent", "--add-masquerade"},
-		{"firewall-cmd", "--permanent", "--direct", "--add-rule", "ipv4", "nat", "PREROUTING", "0", "-p", "udp", "--dport", "53", "-j", "REDIRECT", "--to-ports", port},
-		{"firewall-cmd", "--reload"},
-	}
-
-	for _, args := range cmds {
-		cmd := exec.Command(args[0], args[1:]...)
-		if output, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("firewalld command failed: %s: %w", string(output), err)
-		}
-	}
-
-	return nil
+func ufwInstalled() bool {
+	_, err := exec.LookPath("ufw")
+	return err == nil
 }
 
-func configureUFWForPort(port string) error {
-	// Enable route_localnet to allow DNAT to 127.0.0.1
-	enableRouteLocalnet()
-
-	// Allow port 53 for external DNS queries
-	// Allow the target port because after NAT PREROUTING redirects 53->port,
-	// packets arrive at INPUT chain with dport port
-	cmds := [][]string{
-		{"ufw", "allow", "53/udp"},
-		{"ufw", "allow", "53/tcp"},
-		{"ufw", "allow", port + "/udp"},
-		{"ufw", "allow", port + "/tcp"},
+func ufwActive() bool {
+	if !ufwInstalled() {
+		return false
 	}
-
-	for _, args := range cmds {
-		cmd := exec.Command(args[0], args[1:]...)
-		cmd.Run()
-	}
-
-	// Clear existing NAT PREROUTING rules first to avoid duplicates
-	clearAllNatPrerouting()
-
-	// Add NAT rules to /etc/ufw/before.rules for persistence
-	if err := addUFWNatRulesForPort(port); err != nil {
-		// Fall back to direct iptables if UFW config fails
-		return configureIptablesForPort(port)
-	}
-
-	// Reload UFW to apply the NAT rules from before.rules
-	exec.Command("ufw", "reload").Run()
-
-	return nil
+	cmd := exec.Command("ufw", "status")
+	// ufw is Python: gettext reads LANGUAGE before LC_ALL, so clear it too to
+	// get the English status line.
+	cmd.Env = append(os.Environ(), "LC_ALL=C", "LANGUAGE=")
+	out, err := cmd.Output()
+	return err == nil && strings.Contains(string(out), "Status: active")
 }
 
-const (
-	ufwBeforeRulesPath  = "/etc/ufw/before.rules"
-	ufwBefore6RulesPath = "/etc/ufw/before6.rules"
-	dnstmNatMarker      = "# NAT table rules for dnstm"
-	dnsttNatMarker      = "# NAT table rules for dnstt" // Legacy marker for backward compat
-)
+// ruleComment marks the iptables rules dnstm adds, so they can be found again.
+const ruleComment = "dnstm"
 
-// addUFWNatRulesToFile is the shared implementation for adding NAT rules to UFW rules files.
-func addUFWNatRulesToFile(filePath, targetAddr, port, comment string) error {
-	content, err := os.ReadFile(filePath)
-	if err != nil {
-		return err
-	}
-
-	// Check if NAT rules already exist (check both old and new markers)
-	if strings.Contains(string(content), dnstmNatMarker) || strings.Contains(string(content), dnsttNatMarker) {
-		removeUFWNatRules(filePath)
-		content, _ = os.ReadFile(filePath)
-	}
-
-	natRules := fmt.Sprintf(`%s - DNAT port 53 to %s:%s%s
-*nat
-:PREROUTING ACCEPT [0:0]
--A PREROUTING -p udp --dport 53 -j DNAT --to-destination %s:%s
--A PREROUTING -p tcp --dport 53 -j DNAT --to-destination %s:%s
-COMMIT
-
-`, dnstmNatMarker, targetAddr, port, comment, targetAddr, port, targetAddr, port)
-
-	newContent := natRules + string(content)
-
-	return os.WriteFile(filePath, []byte(newContent), 0640)
+// port53Rules are the INPUT rules that accept DNS traffic.
+var port53Rules = [][]string{
+	{"INPUT", "-p", "udp", "--dport", "53", "-m", "comment", "--comment", ruleComment, "-j", "ACCEPT"},
+	{"INPUT", "-p", "tcp", "--dport", "53", "-m", "comment", "--comment", ruleComment, "-j", "ACCEPT"},
 }
 
-func addUFWNatRulesForPort(port string) error {
-	enableRouteLocalnet()
-	return addUFWNatRulesToFile(ufwBeforeRulesPath, "127.0.0.1", port, "")
-}
-
-func addUFWNatRulesIPv6ForPort(port string) error {
-	return addUFWNatRulesToFile(ufwBefore6RulesPath, "[::1]", port, " (IPv6)")
-}
-
-func configureIptablesForPort(port string) error {
-	// Enable route_localnet to allow DNAT to 127.0.0.1
-	enableRouteLocalnet()
-
-	// Clear any existing NAT rules first to avoid duplicates
-	clearAllNatPrerouting()
-
-	rules := [][]string{
-		{"-t", "nat", "-A", "PREROUTING", "-p", "udp", "--dport", "53", "-j", "DNAT", "--to-destination", "127.0.0.1:" + port},
-		{"-t", "nat", "-A", "PREROUTING", "-p", "tcp", "--dport", "53", "-j", "DNAT", "--to-destination", "127.0.0.1:" + port},
-	}
-
-	for _, args := range rules {
-		cmd := exec.Command("iptables", args...)
-		if output, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("iptables command failed: %s: %w", string(output), err)
-		}
-	}
-
-	return saveIptablesRules()
-}
-
-// enableRouteLocalnet enables the route_localnet sysctl setting
-// which is required for DNAT to 127.0.0.1 to work.
-func enableRouteLocalnet() {
-	// Enable for all interfaces
-	exec.Command("sysctl", "-w", "net.ipv4.conf.all.route_localnet=1").Run()
-	// Also try to enable for common interface names
-	for _, iface := range []string{"eth0", "enp1s0", "ens3", "ens192"} {
-		exec.Command("sysctl", "-w", fmt.Sprintf("net.ipv4.conf.%s.route_localnet=1", iface)).Run()
-	}
-}
-
-// clearAllNatPrerouting clears all NAT PREROUTING rules.
-func clearAllNatPrerouting() {
-	exec.Command("iptables", "-t", "nat", "-F", "PREROUTING").Run()
-}
-
-// clearAllNatOutput clears all NAT OUTPUT rules.
-// This is needed because some legacy setups may have OUTPUT rules redirecting DNS.
-func clearAllNatOutput() {
-	exec.Command("iptables", "-t", "nat", "-F", "OUTPUT").Run()
-	exec.Command("ip6tables", "-t", "nat", "-F", "OUTPUT").Run()
-}
-
-func clearIptablesRulesForPort(port string) {
-	// Try to delete both DNAT and REDIRECT rules (for backward compatibility)
-	rules := [][]string{
-		{"-t", "nat", "-D", "PREROUTING", "-p", "udp", "--dport", "53", "-j", "DNAT", "--to-destination", "127.0.0.1:" + port},
-		{"-t", "nat", "-D", "PREROUTING", "-p", "tcp", "--dport", "53", "-j", "DNAT", "--to-destination", "127.0.0.1:" + port},
-		{"-t", "nat", "-D", "PREROUTING", "-p", "udp", "--dport", "53", "-j", "REDIRECT", "--to-ports", port},
-		{"-t", "nat", "-D", "PREROUTING", "-p", "tcp", "--dport", "53", "-j", "REDIRECT", "--to-ports", port},
-	}
-
-	for _, args := range rules {
-		exec.Command("iptables", args...).Run()
-	}
-}
-
-func saveIptablesRules() error {
-	persistPaths := []string{
-		"/etc/iptables/rules.v4",
-		"/etc/sysconfig/iptables",
-	}
-
-	for _, path := range persistPaths {
-		dir := path[:strings.LastIndex(path, "/")]
-		if _, err := os.Stat(dir); err == nil {
-			cmd := exec.Command("iptables-save")
-			output, err := cmd.Output()
-			if err != nil {
-				continue
-			}
-			if err := os.WriteFile(path, output, 0600); err == nil {
-				return nil
-			}
-		}
-	}
-
-	if _, err := exec.LookPath("netfilter-persistent"); err == nil {
-		exec.Command("netfilter-persistent", "save").Run()
-	}
-
-	return nil
-}
-
-// ConfigureIPv6ForPort configures IPv6 firewall rules for the given port.
-func ConfigureIPv6ForPort(port string) error {
-	fwType := DetectFirewall()
-
-	if fwType == FirewallUFW {
-		// Just update the before6.rules file, don't reload
-		// The IPv4 config already did the reload
-		return addUFWNatRulesIPv6ForPort(port)
-	}
-
-	// Direct ip6tables for non-UFW systems
-	// Clear any existing rules first
-	exec.Command("ip6tables", "-t", "nat", "-F", "PREROUTING").Run()
-
-	rules := [][]string{
-		{"-t", "nat", "-A", "PREROUTING", "-p", "udp", "--dport", "53", "-j", "DNAT", "--to-destination", "[::1]:" + port},
-		{"-t", "nat", "-A", "PREROUTING", "-p", "tcp", "--dport", "53", "-j", "DNAT", "--to-destination", "[::1]:" + port},
-	}
-
-	for _, args := range rules {
-		exec.Command("ip6tables", args...).Run()
-	}
-
-	return nil
-}
-
-// RemoveFirewallRulesForPort removes firewall rules for a specific port.
-func RemoveFirewallRulesForPort(port string) {
-	fwType := DetectFirewall()
-
-	switch fwType {
-	case FirewallFirewalld:
-		removeFirewalldRulesForPort(port)
-	case FirewallUFW:
-		removeUFWRulesForPort(port)
-	case FirewallIptables, FirewallNone:
-		clearIptablesRulesForPort(port)
-		clearIp6tablesRulesForPort(port)
-		saveIptablesRules()
-	}
-}
-
-// RemoveAllFirewallRules removes firewall rules for all legacy ports.
-func RemoveAllFirewallRules() {
-	legacyPorts := []string{legacyDnsttPort, legacySlipstreamPort, legacyShadowsocksPort}
-	fwType := DetectFirewall()
-
-	switch fwType {
-	case FirewallFirewalld:
-		for _, port := range legacyPorts {
-			removeFirewalldRulesForPort(port)
-		}
-	case FirewallUFW:
-		for _, port := range legacyPorts {
-			removeUFWRulesForPort(port)
-		}
-	case FirewallIptables, FirewallNone:
-		for _, port := range legacyPorts {
-			clearIptablesRulesForPort(port)
-			clearIp6tablesRulesForPort(port)
-		}
-		saveIptablesRules()
-	}
-}
-
-func removeFirewalldRulesForPort(port string) {
-	cmds := [][]string{
-		{"firewall-cmd", "--permanent", "--remove-port=53/udp"},
-		{"firewall-cmd", "--permanent", "--remove-port=53/tcp"},
-		{"firewall-cmd", "--permanent", "--remove-port=" + port + "/udp"},
-		{"firewall-cmd", "--permanent", "--remove-port=" + port + "/tcp"},
-		{"firewall-cmd", "--permanent", "--direct", "--remove-rule", "ipv4", "nat", "PREROUTING", "0", "-p", "udp", "--dport", "53", "-j", "REDIRECT", "--to-ports", port},
-		{"firewall-cmd", "--reload"},
-	}
-
-	for _, args := range cmds {
-		exec.Command(args[0], args[1:]...).Run()
-	}
-}
-
-func removeUFWRulesForPort(port string) {
-	// Remove port rules
-	cmds := [][]string{
-		{"ufw", "delete", "allow", "53/udp"},
-		{"ufw", "delete", "allow", "53/tcp"},
-		{"ufw", "delete", "allow", port + "/udp"},
-		{"ufw", "delete", "allow", port + "/tcp"},
-	}
-
-	for _, args := range cmds {
-		exec.Command(args[0], args[1:]...).Run()
-	}
-
-	// Remove NAT rules from before.rules
-	removeUFWNatRules(ufwBeforeRulesPath)
-	removeUFWNatRules(ufwBefore6RulesPath)
-
-	exec.Command("ufw", "reload").Run()
-}
-
-func removeUFWNatRules(filePath string) {
-	content, err := os.ReadFile(filePath)
-	if err != nil {
-		return
-	}
-
-	contentStr := string(content)
-	// Check for both old and new markers
-	if !strings.Contains(contentStr, dnstmNatMarker) && !strings.Contains(contentStr, dnsttNatMarker) {
-		return
-	}
-
-	// Remove the NAT block we added
-	lines := strings.Split(contentStr, "\n")
-	var newLines []string
-	inNatBlock := false
-	skipEmptyLine := false
-
-	for _, line := range lines {
-		if strings.Contains(line, dnstmNatMarker) || strings.Contains(line, dnsttNatMarker) {
-			inNatBlock = true
-			continue
-		}
-		if inNatBlock {
-			if line == "COMMIT" {
-				inNatBlock = false
-				skipEmptyLine = true
-				continue
-			}
-			if strings.HasPrefix(line, "*nat") ||
-				strings.HasPrefix(line, ":PREROUTING") ||
-				strings.HasPrefix(line, "-A PREROUTING") {
-				continue
-			}
-		}
-		// Skip one empty line after COMMIT
-		if skipEmptyLine && line == "" {
-			skipEmptyLine = false
-			continue
-		}
-		newLines = append(newLines, line)
-	}
-
-	os.WriteFile(filePath, []byte(strings.Join(newLines, "\n")), 0640)
-}
-
-func clearIp6tablesRulesForPort(port string) {
-	rules := [][]string{
-		{"-t", "nat", "-D", "PREROUTING", "-p", "udp", "--dport", "53", "-j", "REDIRECT", "--to-ports", port},
-		{"-t", "nat", "-D", "PREROUTING", "-p", "tcp", "--dport", "53", "-j", "REDIRECT", "--to-ports", port},
-	}
-
-	for _, args := range rules {
-		exec.Command("ip6tables", args...).Run()
-	}
-}
-
-// SwitchDNSRouting switches the DNS routing from one port to another.
-// This is used when switching between providers.
-func SwitchDNSRouting(fromPort, toPort string) error {
-	// First, remove rules for the old port
-	RemoveFirewallRulesForPort(fromPort)
-
-	// Then, configure rules for the new port
-	if err := ConfigureFirewallForPort(toPort); err != nil {
-		return err
-	}
-
-	// Configure IPv6 if available
-	ConfigureIPv6ForPort(toPort)
-
-	return nil
-}
-
-// AllowPort53 ensures port 53 is open in the firewall without setting up NAT.
-// This is used in multi-mode where the DNS router listens directly on port 53.
+// AllowPort53 opens port 53 (UDP and TCP) in the active firewall. It is
+// idempotent and touches nothing else: no NAT, no reloads.
 func AllowPort53() error {
-	fwType := DetectFirewall()
-
-	switch fwType {
+	switch DetectFirewall() {
 	case FirewallFirewalld:
-		cmds := [][]string{
-			{"firewall-cmd", "--permanent", "--add-port=53/udp"},
-			{"firewall-cmd", "--permanent", "--add-port=53/tcp"},
-			{"firewall-cmd", "--reload"},
+		ports := []string{"--add-port=53/udp", "--add-port=53/tcp"}
+		// Runtime and permanent, so no reload (which would drop other
+		// runtime rules) is needed.
+		if err := run("firewall-cmd", ports...); err != nil {
+			return err
 		}
-		for _, args := range cmds {
-			exec.Command(args[0], args[1:]...).Run()
-		}
+		return run("firewall-cmd", append([]string{"--permanent"}, ports...)...)
 	case FirewallUFW:
-		cmds := [][]string{
-			{"ufw", "allow", "53/udp"},
-			{"ufw", "allow", "53/tcp"},
+		return ufwPort53("allow")
+	case FirewallIptables:
+		// An installed but inactive ufw gets the rules too, so enabling it
+		// later does not close port 53.
+		if ufwInstalled() {
+			_ = ufwPort53("allow")
 		}
-		for _, args := range cmds {
-			exec.Command(args[0], args[1:]...).Run()
-		}
-	case FirewallIptables, FirewallNone:
-		// For iptables-only systems, ensure the input chain allows port 53
-		cmds := [][]string{
-			{"-A", "INPUT", "-p", "udp", "--dport", "53", "-j", "ACCEPT"},
-			{"-A", "INPUT", "-p", "tcp", "--dport", "53", "-j", "ACCEPT"},
-		}
-		for _, args := range cmds {
-			exec.Command("iptables", args...).Run()
-		}
+		return iptablesPort53(true)
 	}
-
 	return nil
 }
 
-// ClearNATOnly removes NAT rules without removing UFW allow rules.
-// This is used when switching to multi-mode where we want to keep port 53 open
-// but remove the DNAT redirect. Also clears OUTPUT NAT rules that may interfere
-// with the server's own DNS resolution.
-func ClearNATOnly() {
-	fwType := DetectFirewall()
-
-	switch fwType {
-	case FirewallUFW:
-		// Remove NAT rules from before.rules but keep UFW allow rules
-		removeUFWNatRules(ufwBeforeRulesPath)
-		removeUFWNatRules(ufwBefore6RulesPath)
-		// Clear iptables NAT rules (PREROUTING and OUTPUT)
-		clearAllNatPrerouting()
-		clearAllNatOutput()
-		exec.Command("ip6tables", "-t", "nat", "-F", "PREROUTING").Run()
-		exec.Command("ufw", "reload").Run()
-	case FirewallIptables, FirewallNone:
-		clearAllNatPrerouting()
-		clearAllNatOutput()
-		exec.Command("ip6tables", "-t", "nat", "-F", "PREROUTING").Run()
-	case FirewallFirewalld:
-		// For firewalld, remove the direct rules for all legacy ports
-		for _, port := range []string{legacyDnsttPort, legacySlipstreamPort, legacyShadowsocksPort} {
-			exec.Command("firewall-cmd", "--permanent", "--direct", "--remove-rule", "ipv4", "nat", "PREROUTING", "0", "-p", "udp", "--dport", "53", "-j", "REDIRECT", "--to-ports", port).Run()
-		}
-		exec.Command("firewall-cmd", "--reload").Run()
+// RemovePort53Rules removes what AllowPort53 added, from every firewall
+// that may hold it.
+func RemovePort53Rules() {
+	if firewalldActive() {
+		ports := []string{"--remove-port=53/udp", "--remove-port=53/tcp"}
+		_ = run("firewall-cmd", ports...)
+		_ = run("firewall-cmd", append([]string{"--permanent"}, ports...)...)
 	}
+	if ufwInstalled() {
+		_ = ufwPort53("delete")
+	}
+	_ = iptablesPort53(false)
+}
+
+// ufwPort53 runs "ufw allow" or "ufw delete allow" for port 53, for both
+// protocols even if one fails.
+func ufwPort53(verb string) error {
+	args := []string{"allow"}
+	if verb == "delete" {
+		args = []string{"delete", "allow"}
+	}
+	var errs []error
+	for _, rule := range []string{"53/udp", "53/tcp"} {
+		errs = append(errs, run("ufw", append(args, rule)...))
+	}
+	return errors.Join(errs...)
+}
+
+// lockWait is how long iptables waits for the xtables lock ("-w 5").
+// Without a timeout, -w waits forever behind a stuck holder.
+var lockWait = []string{"-w", "5"}
+
+// maxCopies bounds how many copies of a rule removal deletes, so a broken
+// iptables cannot loop forever.
+const maxCopies = 100
+
+// iptablesPort53 adds the port-53 rules once, or removes every copy, for
+// IPv4 and (when the host has it) IPv6. It carries on past a failure so one
+// family cannot block the other, and saves only if something changed.
+func iptablesPort53(add bool) error {
+	var errs []error
+	changed := false
+	for _, bin := range []string{"iptables", "ip6tables"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			continue
+		}
+		// IPv6 may be disabled (ipv6.disable=1) or unsupported in a
+		// container; then there is nothing to open.
+		if bin == "ip6tables" && exec.Command(bin, append(lockWait, "-S", "INPUT")...).Run() != nil {
+			continue
+		}
+		for _, rule := range port53Rules {
+			if add {
+				present, err := hasRule(bin, rule)
+				if err == nil && !present {
+					err = run(bin, append(append(lockWait, "-I"), rule...)...)
+					changed = changed || err == nil
+				}
+				if err != nil {
+					errs = append(errs, err)
+				}
+				continue
+			}
+			// Remove every copy: delete until iptables finds none.
+			for i := 0; i < maxCopies; i++ {
+				present, err := hasRule(bin, rule)
+				if err != nil {
+					errs = append(errs, err)
+					break
+				}
+				if !present {
+					break
+				}
+				if err := run(bin, append(append(lockWait, "-D"), rule...)...); err != nil {
+					errs = append(errs, err)
+					break
+				}
+				changed = true
+			}
+		}
+	}
+	if changed {
+		if err := saveIptablesRules(); err != nil {
+			errs = append(errs, fmt.Errorf("rules are active but were not saved: %w", err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// hasRule reports whether rule is in the chain. iptables -C exits 1 when
+// the rule is missing; anything else (the xtables lock still held after
+// lockWait, a missing match module) is an error, not "missing".
+func hasRule(bin string, rule []string) (bool, error) {
+	out, err := exec.Command(bin, append(append(lockWait, "-C"), rule...)...).CombinedOutput()
+	if err == nil {
+		return true, nil
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return false, nil
+	}
+	return false, fmt.Errorf("%s -C %s: %w: %s", bin, strings.Join(rule, " "), err, strings.TrimSpace(string(out)))
+}
+
+// sysconfigDir is where iptables-services keeps its saved rules.
+var sysconfigDir = "/etc/sysconfig"
+
+// saveIptablesRules persists the current rules where the host already
+// persists them (netfilter-persistent or iptables-services); otherwise it
+// does nothing.
+func saveIptablesRules() error {
+	if _, err := exec.LookPath("netfilter-persistent"); err == nil {
+		return run("netfilter-persistent", "save")
+	}
+	var errs []error
+	for bin, name := range map[string]string{"iptables-save": "iptables", "ip6tables-save": "ip6tables"} {
+		path := filepath.Join(sysconfigDir, name)
+		if _, err := os.Stat(path); err != nil {
+			continue
+		}
+		out, err := exec.Command(bin).Output()
+		if err == nil {
+			err = writeAtomic(path, out)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", path, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// writeAtomic replaces path with data through a temp file and a rename, so
+// a crash cannot leave a truncated rules file for the boot to load.
+func writeAtomic(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err = tmp.Write(data); err == nil {
+		err = tmp.Chmod(0600)
+	}
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// run runs a command and includes its output in the error.
+func run(name string, args ...string) error {
+	if out, err := exec.Command(name, args...).CombinedOutput(); err != nil {
+		return fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // ResolveListenAddress resolves a listen address, replacing 0.0.0.0 with external IP.

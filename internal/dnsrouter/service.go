@@ -1,6 +1,7 @@
 package dnsrouter
 
 import (
+	"github.com/net2share/dnstm/internal/notice"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/system"
 )
@@ -43,19 +44,34 @@ func (s *Service) CreateService() error {
 	return service.CreateGenericService(cfg)
 }
 
-// Start starts the DNS router service.
+// Start enables and starts the DNS router, so it also comes back at boot.
+// As for tunnels, a failure to enable is a warning, not an error.
 func (s *Service) Start() error {
+	s.enable()
 	return service.StartService(ServiceName)
 }
 
-// Stop stops the DNS router service.
+// Stop stops and disables the DNS router.
 func (s *Service) Stop() error {
-	return service.StopService(ServiceName)
+	if err := service.StopService(ServiceName); err != nil {
+		return err
+	}
+	if err := s.Disable(); err != nil {
+		notice.Warnf("failed to disable %s: %v", ServiceName, err)
+	}
+	return nil
 }
 
-// Restart restarts the DNS router service.
+// Restart enables and restarts the DNS router.
 func (s *Service) Restart() error {
+	s.enable()
 	return service.RestartService(ServiceName)
+}
+
+func (s *Service) enable() {
+	if err := s.Enable(); err != nil {
+		notice.Warnf("failed to enable %s: %v", ServiceName, err)
+	}
 }
 
 // Enable enables the DNS router service to start on boot.
@@ -96,10 +112,10 @@ func (s *Service) IsServiceInstalled() bool {
 // Remove removes the DNS router service.
 func (s *Service) Remove() error {
 	if s.IsActive() {
-		s.Stop()
+		_ = service.StopService(ServiceName)
 	}
 	if s.IsEnabled() {
-		s.Disable()
+		_ = s.Disable()
 	}
 	return service.RemoveService(ServiceName)
 }

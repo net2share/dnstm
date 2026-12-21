@@ -2,10 +2,10 @@ package router
 
 import (
 	"fmt"
-	"log"
 	"time"
 
 	"github.com/net2share/dnstm/internal/network"
+	"github.com/net2share/dnstm/internal/notice"
 	"github.com/net2share/dnstm/internal/transport"
 )
 
@@ -59,7 +59,7 @@ func (r *Router) captureSnapshot() (*ModeSnapshot, error) {
 
 // rollback attempts to restore previous state after a failed mode switch.
 func (r *Router) rollback(snapshot *ModeSnapshot, reason string) error {
-	log.Printf("[warning] rolling back mode switch: %s", reason)
+	notice.Warnf("rolling back mode switch: %s", reason)
 
 	// Restore config values
 	r.config.Route.Mode = snapshot.Mode
@@ -70,18 +70,18 @@ func (r *Router) rollback(snapshot *ModeSnapshot, reason string) error {
 	for _, tag := range snapshot.RunningServices {
 		if tag == "dnsrouter" {
 			if err := r.dnsrouter.Start(); err != nil {
-				log.Printf("[warning] rollback: failed to start dnsrouter: %v", err)
+				notice.Warnf("rollback: failed to start dnsrouter: %v", err)
 			}
 		} else if tunnel, ok := r.tunnels[tag]; ok {
 			if err := tunnel.Start(); err != nil {
-				log.Printf("[warning] rollback: failed to start %s: %v", tag, err)
+				notice.Warnf("rollback: failed to start %s: %v", tag, err)
 			}
 		}
 	}
 
 	// Save config
 	if err := r.config.Save(); err != nil {
-		log.Printf("[warning] rollback: failed to save config: %v", err)
+		notice.Warnf("rollback: failed to save config: %v", err)
 	}
 
 	return fmt.Errorf("mode switch failed: %s (rollback attempted)", reason)
@@ -91,8 +91,9 @@ func (r *Router) rollback(snapshot *ModeSnapshot, reason string) error {
 func (r *Router) switchToSingleMode() error {
 	snapshot, _ := r.captureSnapshot()
 
-	// 1. Stop dnsrouter if running
-	if r.dnsrouter.IsActive() {
+	// 1. Stop and disable the DNS router, also when it is not active (a
+	// crash loop or a manual stop), so it does not come back at boot.
+	if r.dnsrouter.IsServiceInstalled() {
 		if err := r.dnsrouter.Stop(); err != nil {
 			return fmt.Errorf("failed to stop DNS router: %w", err)
 		}
@@ -142,9 +143,10 @@ func (r *Router) switchToSingleMode() error {
 		}
 	}
 
-	// 6. Remove NAT rules (no longer needed - transport binds directly)
-	network.ClearNATOnly()
-	network.AllowPort53()
+	// 6. Ensure the firewall allows port 53
+	if err := network.AllowPort53(); err != nil {
+		notice.Warnf("failed to open port 53 in the firewall: %v", err)
+	}
 
 	// 7. Update config mode
 	r.config.Route.Mode = "single"
@@ -218,9 +220,10 @@ func (r *Router) switchToMultiMode() error {
 		}
 	}
 
-	// 3. Remove NAT firewall rules but keep port 53 open for dnsrouter
-	network.ClearNATOnly()
-	network.AllowPort53()
+	// 3. Ensure the firewall allows port 53 for the DNS router
+	if err := network.AllowPort53(); err != nil {
+		notice.Warnf("failed to open port 53 in the firewall: %v", err)
+	}
 
 	// 4. Update config mode and enable all tunnels
 	r.config.Route.Mode = "multi"

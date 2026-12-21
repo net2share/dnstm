@@ -170,12 +170,7 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 			}
 		}
 
-		// Run the handler
-		if action.Handler == nil {
-			return fmt.Errorf("no handler for action %s", action.ID)
-		}
-
-		return action.Handler(ctx)
+		return action.Run(ctx)
 	}
 
 	return cmd
