@@ -1,48 +1,82 @@
 package cmd
 
 import (
+	"io"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 )
 
-func TestCommandArgs(t *testing.T) {
-	root := &cobra.Command{Use: "dnstm"}
+// testRoot builds the command tree with every handler replaced by one that
+// records which command ran.
+func testRoot() (*cobra.Command, *string) {
+	root := &cobra.Command{Use: "dnstm", SilenceErrors: true, SilenceUsage: true}
 	RegisterActionsWithRoot(root)
+	ran := new(string)
+	var stub func(*cobra.Command)
+	stub = func(c *cobra.Command) {
+		for _, sub := range c.Commands() {
+			if sub.HasSubCommands() {
+				stub(sub) // a submenu keeps its own RunE, which shows help
+				continue
+			}
+			sub.Run = nil
+			sub.RunE = func(cmd *cobra.Command, _ []string) error {
+				*ran = cmd.CommandPath()
+				return nil
+			}
+		}
+	}
+	stub(root)
+	root.SetOut(io.Discard)
+	root.SetErr(io.Discard)
+	return root, ran
+}
 
+func TestCommandArgs(t *testing.T) {
 	tests := []struct {
 		args    []string
+		wantRan string // "" when no command may run
 		wantErr string
 	}{
-		{[]string{"tunnel"}, ""},
-		{[]string{"tunnel", "help"}, ""},
-		{[]string{"tunnel", "lst"}, `unknown command "lst" for "dnstm tunnel"`},
-		{[]string{"tunnel", "lst"}, "Did you mean this?\n\tlist"},
-		{[]string{"tunnel", "list"}, ""},
-		{[]string{"tunnel", "list", "extra"}, `unexpected argument "extra"`},
-		{[]string{"tunnel", "add", "mytag"}, "--tag/-t"},
-		{[]string{"tunnel", "status", "slip1"}, `unexpected argument "slip1" for "dnstm tunnel status"`},
-		{[]string{"config", "validate", "c.json"}, ""},
-		{[]string{"config", "validate", "c.json", "d.json"}, `unexpected argument "d.json"`},
-		{[]string{"config", "load"}, ""}, // the handler reports the missing file
-		{[]string{"router", "mode", "multi"}, ""},
-		{[]string{"router", "mode", "multi", "x"}, `unexpected argument "x"`},
-		{[]string{"install", "now"}, `unexpected argument "now"`},
-		{[]string{"ssh-users", "x"}, `unexpected argument "x"`},
+		{[]string{"tunnel"}, "", ""},
+		{[]string{"tunnel", "help"}, "", ""},
+		{[]string{"tunnel", "help", "list"}, "", ""},
+		{[]string{"tunnel", "--help"}, "", ""},
+		{[]string{"tunnel", "lst"}, "", `unknown command "lst" for "dnstm tunnel"`},
+		{[]string{"tunnel", "lst"}, "", "Did you mean this?\n\tlist"},
+		{[]string{"tunnel", "help", "lst"}, "", `unknown command "lst" for "dnstm tunnel"`},
+		{[]string{"tunnel", "help", "list", "x"}, "", `unexpected argument "x"`},
+		{[]string{"tunnel", "lst", "--help"}, "", ""},
+		{[]string{"tunnel", "list"}, "dnstm tunnel list", ""},
+		{[]string{"tunnel", "list", "extra"}, "", `unexpected argument "extra"`},
+		{[]string{"tunnel", "status", "-t", "slip1"}, "dnstm tunnel status", ""},
+		{[]string{"tunnel", "status", "slip1"}, "", `unexpected argument "slip1" for "dnstm tunnel status"`},
+		{[]string{"tunnel", "add", "mytag", "--transport", "dnstt"}, "", "--tag/-t"},
+		{[]string{"config", "validate", "c.json"}, "dnstm config validate", ""},
+		{[]string{"config", "validate", "c.json", "d.json"}, "", `unexpected argument "d.json"`},
+		{[]string{"config", "load"}, "dnstm config load", ""}, // the handler reports the missing file
+		{[]string{"config", "export", "-o", "out.json"}, "dnstm config export", ""},
+		{[]string{"router", "mode", "multi"}, "dnstm router mode", ""},
+		{[]string{"router", "mode", "multi", "x"}, "", `unexpected argument "x"`},
+		{[]string{"install", "now"}, "", `unexpected argument "now"`},
+		{[]string{"update", "--force", "true"}, "", `unexpected argument "true"`},
+		{[]string{"ssh-users", "x"}, "", `unexpected argument "x"`},
 	}
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
-			cmd, rest, err := root.Find(tt.args)
-			if err != nil {
-				t.Fatal(err)
-			}
-			err = cmd.ValidateArgs(rest)
+			root, ran := testRoot()
+			root.SetArgs(tt.args)
+			err := root.Execute()
 			switch {
 			case tt.wantErr == "" && err != nil:
 				t.Errorf("unexpected error: %v", err)
 			case tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)):
 				t.Errorf("error = %v, want one containing %q", err, tt.wantErr)
+			}
+			if *ran != tt.wantRan {
+				t.Errorf("ran %q, want %q", *ran, tt.wantRan)
 			}
 		})
 	}

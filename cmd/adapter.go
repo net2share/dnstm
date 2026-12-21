@@ -79,17 +79,21 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 		cmd.Flags().BoolP(action.Confirm.ForceFlag, "f", false, "Skip confirmation")
 	}
 
-	// A submenu shows its help; anything after it must be one of its
-	// commands. (Cobra would show the help and exit 0 for a typo.)
+	// A submenu shows its help, or with "help <command>" that command's;
+	// anything else after it must be one of its commands. (Cobra would show
+	// the help and exit 0 for a typo.)
 	if action.IsSubmenu {
+		cmd.DisableFlagsInUseLine = true
 		cmd.Args = func(cmd *cobra.Command, args []string) error {
-			if len(args) == 0 || args[0] == "help" {
-				return nil
-			}
-			return fmt.Errorf("unknown command %q for %q%s", args[0], cmd.CommandPath(), suggestionsFor(cmd, args[0]))
+			_, err := submenuHelpTarget(cmd, args)
+			return err
 		}
 		cmd.RunE = func(cmd *cobra.Command, args []string) error {
-			return cmd.Help()
+			target, err := submenuHelpTarget(cmd, args)
+			if err != nil {
+				return err
+			}
+			return target.Help()
 		}
 		return cmd
 	}
@@ -286,6 +290,30 @@ func positionalArgs(use string) (required, total int) {
 		}
 	}
 	return required, total
+}
+
+// submenuHelpTarget returns the command whose help a submenu invoked with
+// args shows: the submenu itself, or with "help <command>" that command.
+func submenuHelpTarget(cmd *cobra.Command, args []string) (*cobra.Command, error) {
+	if len(args) == 0 {
+		return cmd, nil
+	}
+	name, rest := args[0], args[1:]
+	if name == "help" {
+		if len(rest) == 0 {
+			return cmd, nil
+		}
+		name, rest = rest[0], rest[1:]
+		for _, c := range cmd.Commands() {
+			if c.Name() == name || c.HasAlias(name) {
+				if len(rest) > 0 {
+					return nil, fmt.Errorf("unexpected argument %q for %q", rest[0], cmd.CommandPath()+" help")
+				}
+				return c, nil
+			}
+		}
+	}
+	return nil, fmt.Errorf("unknown command %q for %q%s", name, cmd.CommandPath(), suggestionsFor(cmd, name))
 }
 
 // suggestionsFor formats cobra's suggestions for a mistyped subcommand.
