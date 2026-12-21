@@ -9,7 +9,6 @@ import (
 
 const (
 	ServiceName = "dnstm-dnsrouter"
-	BinaryName  = "dnstm-dnsrouter"
 )
 
 // Service manages the DNS router as a systemd service.

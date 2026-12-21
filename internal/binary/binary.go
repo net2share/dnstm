@@ -38,7 +38,6 @@ type BinaryDef struct {
 	URLPattern    string              // Download URL pattern with {version}, {os}, {arch} placeholders
 	PinnedVersion string              // Expected version for this dnstm release
 	Archive       bool                // If true, URL points to a tar.xz archive
-	ArchiveDir    string              // Directory inside archive where binary is located
 	Platforms     map[string][]string // Supported os -> []arch
 	SkipUpdate    bool                // If true, skip in update process
 	ChecksumURL   string              // URL pattern for checksum file (empty = skip verification)
@@ -249,15 +248,13 @@ const (
 
 // Manager handles binary resolution and downloading.
 type Manager struct {
-	bm     *binman.Manager
-	binDir string
+	bm *binman.Manager
 }
 
 // NewManager creates a new binary manager with a specific directory.
 func NewManager(binDir string) *Manager {
 	return &Manager{
-		bm:     binman.NewManager(binDir),
-		binDir: binDir,
+		bm: binman.NewManager(binDir),
 	}
 }
 

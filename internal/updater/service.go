@@ -6,12 +6,6 @@ import (
 	"github.com/net2share/dnstm/internal/router"
 )
 
-// ServiceInfo contains information about a running service.
-type ServiceInfo struct {
-	Name   string
-	Binary binary.BinaryType
-}
-
 // GetActiveServicesForBinary returns active services that use the specified binary.
 func GetActiveServicesForBinary(binType binary.BinaryType) []string {
 	var services []string

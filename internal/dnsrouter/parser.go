@@ -11,7 +11,6 @@ const dnsHeaderSize = 12
 
 var (
 	ErrPacketTooShort    = errors.New("packet too short")
-	ErrInvalidLabel      = errors.New("invalid DNS label")
 	ErrLabelTooLong      = errors.New("DNS label too long")
 	ErrNameTooLong       = errors.New("DNS name too long")
 	ErrPointerLoop       = errors.New("DNS pointer loop detected")

@@ -35,10 +35,6 @@ test-integration:
 test-e2e:
 	go test -v -timeout 5m ./tests/e2e/...
 
-# All tests with real systemd (requires root)
-test-real:
-	sudo DNSTM_TEST_REAL_SYSTEMD=1 go test -v ./...
-
 # Full test suite
 test-all: test-unit test-integration test-e2e
 

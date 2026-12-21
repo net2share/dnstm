@@ -15,8 +15,6 @@ type TestEnv struct {
 	ConfigDir   string
 	BinDir      string
 	MockSystemd *service.MockSystemdManager
-
-	cleanup []func()
 }
 
 // NewTestEnv creates a new isolated test environment.
@@ -50,19 +48,13 @@ func NewTestEnv(t *testing.T) *TestEnv {
 		ConfigDir:   configDir,
 		BinDir:      binDir,
 		MockSystemd: mockSystemd,
-		cleanup:     []func(){},
 	}
 
 	// Set the default manager to our mock
 	service.SetDefaultManager(mockSystemd)
 
 	// Register cleanup with testing framework
-	t.Cleanup(func() {
-		service.ResetDefaultManager()
-		for _, fn := range env.cleanup {
-			fn()
-		}
-	})
+	t.Cleanup(service.ResetDefaultManager)
 
 	return env
 }
