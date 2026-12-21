@@ -93,6 +93,7 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			target.InitDefaultHelpFlag() // cobra adds -h only to a command it runs
 			return target.Help()
 		}
 		return cmd
@@ -101,6 +102,9 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 	// Positional arguments are only those the usage line names; anything
 	// else (such as a tag without --tag) is an error rather than ignored.
 	_, maxArgs := positionalArgs(action.Use)
+	if maxArgs == 0 {
+		cmd.ValidArgsFunction = cobra.NoFileCompletions
+	}
 	cmd.Args = func(cmd *cobra.Command, args []string) error {
 		if len(args) <= maxArgs {
 			return nil // a missing required one is reported by the handler
@@ -300,7 +304,7 @@ func submenuHelpTarget(cmd *cobra.Command, args []string) (*cobra.Command, error
 	}
 	name, rest := args[0], args[1:]
 	if name == "help" {
-		if len(rest) == 0 {
+		if len(rest) == 0 || (len(rest) == 1 && rest[0] == "help") {
 			return cmd, nil
 		}
 		name, rest = rest[0], rest[1:]

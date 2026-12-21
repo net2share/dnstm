@@ -82,6 +82,41 @@ func TestCommandArgs(t *testing.T) {
 	}
 }
 
+func TestSubmenuHelp(t *testing.T) {
+	tests := []struct {
+		args []string
+		want []string
+		not  []string
+	}{
+		{[]string{"tunnel", "--help"}, []string{"Usage:\n  dnstm tunnel\n  dnstm tunnel [command]"}, []string{"dnstm tunnel [flags]"}},
+		{[]string{"tunnel"}, []string{"dnstm tunnel [command]", "Available Commands:"}, nil},
+		{[]string{"tunnel", "help", "list"}, []string{"dnstm tunnel list [flags]", "-h, --help"}, []string{"Available Commands:"}},
+		{[]string{"tunnel", "help", "status"}, []string{"-t, --tag", "-h, --help"}, nil},
+		{[]string{"tunnel", "help", "help"}, []string{"dnstm tunnel [command]"}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			root, _ := testRoot()
+			var out strings.Builder
+			root.SetOut(&out)
+			root.SetArgs(tt.args)
+			if err := root.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			for _, w := range tt.want {
+				if !strings.Contains(out.String(), w) {
+					t.Errorf("help lacks %q:\n%s", w, out.String())
+				}
+			}
+			for _, n := range tt.not {
+				if strings.Contains(out.String(), n) {
+					t.Errorf("help has %q:\n%s", n, out.String())
+				}
+			}
+		})
+	}
+}
+
 func TestPositionalArgs(t *testing.T) {
 	for use, want := range map[string][2]int{
 		"list":                {0, 0},
