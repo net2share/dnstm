@@ -271,8 +271,8 @@ Check for and install updates to dnstm and transport binaries.
 dnstm update                           # List available updates
 dnstm update --check                   # Same: check only, don't install
 dnstm update --force                   # Install the available updates
-dnstm update --self                    # Only update dnstm itself
-dnstm update --binaries                # Only update transport binaries
+dnstm update --self                    # Only dnstm itself (add --force to install)
+dnstm update --binaries                # Only transport binaries (add --force to install)
 ```
 
 | Flag         | Description                                        |
