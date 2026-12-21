@@ -464,9 +464,9 @@ func addTunnelNonInteractive(ctx *actions.Context, cfg *config.Config) error {
 	return createTunnel(ctx, tunnelCfg, cfg)
 }
 
-// promptModeSwitch prompts the user to switch from single to multi mode when adding a second tunnel.
-// Returns true if mode was switched, false if user declined.
-func promptModeSwitch(ctx *actions.Context, cfg *config.Config, newTunnel *config.TunnelConfig) (bool, error) {
+// confirmModeSwitch asks whether to switch from single to multi mode when
+// adding a second tunnel. Returns true if the user agreed.
+func confirmModeSwitch(cfg *config.Config, newTunnel *config.TunnelConfig) (bool, error) {
 	existingTunnel := cfg.Tunnels[0].Tag
 
 	confirm, err := tui.RunConfirm(tui.ConfirmConfig{
@@ -492,23 +492,29 @@ func promptModeSwitch(ctx *actions.Context, cfg *config.Config, newTunnel *confi
 			return false, fmt.Errorf("cannot switch to multi mode: new tunnel '%s' and existing tunnel '%s' share domain '%s'", newTunnel.Tag, t.Tag, newTunnel.Domain)
 		}
 	}
+	return true, nil
+}
 
+// switchToMultiForAdd switches to multi mode as one transaction and reloads
+// cfg with the result (units were regenerated).
+func switchToMultiForAdd(ctx *actions.Context, cfg *config.Config) error {
 	r, err := router.New(cfg)
 	if err != nil {
-		return false, fmt.Errorf("failed to create router: %w", err)
+		return fmt.Errorf("failed to create router: %w", err)
 	}
-
 	err = changeServices(ctx,
 		func() error { return r.SwitchMode("multi") },
 		func() []string { return servicesToRun(cfg) },
 	)
 	if err != nil {
-		return false, fmt.Errorf("failed to switch mode: %w", err)
+		return err
 	}
-
-	_ = tui.ShowMessage(tui.AppMessage{Type: "info", Message: "Switched to multi mode!"})
-
-	return true, nil
+	newCfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("failed to reload config after mode switch: %w", err)
+	}
+	*cfg = *newCfg
+	return nil
 }
 
 func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *config.Config) error {
@@ -524,20 +530,14 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 
 	// Check if we need to switch to multi mode
 	// This happens when adding a second tunnel while in single mode
+	switchToMulti := false
 	if cfg.IsSingleMode() && len(cfg.Tunnels) > 0 {
 		if ctx.IsInteractive {
-			switchedMode, err := promptModeSwitch(ctx, cfg, tunnelCfg)
+			ok, err := confirmModeSwitch(cfg, tunnelCfg)
 			if err != nil {
 				return err
 			}
-			if switchedMode {
-				// Reload config after mode switch (services were regenerated)
-				newCfg, err := config.Load()
-				if err != nil {
-					return fmt.Errorf("failed to reload config after mode switch: %w", err)
-				}
-				*cfg = *newCfg
-			}
+			switchToMulti = ok
 		} else if cfg.Route.Active != "" {
 			// Non-interactive mode: just inform the user
 			existingTunnel := cfg.Route.Active
@@ -552,6 +552,14 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 		ctx.Output.BeginProgress(fmt.Sprintf("Add Tunnel: %s", tunnelCfg.Tag))
 	} else {
 		ctx.Output.Println()
+	}
+
+	if switchToMulti {
+		ctx.Output.Info("Switching to multi-tunnel mode...")
+		if err := switchToMultiForAdd(ctx, cfg); err != nil {
+			return failProgress(ctx, fmt.Errorf("failed to switch mode: %w", err))
+		}
+		ctx.Output.Status("Switched to multi-tunnel mode")
 	}
 
 	totalSteps := 6

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -10,6 +11,8 @@ import (
 	"time"
 
 	"github.com/net2share/dnstm/internal/actions"
+	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
 )
 
@@ -18,20 +21,41 @@ import (
 // service has forked, so a crash on bind shows up only afterwards.
 var healthCheckDelay = 3 * time.Second
 
+// heldSignals are held while dnstm changes services. An SSH session
+// carried by a tunnel being switched may drop midway (SIGHUP), and stopping
+// halfway would leave nothing on port 53.
+var heldSignals = []os.Signal{syscall.SIGHUP, syscall.SIGPIPE, os.Interrupt, syscall.SIGTERM, syscall.SIGQUIT}
+
+// Seams for tests: the real snapshot and service state touch the system.
+var (
+	takeStateSnapshot = func() (stateSnapshot, error) { return takeSnapshot() }
+	isServiceActive   = service.IsServiceActive
+	loadConfig        = config.Load
+)
+
+// stateSnapshot is a recorded config and service state that can be put back.
+type stateSnapshot interface {
+	restore() error
+	runningUnits() []string
+}
+
 // changeServices runs change, which may stop, rewrite and start dnstm's
 // services, as one transaction. If change fails, or a service named by
 // mustRun (evaluated after change) is not running healthCheckDelay later,
 // the config, unit files and service states are restored to what they were.
+// A change that fails with router.ErrNotApplied touched nothing and is not
+// restored. The firewall is not restored: every mode needs port 53 open.
 func changeServices(ctx *actions.Context, change func() error, mustRun func() []string) error {
-	// An SSH session carried by a tunnel being switched may drop midway;
-	// stopping halfway would leave nothing on port 53.
-	defer holdSignals(syscall.SIGHUP, syscall.SIGPIPE, os.Interrupt, syscall.SIGTERM)()
+	defer holdSignals(heldSignals...)()
 
-	snap, err := takeSnapshot()
+	snap, err := takeStateSnapshot()
 	if err != nil {
 		return fmt.Errorf("failed to record the current state: %w", err)
 	}
 	err = change()
+	if errors.Is(err, router.ErrNotApplied) {
+		return err
+	}
 	if err == nil {
 		err = checkRunning(mustRun())
 	}
@@ -39,11 +63,22 @@ func changeServices(ctx *actions.Context, change func() error, mustRun func() []
 		return nil
 	}
 
+	ctx.Output.Info("Restoring the previous state...")
 	restoreErr := snap.restore()
-	// The failed change modified the in-memory config; drop it.
-	_ = ctx.Reload()
+	if restoreErr == nil {
+		restoreErr = checkRunning(snap.runningUnits())
+	}
+	// The failed change modified the in-memory config; reload it in place so
+	// every holder of the pointer sees the restored one.
+	if fresh, loadErr := loadConfig(); loadErr == nil {
+		if ctx.Config != nil {
+			*ctx.Config = *fresh
+		} else {
+			ctx.Config = fresh
+		}
+	}
 	if restoreErr != nil {
-		return fmt.Errorf("%w; restoring the previous state was incomplete: %v", err, restoreErr)
+		return fmt.Errorf("%w\nrestoring the previous state was incomplete: %v\nfix the cause, then run 'dnstm router start'", err, restoreErr)
 	}
 	return fmt.Errorf("%w (previous state restored)", err)
 }
@@ -57,7 +92,7 @@ func checkRunning(names []string) error {
 	time.Sleep(healthCheckDelay)
 	var down []string
 	for _, name := range names {
-		if !service.IsServiceActive(name) {
+		if !isServiceActive(name) {
 			down = append(down, name)
 		}
 	}
@@ -67,29 +102,56 @@ func checkRunning(names []string) error {
 	return nil
 }
 
-// holdSignals routes sigs to a private channel that is drained and discarded
-// until the returned function is called, so they neither terminate dnstm
-// midway through a change nor interfere with handlers registered elsewhere
-// (the TUI's). The commands dnstm runs during a change are started in their
-// own process group (syscmd), so terminal signals do not reach them either.
+// holdSignals delays sigs until the returned function is called, so they
+// cannot terminate dnstm midway through a change. The first one received
+// (other than SIGPIPE, which only makes writes fail) is delivered again on
+// release, so Ctrl-C, SIGTERM or a hangup still take effect once the change
+// is complete. Handlers registered elsewhere (the TUI's) still receive the
+// signals as they arrive. The commands dnstm runs are started in their own
+// process group (syscmd), so terminal signals do not reach them.
 func holdSignals(sigs ...os.Signal) (release func()) {
 	ch := make(chan os.Signal, 8)
 	signal.Notify(ch, sigs...)
+
+	var mu sync.Mutex
+	var first os.Signal
+	note := func(s os.Signal) {
+		mu.Lock()
+		if first == nil && s != syscall.SIGPIPE {
+			first = s
+		}
+		mu.Unlock()
+	}
 	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
 	go func() {
+		defer wg.Done()
 		for {
 			select {
-			case <-ch:
+			case s := <-ch:
+				note(s)
 			case <-done:
 				return
 			}
 		}
 	}()
+
 	var once sync.Once
 	return func() {
 		once.Do(func() {
 			signal.Stop(ch)
 			close(done)
+			wg.Wait()
+			for len(ch) > 0 {
+				note(<-ch)
+			}
+			mu.Lock()
+			s := first
+			mu.Unlock()
+			if sig, ok := s.(syscall.Signal); ok {
+				_ = syscall.Kill(os.Getpid(), sig)
+			}
 		})
 	}
 }

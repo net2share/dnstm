@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"math/rand"
 	"net"
-	"os/exec"
 	"strconv"
 	"strings"
 
 	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/service"
+	"github.com/net2share/dnstm/internal/syscmd"
 )
 
 const (
@@ -118,7 +118,7 @@ func IsMicrosocksRunning() bool {
 // Debian/Ubuntu use "nogroup", RHEL/Fedora use "nobody".
 func getNobodyGroup() string {
 	// Check if nogroup exists (Debian/Ubuntu)
-	out, err := exec.Command("getent", "group", "nogroup").Output()
+	out, err := syscmd.Command("getent", "group", "nogroup").Output()
 	if err == nil && strings.HasPrefix(string(out), "nogroup:") {
 		return "nogroup"
 	}
@@ -130,9 +130,6 @@ func getNobodyGroup() string {
 func UninstallMicrosocks() error {
 	if service.IsServiceActive(MicrosocksServiceName) {
 		service.StopService(MicrosocksServiceName)
-	}
-	if service.IsServiceEnabled(MicrosocksServiceName) {
-		service.DisableService(MicrosocksServiceName)
 	}
 	service.RemoveService(MicrosocksServiceName)
 	// Note: We don't remove the binary as it's managed by the binary manager

@@ -70,10 +70,8 @@ func (r *Router) startSingleMode() error {
 
 	// A DNS router left from multi mode would hold port 53 and come back
 	// at boot.
-	if r.dnsrouter.IsServiceInstalled() {
-		if err := r.dnsrouter.Stop(); err != nil {
-			return fmt.Errorf("failed to stop DNS router: %w", err)
-		}
+	if err := r.stopStrayRouter(); err != nil {
+		return err
 	}
 
 	allowPort53()
@@ -179,11 +177,13 @@ func (r *Router) IsRunning() bool {
 // Restart restarts all services based on current mode. A failure to stop
 // one service does not keep the others from starting.
 func (r *Router) Restart() error {
+	// Stop errors matter only if the start then fails (a unit that could
+	// not be stopped may still hold the port).
 	stopErr := r.Stop()
 	if err := r.Start(); err != nil {
 		return errors.Join(err, stopErr)
 	}
-	return stopErr
+	return nil
 }
 
 // AddTunnel adds a new tunnel.

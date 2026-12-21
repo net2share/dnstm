@@ -211,6 +211,18 @@ func (s *systemSnapshot) restore() error {
 }
 
 // restoreOrder lists unit names with the DNS router last.
+// runningUnits returns the units that were running when the snapshot was
+// taken.
+func (s *systemSnapshot) runningUnits() []string {
+	var names []string
+	for _, name := range restoreOrder(s.units) {
+		if s.units[name].active {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 func restoreOrder(units map[string]unitState) []string {
 	names := make([]string, 0, len(units))
 	for name := range units {

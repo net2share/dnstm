@@ -14,7 +14,16 @@ import (
 // Mode and tunnel switches resolve everything they need (backends, bind
 // addresses, the external IP) before they stop anything, and return on the
 // first failure. They do not roll back themselves: callers run them inside a
-// snapshot of the config and services and restore it on error.
+// snapshot of the config and services and restore it on error. A failure
+// before anything was touched wraps ErrNotApplied, so there is nothing to
+// restore.
+
+// ErrNotApplied marks a switch that failed before changing anything.
+var ErrNotApplied = errors.New("nothing was changed")
+
+func notApplied(err error) error {
+	return fmt.Errorf("%w (%w)", err, ErrNotApplied)
+}
 
 // SwitchMode switches the operating mode of dnstm.
 func (r *Router) SwitchMode(newMode string) error {
@@ -28,7 +37,7 @@ func (r *Router) SwitchMode(newMode string) error {
 	case "multi":
 		return r.switchToMultiMode()
 	default:
-		return fmt.Errorf("unknown mode: %s", newMode)
+		return notApplied(fmt.Errorf("unknown mode: %s", newMode))
 	}
 }
 
@@ -52,15 +61,13 @@ func (r *Router) switchToSingleMode() error {
 	if active != "" {
 		var err error
 		if unit, err = r.prepareUnit(active, ServiceModeSingle); err != nil {
-			return err
+			return notApplied(err)
 		}
 	}
 
 	// Stop the DNS router (Stop also disables it) and every tunnel.
-	if r.dnsrouter.IsServiceInstalled() {
-		if err := r.dnsrouter.Stop(); err != nil {
-			return fmt.Errorf("failed to stop DNS router: %w", err)
-		}
+	if err := r.stopStrayRouter(); err != nil {
+		return err
 	}
 	for tag, tunnel := range r.tunnels {
 		if err := tunnel.Stop(); err != nil {
@@ -101,7 +108,7 @@ func (r *Router) switchToMultiMode() error {
 	domains := make(map[string]string)
 	for _, t := range r.config.Tunnels {
 		if existing, ok := domains[t.Domain]; ok {
-			return fmt.Errorf("cannot switch to multi-mode: tunnels '%s' and '%s' share the same domain '%s'", existing, t.Tag, t.Domain)
+			return notApplied(fmt.Errorf("cannot switch to multi-mode: tunnels '%s' and '%s' share the same domain '%s'", existing, t.Tag, t.Domain))
 		}
 		domains[t.Domain] = t.Tag
 	}
@@ -110,12 +117,16 @@ func (r *Router) switchToMultiMode() error {
 	for _, t := range r.config.Tunnels {
 		u, err := r.prepareUnit(t.Tag, ServiceModeMulti)
 		if err != nil {
-			return err
+			return notApplied(err)
 		}
 		units = append(units, u)
 	}
 
-	// Stop the single-mode tunnel so the DNS router can take port 53.
+	// Stop the single-mode tunnel (and a stray DNS router) so the DNS router
+	// can take port 53.
+	if err := r.stopStrayRouter(); err != nil {
+		return err
+	}
 	for tag, tunnel := range r.tunnels {
 		if err := tunnel.Stop(); err != nil {
 			return fmt.Errorf("failed to stop tunnel %s: %w", tag, err)
@@ -168,12 +179,12 @@ func (r *Router) switchToMultiMode() error {
 // the tunnel that is already active restarts it if it is not running.
 func (r *Router) SwitchActiveTunnel(tag string) error {
 	if !r.config.IsSingleMode() {
-		return fmt.Errorf("switch is only available in single mode; use 'dnstm router mode single' first")
+		return notApplied(fmt.Errorf("switch is only available in single mode; use 'dnstm router mode single' first"))
 	}
 
 	newTunnel, ok := r.tunnels[tag]
 	if !ok {
-		return fmt.Errorf("tunnel '%s' does not exist", tag)
+		return notApplied(fmt.Errorf("tunnel '%s' does not exist", tag))
 	}
 	current := r.config.Route.Active
 	if current == tag && newTunnel.IsActive() {
@@ -182,16 +193,20 @@ func (r *Router) SwitchActiveTunnel(tag string) error {
 
 	newUnit, err := r.prepareUnit(tag, ServiceModeSingle)
 	if err != nil {
-		return err
+		return notApplied(err)
 	}
 	var oldUnit *pendingUnit
 	if current != tag && r.config.GetTunnelByTag(current) != nil {
 		if oldUnit, err = r.prepareUnit(current, ServiceModeMulti); err != nil {
-			return err
+			return notApplied(err)
 		}
 	}
 
-	// Rebinding the old tunnel to loopback stops it and frees port 53.
+	if err := r.stopStrayRouter(); err != nil {
+		return err
+	}
+	// Rewriting a unit stops its tunnel first (also one in a crash loop), so
+	// rebinding the old tunnel to loopback frees port 53.
 	if oldUnit != nil {
 		if err := oldUnit.write(); err != nil {
 			return err
@@ -223,6 +238,18 @@ func (r *Router) SwitchActiveTunnel(tag string) error {
 	// Start also enables the systemd service.
 	if err := newTunnel.Start(); err != nil {
 		return fmt.Errorf("failed to start tunnel %s: %w", tag, err)
+	}
+	return nil
+}
+
+// stopStrayRouter stops (and disables) a DNS router that is installed
+// while a switch needs port 53 for something else, or is about to restart it.
+func (r *Router) stopStrayRouter() error {
+	if !r.dnsrouter.IsServiceInstalled() {
+		return nil
+	}
+	if err := r.dnsrouter.Stop(); err != nil {
+		return fmt.Errorf("failed to stop DNS router: %w", err)
 	}
 	return nil
 }
@@ -268,6 +295,9 @@ func waitForPort53() error {
 	ip, _ := network.GetExternalIP()
 	if holders := network.PortHolders(53, ip); holders != "" {
 		return fmt.Errorf("port 53 is in use by %s; stop it and try again", holders)
+	}
+	if err := network.CheckUDPPort(53); err != nil {
+		return fmt.Errorf("port 53 is not available: %w", err)
 	}
 	return fmt.Errorf("port 53 is not available")
 }

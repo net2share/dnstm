@@ -4,10 +4,11 @@ import "testing"
 
 func TestProcessNames(t *testing.T) {
 	cases := map[string]string{
-		`users:(("systemd-resolve",pid=581,fd=14))`:             "(systemd-resolve)",
-		`users:(("dnsmasq",pid=1,fd=4),("dnsmasq",pid=2,fd=4))`: "(dnsmasq, dnsmasq)",
-		`users:(("dnstm",pid=900,fd=7)) ino:123`:                "(dnstm)",
-		``:                                                      "",
+		`users:(("systemd-resolve",pid=581,fd=14))`:                "(systemd-resolve)",
+		`users:(("dnsmasq",pid=1,fd=4),("dnsmasq",pid=2,fd=4))`:    "(dnsmasq)",
+		`users:(("named",pid=1,fd=4),("tmux: server",pid=2,fd=4))`: "(named, tmux: server)",
+		`users:(("dnstm",pid=900,fd=7)) ino:123`:                   "(dnstm)",
+		``:                                                         "",
 	}
 	for in, want := range cases {
 		if got := processNames(in); got != want {
@@ -23,7 +24,11 @@ func TestConflicts(t *testing.T) {
 	}{
 		{"0.0.0.0:53", "203.0.113.5", true},
 		{"*:53", "203.0.113.5", true},
-		{"[::]:53", "203.0.113.5", true},
+		{"[::]:53", "203.0.113.5", false}, // IPv6-only wildcard
+		{"[::]:53", "2001:db8::5", true},
+		{"0.0.0.0:53", "2001:db8::5", false},
+		{"[::ffff:203.0.113.5]:53", "203.0.113.5", true},
+		{"[fe80::1%eth0]:53", "203.0.113.5", false},
 		{"203.0.113.5:53", "203.0.113.5", true},
 		{"127.0.0.53%lo:53", "203.0.113.5", false},
 		{"127.0.0.1:53", "203.0.113.5", false},

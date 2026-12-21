@@ -3,7 +3,6 @@ package service
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -205,14 +204,14 @@ func IsServiceInstalled(serviceName string) bool {
 
 // GetServiceStatus returns the systemctl status output for a service.
 func GetServiceStatus(serviceName string) (string, error) {
-	cmd := exec.Command("systemctl", "status", serviceName, "--no-pager", "-l")
+	cmd := syscmd.Command("systemctl", "status", serviceName, "--no-pager", "-l")
 	output, err := cmd.CombinedOutput()
 	return string(output), err
 }
 
 // GetServiceLogs returns recent logs for a service.
 func GetServiceLogs(serviceName string, lines int) (string, error) {
-	cmd := exec.Command("journalctl", "-u", serviceName, "-n", fmt.Sprintf("%d", lines), "--no-pager")
+	cmd := syscmd.Command("journalctl", "-u", serviceName, "-n", fmt.Sprintf("%d", lines), "--no-pager")
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("failed to get logs: %w", err)
@@ -237,23 +236,23 @@ func SetServicePermissions(user, group string, privateKeyFile, publicKeyFile, co
 	ownership := user + ":" + group
 
 	if privateKeyFile != "" {
-		if err := exec.Command("chown", ownership, privateKeyFile).Run(); err != nil {
+		if err := syscmd.Command("chown", ownership, privateKeyFile).Run(); err != nil {
 			return fmt.Errorf("failed to chown private key: %w", err)
 		}
-		if err := exec.Command("chmod", "600", privateKeyFile).Run(); err != nil {
+		if err := syscmd.Command("chmod", "600", privateKeyFile).Run(); err != nil {
 			return fmt.Errorf("failed to chmod private key: %w", err)
 		}
 	}
 	if publicKeyFile != "" {
-		if err := exec.Command("chown", ownership, publicKeyFile).Run(); err != nil {
+		if err := syscmd.Command("chown", ownership, publicKeyFile).Run(); err != nil {
 			return fmt.Errorf("failed to chown public key: %w", err)
 		}
-		if err := exec.Command("chmod", "644", publicKeyFile).Run(); err != nil {
+		if err := syscmd.Command("chmod", "644", publicKeyFile).Run(); err != nil {
 			return fmt.Errorf("failed to chmod public key: %w", err)
 		}
 	}
 
-	if err := exec.Command("chown", "-R", ownership, configDir).Run(); err != nil {
+	if err := syscmd.Command("chown", "-R", ownership, configDir).Run(); err != nil {
 		return fmt.Errorf("failed to chown config directory: %w", err)
 	}
 

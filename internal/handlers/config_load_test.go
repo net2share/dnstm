@@ -4,9 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"syscall"
 	"testing"
-	"time"
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/transport"
@@ -164,17 +162,6 @@ func TestServicesToRun(t *testing.T) {
 	if got := servicesToRun(cfg); len(got) != 0 {
 		t.Errorf("single without active: %v", got)
 	}
-}
-
-func TestHoldSignals(t *testing.T) {
-	release := holdSignals(syscall.SIGHUP)
-	// Held: delivering the signal must not terminate the test process.
-	if err := syscall.Kill(os.Getpid(), syscall.SIGHUP); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(50 * time.Millisecond)
-	release()
-	release() // idempotent
 }
 
 func TestGeneratedTunnelFiles(t *testing.T) {

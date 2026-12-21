@@ -392,7 +392,6 @@ func applyLoadedConfig(ctx *actions.Context, newCfg *config.Config, plans map[st
 		tag := strings.TrimPrefix(name, router.ServicePrefix)
 		_ = service.StopService(name)
 		if newCfg.GetTunnelByTag(tag) == nil {
-			_ = service.DisableService(name)
 			if err := service.RemoveService(name); err != nil {
 				return fmt.Errorf("failed to remove service for %s: %w", tag, err)
 			}

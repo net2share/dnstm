@@ -348,26 +348,21 @@ func isPrivateIP(ip net.IP) bool {
 
 // IsUDPPortAvailable checks if a UDP port is available for binding on the external IP.
 func IsUDPPortAvailable(port int) bool {
-	// Try to bind on external IP first (for single mode)
-	externalIP, err := GetExternalIP()
-	if err == nil {
-		addr := fmt.Sprintf("%s:%d", externalIP, port)
-		conn, err := net.ListenPacket("udp", addr)
-		if err != nil {
-			return false
-		}
-		conn.Close()
-		return true
-	}
+	return CheckUDPPort(port) == nil
+}
 
-	// Fall back to checking 0.0.0.0
+// CheckUDPPort binds the UDP port on the external IP (on all addresses if
+// there is none) and returns the bind error, if any.
+func CheckUDPPort(port int) error {
 	addr := fmt.Sprintf(":%d", port)
+	if externalIP, err := GetExternalIP(); err == nil {
+		addr = net.JoinHostPort(externalIP, fmt.Sprint(port))
+	}
 	conn, err := net.ListenPacket("udp", addr)
 	if err != nil {
-		return false
+		return err
 	}
-	conn.Close()
-	return true
+	return conn.Close()
 }
 
 // WaitForPortAvailable waits for a UDP port to become available.
@@ -411,16 +406,25 @@ func PortHolders(port int, ip string) string {
 }
 
 // conflicts reports whether a listening address from ss (such as
-// 0.0.0.0:53, *:53, [::]:53 or 127.0.0.53%lo:53) blocks binding ip.
+// 0.0.0.0:53, *:53, [::]:53 or 127.0.0.53%lo:53) blocks binding ip. ss
+// prints a dual-stack wildcard as "*" and an IPv6-only one as "[::]", which
+// does not block an IPv4 address; a v4-mapped address blocks its IPv4 one.
 func conflicts(local, ip string) bool {
 	host := local
 	if i := strings.LastIndex(local, ":"); i >= 0 {
 		host = local[:i]
 	}
 	host, _, _ = strings.Cut(strings.Trim(host, "[]"), "%")
+	host = strings.TrimPrefix(host, "::ffff:")
+	target := net.ParseIP(ip)
+	v4 := target != nil && target.To4() != nil
 	switch host {
-	case "*", "0.0.0.0", "::":
+	case "*":
 		return true
+	case "0.0.0.0":
+		return ip == "" || v4
+	case "::":
+		return ip == "" || !v4
 	}
 	return ip == "" || host == ip
 }
@@ -429,9 +433,11 @@ func conflicts(local, ip string) bool {
 // as users:(("systemd-resolve",pid=581,fd=14)).
 func processNames(users string) string {
 	var names []string
+	seen := make(map[string]bool)
 	for _, part := range strings.Split(users, "((")[1:] {
 		for _, p := range strings.Split(part, "),(") {
-			if name, _, ok := strings.Cut(strings.TrimPrefix(p, "\""), "\""); ok && name != "" {
+			if name, _, ok := strings.Cut(strings.TrimPrefix(p, "\""), "\""); ok && name != "" && !seen[name] {
+				seen[name] = true
 				names = append(names, name)
 			}
 		}
