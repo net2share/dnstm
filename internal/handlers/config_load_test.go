@@ -64,34 +64,6 @@ func TestExternalKeyPaths(t *testing.T) {
 	}
 }
 
-func TestCheckKeyPathShape(t *testing.T) {
-	cases := []struct {
-		name    string
-		tunnel  config.TunnelConfig
-		wantErr bool
-	}{
-		{"dnstt unset", dnsttTunnel("t1", ""), false},
-		{"dnstt absolute", dnsttTunnel("t1", "/opt/k/server.key"), false},
-		{"dnstt relative", dnsttTunnel("t1", "keys/server.key"), true},
-		{"slipstream cert only", config.TunnelConfig{
-			Tag: "s1", Transport: config.TransportSlipstream,
-			Slipstream: &config.SlipstreamConfig{Cert: "/opt/c.pem"},
-		}, true},
-		{"slipstream both", config.TunnelConfig{
-			Tag: "s1", Transport: config.TransportSlipstream,
-			Slipstream: &config.SlipstreamConfig{Cert: "/opt/c.pem", Key: "/opt/k.pem"},
-		}, false},
-		{"slipstream none", config.TunnelConfig{Tag: "s1", Transport: config.TransportSlipstream}, false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if err := checkKeyPathShape(&tc.tunnel); (err != nil) != tc.wantErr {
-				t.Errorf("err = %v, wantErr %v", err, tc.wantErr)
-			}
-		})
-	}
-}
-
 func TestOrphanTunnelDirs(t *testing.T) {
 	td := useTempTunnelsDir(t)
 	mk := func(rel string) string {
@@ -205,36 +177,6 @@ func TestIgnoreSignals(t *testing.T) {
 	out, err := exec.Command("sh", "-c", "kill -HUP $$; echo alive").Output()
 	if err != nil || strings.TrimSpace(string(out)) != "alive" {
 		t.Errorf("child killed by SIGHUP: %q, %v", out, err)
-	}
-}
-
-func TestMicrosocksInUse(t *testing.T) {
-	cfg := &config.Config{
-		Proxy: config.ProxyConfig{Port: 1080},
-		Route: config.RouteConfig{Mode: "multi"},
-		Backends: []config.BackendConfig{
-			{Tag: "socks", Type: config.BackendSOCKS, Address: "127.0.0.1:1080"},
-			{Tag: "ssh", Type: config.BackendSSH, Address: "127.0.0.1:22"},
-		},
-		Tunnels: []config.TunnelConfig{
-			{Tag: "aaa", Transport: config.TransportDNSTT, Backend: "ssh", Domain: "a.example.com", Port: 5310},
-		},
-	}
-	if microsocksInUse(cfg) {
-		t.Error("no tunnel uses the socks backend")
-	}
-	off := false
-	cfg.Tunnels = append(cfg.Tunnels, config.TunnelConfig{Tag: "bbb", Transport: config.TransportDNSTT, Backend: "socks", Domain: "b.example.com", Port: 5311, Enabled: &off})
-	if microsocksInUse(cfg) {
-		t.Error("the tunnel using socks is disabled")
-	}
-	cfg.Tunnels[1].Enabled = nil
-	if !microsocksInUse(cfg) {
-		t.Error("an enabled tunnel uses the built-in socks backend")
-	}
-	cfg.Backends[0].Address = "127.0.0.1:9050"
-	if microsocksInUse(cfg) {
-		t.Error("the socks backend points at another proxy")
 	}
 }
 

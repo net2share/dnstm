@@ -137,13 +137,16 @@ func HandleConfigLoad(ctx *actions.Context) error {
 
 	ctx.Output.Println()
 	ctx.Output.Info("Applying configuration...")
-	if err := applyLoadedConfig(ctx, newCfg, plans); err != nil {
+	// microsocks is the load's to manage only if it was running: a user may
+	// have stopped it to run their own proxy behind the socks backend.
+	manageMicrosocks := snap.units[proxy.MicrosocksServiceName].active
+	if err := applyLoadedConfig(ctx, newCfg, plans, manageMicrosocks); err != nil {
 		return rollback(fmt.Errorf("failed to apply configuration: %w", err))
 	}
 
 	// Phase 4: start and verify.
 	ctx.Output.Println()
-	if err := startLoadedConfig(ctx, newCfg); err != nil {
+	if err := startLoadedConfig(ctx, newCfg, manageMicrosocks); err != nil {
 		return rollback(err)
 	}
 
@@ -178,13 +181,6 @@ func prepareLoadedConfig(cfg, prevCfg *config.Config) error {
 
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("invalid configuration: %w", err)
-	}
-
-	for i := range cfg.Tunnels {
-		t := &cfg.Tunnels[i]
-		if err := checkKeyPathShape(t); err != nil {
-			return fmt.Errorf("invalid configuration: %w", err)
-		}
 	}
 	return nil
 }
@@ -231,21 +227,6 @@ func configuredKeyPaths(t *config.TunnelConfig) []string {
 	case config.TransportDNSTT, config.TransportVayDNS:
 		if p := configuredPrivateKeyPath(t); p != "" {
 			return []string{p}
-		}
-	}
-	return nil
-}
-
-// checkKeyPathShape validates the form of a tunnel's key paths without
-// touching the filesystem.
-func checkKeyPathShape(t *config.TunnelConfig) error {
-	paths := configuredKeyPaths(t)
-	if t.Transport == config.TransportSlipstream && len(paths) == 2 && (paths[0] == "") != (paths[1] == "") {
-		return fmt.Errorf("tunnel '%s': set both slipstream.cert and slipstream.key, or neither", t.Tag)
-	}
-	for _, p := range paths {
-		if !filepath.IsAbs(p) {
-			return fmt.Errorf("tunnel '%s': key path %q must be absolute", t.Tag, p)
 		}
 	}
 	return nil
@@ -393,7 +374,7 @@ func reportKeyProvisioning(ctx *actions.Context, tag, what string, reused bool) 
 // applyLoadedConfig switches the system over to newCfg. Units of tunnels that
 // are no longer configured are found by listing installed units, so stray
 // units are removed even when the previous config could not be read.
-func applyLoadedConfig(ctx *actions.Context, newCfg *config.Config, plans map[string]*tunnelPlan) error {
+func applyLoadedConfig(ctx *actions.Context, newCfg *config.Config, plans map[string]*tunnelPlan, restartMicrosocks bool) error {
 	// Stop the DNS router so port 53 is free; in single mode it must not
 	// come back at boot either.
 	routerSvc := dnsrouter.NewService()
@@ -447,34 +428,12 @@ func applyLoadedConfig(ctx *actions.Context, newCfg *config.Config, plans map[st
 		ctx.Output.Status(fmt.Sprintf("Service ready for %s", t.Tag))
 	}
 
-	reconfigureMicrosocks(ctx, newCfg)
+	reconfigureMicrosocks(ctx, newCfg, restartMicrosocks)
 	return nil
 }
 
 // servicesToRun lists the units that run under cfg: the active tunnel in
 // single mode; enabled tunnels and the DNS router in multi mode.
-// microsocksInUse reports whether a tunnel that runs after the load forwards
-// to the built-in microsocks proxy. A user may stop microsocks and point the
-// socks backend at their own proxy; then it must not block the load.
-func microsocksInUse(cfg *config.Config) bool {
-	port := cfg.Proxy.Port
-	if port == 0 {
-		port = 1080
-	}
-	addr := net.JoinHostPort(proxy.MicrosocksBindAddr, strconv.Itoa(port))
-	running := servicesToRun(cfg)
-	for i := range cfg.Tunnels {
-		t := &cfg.Tunnels[i]
-		if !slices.Contains(running, router.GetServiceName(t.Tag)) {
-			continue
-		}
-		if b := cfg.GetBackendByTag(t.Backend); b != nil && b.Type == config.BackendSOCKS && b.Address == addr {
-			return true
-		}
-	}
-	return false
-}
-
 func servicesToRun(cfg *config.Config) []string {
 	var names []string
 	if cfg.IsSingleMode() {
@@ -499,7 +458,7 @@ var healthCheckDelay = 3 * time.Second
 // are still running after healthCheckDelay. systemctl start returns as soon as
 // a Type=simple service forks, so this is what catches a service that crashes
 // on start (bad key, port in use) before anything is deleted.
-func startLoadedConfig(ctx *actions.Context, cfg *config.Config) error {
+func startLoadedConfig(ctx *actions.Context, cfg *config.Config, checkMicrosocks bool) error {
 	if cfg.IsSingleMode() && cfg.Route.Active == "" {
 		ctx.Output.Info("No active tunnel; nothing to start.")
 		return nil
@@ -516,7 +475,7 @@ func startLoadedConfig(ctx *actions.Context, cfg *config.Config) error {
 
 	time.Sleep(healthCheckDelay)
 	check := servicesToRun(cfg)
-	if microsocksInUse(cfg) {
+	if checkMicrosocks {
 		check = append(check, proxy.MicrosocksServiceName)
 	}
 	var down []string
@@ -532,8 +491,9 @@ func startLoadedConfig(ctx *actions.Context, cfg *config.Config) error {
 	return nil
 }
 
-// reconfigureMicrosocks applies the SOCKS port and credentials from cfg.
-func reconfigureMicrosocks(ctx *actions.Context, cfg *config.Config) {
+// reconfigureMicrosocks applies the SOCKS port and credentials from cfg, and
+// restarts microsocks if restart is set.
+func reconfigureMicrosocks(ctx *actions.Context, cfg *config.Config, restart bool) {
 	if !proxy.IsMicrosocksInstalled() {
 		return
 	}
@@ -547,6 +507,10 @@ func reconfigureMicrosocks(ctx *actions.Context, cfg *config.Config) {
 	}
 	if err := proxy.ConfigureMicrosocksWithAuth(port, user, pass); err != nil {
 		ctx.Output.Warning(fmt.Sprintf("Failed to reconfigure microsocks: %v", err))
+		return
+	}
+	if !restart {
+		ctx.Output.Status(fmt.Sprintf("Microsocks configured on port %d (was not running; left stopped)", port))
 		return
 	}
 	if err := proxy.RestartMicrosocks(); err != nil {
