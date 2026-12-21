@@ -412,6 +412,11 @@ func provisionTunnelKeys(ctx *actions.Context, cfg *config.Config, plans map[str
 			}
 			reportKeyProvisioning(ctx, t.Tag, "keys", reused)
 		}
+		// The builder hands the directory over too, but a load that fails
+		// before then must not leave a new key the service cannot read.
+		if err := system.ChownDirToDnstm(plan.dir); err != nil {
+			return created, fmt.Errorf("tunnel '%s': failed to set key ownership: %w", t.Tag, err)
+		}
 	}
 	return created, nil
 }
