@@ -104,10 +104,6 @@ func TestConfigSerialization(t *testing.T) {
 
 	// Create a complex config
 	cfg := &config.Config{
-		Log: config.LogConfig{
-			Level:  "debug",
-			Output: "file",
-		},
 		Listen: config.ListenConfig{
 			Address: "0.0.0.0:53",
 		},
@@ -181,10 +177,6 @@ func TestConfigSerialization(t *testing.T) {
 	}
 
 	// Verify all fields
-	if loaded.Log.Level != "debug" {
-		t.Errorf("Log.Level = %q, want 'debug'", loaded.Log.Level)
-	}
-
 	if loaded.Route.Mode != "multi" {
 		t.Errorf("Route.Mode = %q, want 'multi'", loaded.Route.Mode)
 	}
@@ -280,11 +272,6 @@ func TestConfigApplyDefaults(t *testing.T) {
 	}
 
 	cfg.ApplyDefaults()
-
-	// Verify log defaults
-	if cfg.Log.Level != "info" {
-		t.Errorf("Log.Level = %q, want 'info'", cfg.Log.Level)
-	}
 
 	// Verify listen defaults
 	if cfg.Listen.Address != "0.0.0.0:53" {

@@ -17,14 +17,6 @@ func TestApplyDefaults(t *testing.T) {
 
 	cfg.ApplyDefaults()
 
-	// Check log defaults
-	if cfg.Log.Level != "info" {
-		t.Errorf("Log.Level = %q, want 'info'", cfg.Log.Level)
-	}
-	if cfg.Log.Timestamp == nil || !*cfg.Log.Timestamp {
-		t.Error("Log.Timestamp should default to true")
-	}
-
 	// Check listen defaults
 	if cfg.Listen.Address != "0.0.0.0:53" {
 		t.Errorf("Listen.Address = %q, want '0.0.0.0:53'", cfg.Listen.Address)
@@ -63,9 +55,6 @@ func TestApplyDefaults(t *testing.T) {
 func TestApplyDefaults_PreserveExisting(t *testing.T) {
 	enabled := false
 	cfg := &Config{
-		Log: LogConfig{
-			Level: "debug",
-		},
 		Listen: ListenConfig{
 			Address: "127.0.0.1:5353",
 		},
@@ -84,9 +73,6 @@ func TestApplyDefaults_PreserveExisting(t *testing.T) {
 	cfg.ApplyDefaults()
 
 	// Should preserve existing values
-	if cfg.Log.Level != "debug" {
-		t.Errorf("Log.Level = %q, want 'debug'", cfg.Log.Level)
-	}
 	if cfg.Listen.Address != "127.0.0.1:5353" {
 		t.Errorf("Listen.Address = %q, want '127.0.0.1:5353'", cfg.Listen.Address)
 	}

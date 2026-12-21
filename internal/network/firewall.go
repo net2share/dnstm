@@ -268,82 +268,66 @@ func ResolveListenAddress(addr string) string {
 	return fmt.Sprintf("%s:%s", externalIP, port)
 }
 
-// GetExternalIP returns the external (non-loopback, non-private) IP address.
-// Falls back to the first non-loopback IP if no external IP is found.
+// GetExternalIP returns the server's external IPv4 address: the first
+// public one, else the first private one (a cloud server behind 1:1 NAT has
+// only that), else the first in the shared CGNAT range, which overlays such
+// as Tailscale use.
 func GetExternalIP() (string, error) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		return "", fmt.Errorf("failed to get interfaces: %w", err)
 	}
-
-	var fallbackIP string
-
+	var ips []net.IP
 	for _, iface := range ifaces {
-		// Skip loopback and down interfaces
 		if iface.Flags&net.FlagLoopback != 0 || iface.Flags&net.FlagUp == 0 {
 			continue
 		}
-
 		addrs, err := iface.Addrs()
 		if err != nil {
 			continue
 		}
-
 		for _, addr := range addrs {
-			var ip net.IP
 			switch v := addr.(type) {
 			case *net.IPNet:
-				ip = v.IP
+				ips = append(ips, v.IP)
 			case *net.IPAddr:
-				ip = v.IP
+				ips = append(ips, v.IP)
 			}
-
-			// Skip loopback and IPv6 for now
-			if ip == nil || ip.IsLoopback() || ip.To4() == nil {
-				continue
-			}
-
-			// Check if it's a private IP
-			if isPrivateIP(ip) {
-				// Use as fallback if we don't find an external IP
-				if fallbackIP == "" {
-					fallbackIP = ip.String()
-				}
-				continue
-			}
-
-			// Found an external IP
-			return ip.String(), nil
 		}
 	}
-
-	// If no external IP found, use the fallback (first non-loopback IP)
-	if fallbackIP != "" {
-		return fallbackIP, nil
+	if ip := pickExternalIP(ips); ip != nil {
+		return ip.String(), nil
 	}
-
 	return "", fmt.Errorf("no suitable IP address found")
 }
 
-// isPrivateIP checks if an IP is in a private range.
-func isPrivateIP(ip net.IP) bool {
-	privateRanges := []string{
-		"10.0.0.0/8",
-		"172.16.0.0/12",
-		"192.168.0.0/16",
-		"169.254.0.0/16", // Link-local
-	}
+// cgnat is the shared address space of RFC 6598.
+var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}
 
-	for _, cidr := range privateRanges {
-		_, network, err := net.ParseCIDR(cidr)
-		if err != nil {
-			continue
-		}
-		if network.Contains(ip) {
-			return true
+// pickExternalIP chooses among a host's addresses as GetExternalIP says.
+// Loopback and IPv6 addresses are skipped.
+func pickExternalIP(ips []net.IP) net.IP {
+	var private, shared net.IP
+	for _, ip := range ips {
+		ip4 := ip.To4()
+		switch {
+		case ip4 == nil || ip4.IsLoopback():
+		case cgnat.Contains(ip4):
+			if shared == nil {
+				shared = ip4
+			}
+		case ip4.IsPrivate() || ip4.IsLinkLocalUnicast():
+			if private == nil {
+				private = ip4
+			}
+		default:
+			return ip4
 		}
 	}
-	return false
+	if private != nil {
+		return private
+	}
+	return shared
 }
 
 // IsUDPPortAvailable checks if a UDP port is available for binding on the external IP.

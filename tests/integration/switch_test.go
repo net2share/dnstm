@@ -16,7 +16,6 @@ func TestSingleMode_TunnelSwitch(t *testing.T) {
 
 	// Create base config with two tunnels
 	cfg := &config.Config{
-		Log:    config.LogConfig{Level: "info"},
 		Listen: config.ListenConfig{Address: "0.0.0.0:53"},
 		Proxy:  config.ProxyConfig{Port: 1080},
 		Backends: []config.BackendConfig{
@@ -157,7 +156,6 @@ func TestModeSwitch_ServiceRegeneration(t *testing.T) {
 
 	// Create config with two tunnels
 	cfg := &config.Config{
-		Log:    config.LogConfig{Level: "info"},
 		Listen: config.ListenConfig{Address: "0.0.0.0:53"},
 		Proxy:  config.ProxyConfig{Port: 1080},
 		Backends: []config.BackendConfig{

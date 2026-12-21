@@ -6,11 +6,6 @@
 
 ```json
 {
-  "log": {
-    "level": "info",
-    "output": "",
-    "timestamp": true
-  },
   "listen": {
     "address": "0.0.0.0:53"
   },
@@ -267,7 +262,7 @@ In multi mode, the DNS router forwards queries for the enabled tunnels' domains 
 
 `listen.address` is where the DNS router listens in multi mode (`0.0.0.0` means the server's external IP). In single mode the active tunnel binds port 53 on the external IP itself, and `listen.address` is not used.
 
-The `log` section is accepted but not used yet. Keys dnstm has no setting for are ignored; `config validate` and `config load` list them as a warning, so a misspelt key is noticed.
+Keys dnstm has no setting for are ignored; `config validate` and `config load` list them as a warning, so a misspelt key is noticed.
 
 ## Directory Structure
 

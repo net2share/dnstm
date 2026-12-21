@@ -24,15 +24,6 @@ const DefaultVayDNSQueueSize = 512
 const DefaultListenAddress = "0.0.0.0:53"
 
 func (c *Config) ApplyDefaults() {
-	// Log defaults
-	if c.Log.Level == "" {
-		c.Log.Level = "info"
-	}
-	if c.Log.Timestamp == nil {
-		t := true
-		c.Log.Timestamp = &t
-	}
-
 	// Listen defaults
 	if c.Listen.Address == "" {
 		c.Listen.Address = DefaultListenAddress
