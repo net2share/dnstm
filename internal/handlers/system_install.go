@@ -26,6 +26,9 @@ func init() {
 // HandleInstall performs system installation.
 func HandleInstall(ctx *actions.Context) error {
 	force := ctx.GetBool("force")
+	if !binary.CPUSupported() {
+		return fmt.Errorf("this CPU cannot run dnstm's 32-bit ARM builds: they need ARMv7 with VFPv3")
+	}
 	// A reinstall keeps the upgrade state: steps that failed must still run.
 	newInstall := !router.IsInitialized()
 
@@ -103,24 +106,16 @@ func HandleInstall(ctx *actions.Context) error {
 	// Status callback routes output through the context
 	statusFn := func(msg string) { ctx.Output.Status(msg) }
 
-	if err := transport.EnsureDnsttInstalledWithStatus(statusFn); err != nil {
-		return fmt.Errorf("failed to install dnstt-server: %w", err)
+	for _, bin := range transport.RequiredBinaries() {
+		if err := transport.EnsureInstalled(bin, statusFn); err != nil {
+			return err
+		}
 	}
-
-	if err := transport.EnsureSlipstreamInstalledWithStatus(statusFn); err != nil {
-		return fmt.Errorf("failed to install slipstream-server: %w", err)
-	}
-
-	if err := transport.EnsureShadowsocksInstalledWithStatus(statusFn); err != nil {
-		return fmt.Errorf("failed to install ssserver: %w", err)
-	}
-
-	if err := transport.EnsureVayDNSInstalledWithStatus(statusFn); err != nil {
-		return fmt.Errorf("failed to install vaydns-server: %w", err)
-	}
-
-	if err := transport.EnsureSSHTunUserInstalledWithStatus(statusFn); err != nil {
+	if err := transport.EnsureInstalled(binary.BinarySSHTunUser, statusFn); err != nil {
 		ctx.Output.Warning("sshtun-user: " + err.Error())
+	}
+	if note := transport.UnavailableNote(); note != "" {
+		ctx.Output.Info(note)
 	}
 
 	// The built-in SOCKS proxy is dnstm itself, serving the socks backend.
@@ -238,30 +233,8 @@ func installMissingBinaries(ctx *actions.Context, missing []string) error {
 	statusFn := func(msg string) { ctx.Output.Status(msg) }
 
 	for _, name := range missing {
-		binType := binary.BinaryType(name)
-		switch binType {
-		case binary.BinaryDNSTTServer:
-			if err := transport.EnsureDnsttInstalledWithStatus(statusFn); err != nil {
-				return fmt.Errorf("failed to install %s: %w", name, err)
-			}
-		case binary.BinarySlipstreamServer:
-			if err := transport.EnsureSlipstreamInstalledWithStatus(statusFn); err != nil {
-				return fmt.Errorf("failed to install %s: %w", name, err)
-			}
-		case binary.BinarySSServer:
-			if err := transport.EnsureShadowsocksInstalledWithStatus(statusFn); err != nil {
-				return fmt.Errorf("failed to install %s: %w", name, err)
-			}
-		case binary.BinaryVayDNSServer:
-			if err := transport.EnsureVayDNSInstalledWithStatus(statusFn); err != nil {
-				return fmt.Errorf("failed to install %s: %w", name, err)
-			}
-		case binary.BinarySSHTunUser:
-			if err := transport.EnsureSSHTunUserInstalledWithStatus(statusFn); err != nil {
-				ctx.Output.Warning("sshtun-user: " + err.Error())
-			}
-		default:
-			ctx.Output.Warning(fmt.Sprintf("Unknown binary: %s", name))
+		if err := transport.EnsureInstalled(binary.BinaryType(name), statusFn); err != nil {
+			return err
 		}
 	}
 

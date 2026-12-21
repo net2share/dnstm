@@ -103,16 +103,9 @@ func CheckForUpdates(currentDnstmVersion string, opts UpdateOptions) (*UpdateRep
 func checkBinaryUpdates(manifest *VersionManifest) []BinaryUpdate {
 	var updates []BinaryUpdate
 
-	binariesToCheck := []binary.BinaryType{
-		binary.BinarySlipstreamServer,
-		binary.BinarySSServer,
-		binary.BinarySSHTunUser,
-		binary.BinaryVayDNSServer,
-	}
-
-	for _, binType := range binariesToCheck {
-		def, ok := binary.GetDef(binType)
-		if !ok || def.SkipUpdate || def.PinnedVersion == "" || !binary.IsSupported(binType) {
+	for _, def := range binary.ServerBinaries() {
+		binType := def.Type
+		if def.SkipUpdate || def.PinnedVersion == "" {
 			continue
 		}
 
@@ -136,7 +129,10 @@ func checkBinaryUpdates(manifest *VersionManifest) []BinaryUpdate {
 // checking it against the release's checksum. The services that run the
 // dnstm binary (DnstmServices) keep the old one until restarted.
 func PerformSelfUpdate(latestVersion string, statusFn StatusFunc) error {
-	asset := fmt.Sprintf("https://github.com/net2share/dnstm/releases/download/{version}/dnstm-%s-%s", runtime.GOOS, releaseArch())
+	if !binary.CPUSupported() {
+		return fmt.Errorf("no dnstm release runs on this CPU: the 32-bit ARM builds need ARMv7 with VFPv3")
+	}
+	asset := fmt.Sprintf("https://github.com/net2share/dnstm/releases/download/{version}/dnstm-%s-%s", runtime.GOOS, binary.ReleaseArch())
 	return binman.SelfUpdate(binman.SelfUpdateConfig{
 		Repo:               "net2share/dnstm",
 		URLPattern:         asset,
@@ -149,14 +145,6 @@ func PerformSelfUpdate(latestVersion string, statusFn StatusFunc) error {
 // DnstmServices are the services that run the dnstm binary itself.
 func DnstmServices() []string {
 	return []string{dnsrouter.ServiceName, proxy.ServiceName}
-}
-
-// releaseArch is the architecture in dnstm's release asset names.
-func releaseArch() string {
-	if runtime.GOARCH == "arm" {
-		return "armv7"
-	}
-	return runtime.GOARCH
 }
 
 // InstallBinaryUpdates installs every update, recording each in the

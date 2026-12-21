@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/net2share/dnstm/internal/config"
@@ -28,6 +29,11 @@ func dnsttTunnel(tag, key string) config.TunnelConfig {
 		Domain:    tag + ".example.com",
 		DNSTT:     &config.DNSTTConfig{PrivateKey: key},
 	}
+}
+
+// vaydnsTunnel is a minimal tunnel of the one transport every platform has.
+func vaydnsTunnel(tag string) config.TunnelConfig {
+	return config.TunnelConfig{Tag: tag, Transport: config.TransportVayDNS, Backend: "socks", Domain: tag + ".example.com"}
 }
 
 func TestExternalKeyPaths(t *testing.T) {
@@ -128,6 +134,9 @@ func TestResolveProxyPort(t *testing.T) {
 }
 
 func TestPrepareLoadedConfig(t *testing.T) {
+	if err := transport.Available(config.TransportDNSTT); err != nil {
+		t.Skip(err)
+	}
 	cfg := &config.Config{Tunnels: []config.TunnelConfig{dnsttTunnel("t1", "")}}
 	cfg.Tunnels[0].DNSTT = nil
 	if err := prepareLoadedConfig(cfg, nil); err != nil {
@@ -187,14 +196,28 @@ func TestGeneratedTunnelFiles(t *testing.T) {
 	}
 }
 
+// A config from another server may use a transport with no build here: it
+// is refused before anything is stopped.
+func TestPrepareLoadedConfigRefusesUnavailableTransports(t *testing.T) {
+	if transport.Available(config.TransportDNSTT) == nil {
+		t.Skip("DNSTT has a build here")
+	}
+	cfg := &config.Config{Tunnels: []config.TunnelConfig{dnsttTunnel("t1", "")}}
+	if err := prepareLoadedConfig(cfg, nil); err == nil || !strings.Contains(err.Error(), "not available") {
+		t.Errorf("got %v, want a not-available error", err)
+	}
+}
+
 func TestConfigLoadKeepsSocksCredentials(t *testing.T) {
+	if err := transport.Available(config.TransportVayDNS); err != nil {
+		t.Skip(err)
+	}
 	prev := &config.Config{Proxy: config.ProxyConfig{Port: 20962}, Backends: []config.BackendConfig{{
 		Tag: "socks", Type: config.BackendSOCKS, Address: "127.0.0.1:20962",
 		Socks: &config.SocksConfig{User: "dnstm", Password: "kept"},
 	}}}
 
-	cfg := &config.Config{Tunnels: []config.TunnelConfig{dnsttTunnel("t1", "")}}
-	cfg.Tunnels[0].DNSTT = nil
+	cfg := &config.Config{Tunnels: []config.TunnelConfig{vaydnsTunnel("t1")}}
 	if err := prepareLoadedConfig(cfg, prev); err != nil {
 		t.Fatal(err)
 	}

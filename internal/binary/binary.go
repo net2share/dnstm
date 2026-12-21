@@ -11,6 +11,7 @@ import (
 
 	"github.com/net2share/dnstm/internal/log"
 	"github.com/net2share/go-corelib/binman"
+	"golang.org/x/sys/cpu"
 )
 
 // BinaryType identifies a binary.
@@ -57,6 +58,20 @@ var shadowsocksArchMappings = map[string]binman.ArchMapping{
 	},
 }
 
+// releaseArchMappings names architectures as net2share's own releases do:
+// 32-bit ARM builds (GOARM=7) are published as armv7.
+var releaseArchMappings = map[string]binman.ArchMapping{
+	"rarch": {
+		"linux/amd64":   "amd64",
+		"linux/arm64":   "arm64",
+		"linux/386":     "386",
+		"linux/arm":     "armv7",
+		"darwin/amd64":  "amd64",
+		"darwin/arm64":  "arm64",
+		"windows/amd64": "amd64",
+	},
+}
+
 // DefaultBinaries contains definitions for all supported binaries.
 var DefaultBinaries = map[BinaryType]BinaryDef{
 	// Server binaries - versions pinned per dnstm release
@@ -97,20 +112,20 @@ var DefaultBinaries = map[BinaryType]BinaryDef{
 	BinarySSHTunUser: {
 		Type:          BinarySSHTunUser,
 		EnvVar:        "DNSTM_SSHTUN_USER_PATH",
-		URLPattern:    "https://github.com/net2share/sshtun-user/releases/download/{version}/sshtun-user-linux-{arch}",
+		URLPattern:    "https://github.com/net2share/sshtun-user/releases/download/{version}/sshtun-user-linux-{rarch}",
 		PinnedVersion: "v0.3.5",
 		Platforms: map[string][]string{
-			"linux": {"amd64", "arm64"},
+			"linux": {"amd64", "arm64", "386", "arm"},
 		},
 	},
 	BinaryVayDNSServer: {
 		Type:          BinaryVayDNSServer,
 		EnvVar:        "DNSTM_VAYDNS_SERVER_PATH",
-		URLPattern:    "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-server-{os}-{arch}{ext}",
-		ChecksumURL:   "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-server-{os}-{arch}.sha256",
+		URLPattern:    "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-server-{os}-{rarch}{ext}",
+		ChecksumURL:   "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-server-{os}-{rarch}.sha256",
 		PinnedVersion: "v0.2.7",
 		Platforms: map[string][]string{
-			"linux":   {"amd64", "arm64"},
+			"linux":   {"amd64", "arm64", "386", "arm"},
 			"darwin":  {"amd64", "arm64"},
 			"windows": {"amd64"},
 		},
@@ -154,11 +169,11 @@ var DefaultBinaries = map[BinaryType]BinaryDef{
 	BinaryVayDNSClient: {
 		Type:          BinaryVayDNSClient,
 		EnvVar:        "DNSTM_TEST_VAYDNS_CLIENT_PATH",
-		URLPattern:    "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-client-{os}-{arch}{ext}",
-		ChecksumURL:   "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-client-{os}-{arch}.sha256",
+		URLPattern:    "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-client-{os}-{rarch}{ext}",
+		ChecksumURL:   "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-client-{os}-{rarch}.sha256",
 		PinnedVersion: "v0.2.7",
 		Platforms: map[string][]string{
-			"linux":   {"amd64", "arm64"},
+			"linux":   {"amd64", "arm64", "386", "arm"},
 			"darwin":  {"amd64", "arm64"},
 			"windows": {"amd64"},
 		},
@@ -172,6 +187,35 @@ func init() {
 		def.archMappings = shadowsocksArchMappings
 		DefaultBinaries[bt] = def
 	}
+	for _, bt := range []BinaryType{BinarySSHTunUser, BinaryVayDNSServer, BinaryVayDNSClient} {
+		def := DefaultBinaries[bt]
+		def.archMappings = releaseArchMappings
+		DefaultBinaries[bt] = def
+	}
+}
+
+// CPUSupported reports whether this CPU runs the 32-bit ARM release builds,
+// which are GOARM=7 and need VFPv3, as Go itself checks at start. A dnstm
+// built for an older ARM must not install them: they would die at once.
+func CPUSupported() bool {
+	return runtime.GOARCH != "arm" || cpu.ARM.HasVFPv3
+}
+
+// Platform names this machine as the docs and releases do, e.g. linux/armv7.
+func Platform() string {
+	if !CPUSupported() {
+		return runtime.GOOS + "/arm without VFPv3"
+	}
+	return runtime.GOOS + "/" + ReleaseArch()
+}
+
+// ReleaseArch names this machine's architecture as net2share's releases do,
+// dnstm's own included.
+func ReleaseArch() string {
+	if a, ok := releaseArchMappings["rarch"][runtime.GOOS+"/"+runtime.GOARCH]; ok {
+		return a
+	}
+	return runtime.GOARCH
 }
 
 // toBinmanDef converts a local BinaryDef to a binman.BinaryDef.
@@ -259,8 +303,8 @@ func (m *Manager) GetPath(binType BinaryType) (string, error) {
 	}
 
 	bd := toBinmanDef(def)
-	if !m.bm.IsPlatformSupported(bd) {
-		return "", fmt.Errorf("binary %s not supported on %s/%s", binType, runtime.GOOS, runtime.GOARCH)
+	if !m.bm.IsPlatformSupported(bd) || !CPUSupported() {
+		return "", fmt.Errorf("binary %s not supported on %s", binType, Platform())
 	}
 
 	return m.bm.ResolvePath(bd)
@@ -274,8 +318,8 @@ func (m *Manager) EnsureInstalled(binType BinaryType) (string, error) {
 	}
 
 	bd := toBinmanDef(def)
-	if !m.bm.IsPlatformSupported(bd) {
-		return "", fmt.Errorf("binary %s not supported on %s/%s", binType, runtime.GOOS, runtime.GOARCH)
+	if !m.bm.IsPlatformSupported(bd) || !CPUSupported() {
+		return "", fmt.Errorf("binary %s not supported on %s", binType, Platform())
 	}
 
 	path, err := m.bm.EnsureInstalled(bd, nil)
@@ -295,8 +339,8 @@ func (m *Manager) DownloadVersion(binType BinaryType, version string) error {
 	}
 
 	bd := toBinmanDef(def)
-	if !m.bm.IsPlatformSupported(bd) {
-		return fmt.Errorf("binary %s not supported on %s/%s", binType, runtime.GOOS, runtime.GOARCH)
+	if !m.bm.IsPlatformSupported(bd) || !CPUSupported() {
+		return fmt.Errorf("binary %s not supported on %s", binType, Platform())
 	}
 
 	return m.bm.Download(bd, version, nil)
@@ -324,6 +368,9 @@ func IsSupported(binType BinaryType) bool {
 	if !ok {
 		return false
 	}
+	if !CPUSupported() {
+		return false
+	}
 	if def.Platforms == nil {
 		return true
 	}
@@ -332,7 +379,8 @@ func IsSupported(binType BinaryType) bool {
 	return ok && (arches == nil || slices.Contains(arches, runtime.GOARCH))
 }
 
-// ServerBinaries returns definitions for all server binaries (excluding client/test binaries).
+// ServerBinaries returns definitions of the server binaries (not client or
+// test ones) that have a build for this platform.
 func ServerBinaries() []BinaryDef {
 	serverTypes := []BinaryType{
 		BinaryDNSTTServer, BinarySlipstreamServer, BinarySSServer,
@@ -340,7 +388,7 @@ func ServerBinaries() []BinaryDef {
 	}
 	var defs []BinaryDef
 	for _, bt := range serverTypes {
-		if def, ok := DefaultBinaries[bt]; ok {
+		if def, ok := DefaultBinaries[bt]; ok && IsSupported(bt) {
 			defs = append(defs, def)
 		}
 	}

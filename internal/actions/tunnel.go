@@ -5,6 +5,7 @@ import (
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/router"
+	"github.com/net2share/dnstm/internal/transport"
 	"github.com/net2share/go-corelib/tui"
 )
 
@@ -225,7 +226,7 @@ func init() {
 				Label:       "Transport (vaydns, dnstt, slipstream)",
 				Type:        InputTypeSelect,
 				Required:    true,
-				Options:     TransportOptions(),
+				Options:     allTransportOptions(), // tunnel add says which have no build here
 				Description: "Transport protocol (vaydns, dnstt, slipstream)",
 				ShowIf:      func(ctx *Context) bool { return !ctx.IsInteractive },
 			},
@@ -416,8 +417,18 @@ func TunnelPicker(ctx *Context) (string, error) {
 	return "", nil
 }
 
-// TransportOptions returns the available transport options.
+// TransportOptions returns the transports this platform has builds for.
 func TransportOptions() []SelectOption {
+	var options []SelectOption
+	for _, o := range allTransportOptions() {
+		if transport.Available(config.TransportType(o.Value)) == nil {
+			options = append(options, o)
+		}
+	}
+	return options
+}
+
+func allTransportOptions() []SelectOption {
 	return []SelectOption{
 		{
 			Label:       "VayDNS",

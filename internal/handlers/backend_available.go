@@ -2,7 +2,9 @@ package handlers
 
 import (
 	"github.com/net2share/dnstm/internal/actions"
+	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/transport"
 )
 
 func init() {
@@ -28,19 +30,7 @@ func HandleBackendAvailable(ctx *actions.Context) error {
 			continue
 		}
 
-		status := "available"
-		switch info.Category {
-		case config.CategoryBuiltIn:
-			if info.IsInstalled() {
-				status = "[installed]"
-			} else {
-				status = "[not installed]"
-			}
-		case config.CategorySystem:
-			status = "[system]"
-		case config.CategoryCustom:
-			status = "[always]"
-		}
+		status := backendTypeStatus(info)
 
 		section.Rows = append(section.Rows, actions.InfoRow{
 			Columns: []string{string(info.Type), status, info.Description},
@@ -68,19 +58,7 @@ func HandleBackendAvailable(ctx *actions.Context) error {
 			continue
 		}
 
-		status := "available"
-		switch info.Category {
-		case config.CategoryBuiltIn:
-			if info.IsInstalled() {
-				status = "[installed]"
-			} else {
-				status = "[not installed]"
-			}
-		case config.CategorySystem:
-			status = "[system]"
-		case config.CategoryCustom:
-			status = "[always]"
-		}
+		status := backendTypeStatus(info)
 
 		ctx.Output.Printf("%-16s %-16s %s\n",
 			info.Type, status, info.Description)
@@ -89,4 +67,23 @@ func HandleBackendAvailable(ctx *actions.Context) error {
 	ctx.Output.Println()
 
 	return nil
+}
+
+// backendTypeStatus says whether a backend type can be used here.
+func backendTypeStatus(info *config.BackendTypeInfo) string {
+	if transport.BackendAvailable(info.Type) != nil {
+		return "[unavailable on " + binary.Platform() + "]"
+	}
+	switch info.Category {
+	case config.CategoryBuiltIn:
+		if info.IsInstalled() {
+			return "[installed]"
+		}
+		return "[not installed]"
+	case config.CategorySystem:
+		return "[system]"
+	case config.CategoryCustom:
+		return "[always]"
+	}
+	return "available"
 }
