@@ -80,4 +80,3 @@ func ConfigExists() bool {
 func GetConfigPath() string {
 	return config.GetConfigPath()
 }
-

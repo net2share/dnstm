@@ -28,7 +28,7 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 	currentStep++
 	output.Step(currentStep, totalSteps, "Removing all tunnels...")
 	cleanupResult := CleanupTunnelsAndRouter(false) // Don't remove dirs, will be done with /etc/dnstm
-	_ = cleanupResult // Result used for logging if needed
+	_ = cleanupResult                               // Result used for logging if needed
 	output.Status("Tunnels removed")
 
 	// Step 2: Remove DNS router service
