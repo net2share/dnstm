@@ -115,6 +115,9 @@ func HandleUpdate(ctx *actions.Context) error {
 	// Perform binary updates (if needed and not self-only)
 	if len(report.BinaryUpdates) > 0 && !selfOnly {
 		if err := updater.PerformBinaryUpdates(report.BinaryUpdates, statusFn); err != nil {
+			if report.DnstmUpdate != nil && !binariesOnly {
+				ctx.Output.Info(fmt.Sprintf("dnstm itself was updated to %s; restart it to use the new version", report.DnstmUpdate.Latest))
+			}
 			if ctx.IsInteractive {
 				ctx.Output.EndProgress()
 			}

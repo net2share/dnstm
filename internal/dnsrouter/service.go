@@ -1,6 +1,7 @@
 package dnsrouter
 
 import (
+	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/notice"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/system"
@@ -19,14 +20,10 @@ type Service struct {
 // NewService creates a new DNS router service manager.
 func NewService() *Service {
 	return &Service{
-		binaryPath: getBinaryPath(),
+		// The installed path, not the running executable, so a development
+		// build never ends up in the unit.
+		binaryPath: binary.DnstmPath,
 	}
-}
-
-func getBinaryPath() string {
-	// Always use the installed path for systemd services
-	// This prevents issues when running from development locations
-	return "/usr/local/bin/dnstm"
 }
 
 // CreateService creates the systemd service for the DNS router.

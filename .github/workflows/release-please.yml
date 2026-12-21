@@ -94,8 +94,13 @@ jobs:
             sha256sum "$f" > "$f.sha256"
           done
 
-      - name: Upload to Release
+      # The release is created as a draft (release-please-config.json), so
+      # it is published, and becomes "latest", only once every asset is up.
+      - name: Upload assets and publish the release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+          REPO: ${{ github.repository }}
         run: |
-          gh release upload ${{ needs.release-please.outputs.tag_name }} release/* --repo ${{ github.repository }}
+          gh release upload "$TAG" release/* --clobber --repo "$REPO"
+          gh release edit "$TAG" --draft=false --repo "$REPO"

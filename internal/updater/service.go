@@ -5,7 +5,6 @@ import (
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/router"
-	"github.com/net2share/dnstm/internal/service"
 )
 
 // ServiceInfo contains information about a running service.
@@ -73,50 +72,4 @@ func tunnelUsesBinary(tunnelCfg *config.TunnelConfig, binType binary.BinaryType)
 	}
 
 	return false
-}
-
-// StopServices stops the specified services and returns the list of stopped services.
-func StopServices(serviceNames []string) []string {
-	var stopped []string
-
-	for _, name := range serviceNames {
-		if err := service.StopService(name); err == nil {
-			stopped = append(stopped, name)
-		}
-	}
-
-	return stopped
-}
-
-// StartServices starts the specified services.
-func StartServices(serviceNames []string) error {
-	for _, name := range serviceNames {
-		if err := service.StartService(name); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// GetAllActiveServices returns all active services that might be affected by updates.
-func GetAllActiveServices() map[binary.BinaryType][]string {
-	result := make(map[binary.BinaryType][]string)
-
-	binaries := []binary.BinaryType{
-		binary.BinarySlipstreamServer,
-		binary.BinarySSServer,
-		binary.BinaryMicrosocks,
-		// Note: dnstt-server is skipped for updates, but we still track its services
-		binary.BinaryDNSTTServer,
-		binary.BinaryVayDNSServer,
-	}
-
-	for _, binType := range binaries {
-		services := GetActiveServicesForBinary(binType)
-		if len(services) > 0 {
-			result[binType] = services
-		}
-	}
-
-	return result
 }
