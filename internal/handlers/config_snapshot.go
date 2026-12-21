@@ -18,6 +18,7 @@ import (
 
 // unitState is a unit file's content and runtime state at snapshot time.
 type unitState struct {
+	link    string // symlink target (a masked unit) instead of content
 	content []byte
 	active  bool
 	enabled bool
@@ -100,15 +101,19 @@ func takeSnapshot() (*systemSnapshot, error) {
 		return nil, fmt.Errorf("failed to list services: %w", err)
 	}
 	for _, name := range names {
-		content, err := os.ReadFile(service.GetServicePath(name))
-		if err != nil {
-			return nil, fmt.Errorf("failed to read unit %s: %w", name, err)
-		}
-		s.units[name] = unitState{
-			content: content,
+		u := unitState{
 			active:  service.IsServiceRunning(name),
 			enabled: service.IsServiceEnabled(name),
 		}
+		path := service.GetServicePath(name)
+		if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			if u.link, err = os.Readlink(path); err != nil {
+				return nil, fmt.Errorf("failed to read unit link %s: %w", name, err)
+			}
+		} else if u.content, err = os.ReadFile(path); err != nil {
+			return nil, fmt.Errorf("failed to read unit %s: %w", name, err)
+		}
+		s.units[name] = u
 	}
 
 	files, err := generatedTunnelFiles()
@@ -155,21 +160,32 @@ func (s *systemSnapshot) restore() error {
 	}
 
 	for name, u := range s.units {
-		note(config.WriteFileAtomic(service.GetServicePath(name), u.content, 0644))
+		path := service.GetServicePath(name)
+		if u.link != "" {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				note(err)
+			}
+			note(os.Symlink(u.link, path))
+			continue
+		}
+		note(config.WriteFileAtomic(path, u.content, 0644))
 	}
 
-	// Generated tunnel files: put back the old ones (ownership is kept by
-	// writing in place), drop ones the failed load created.
+	// Generated tunnel files: put back the old ones and drop ones the failed
+	// load created. Only regular files are dnstm's; others are left alone.
 	if files, err := generatedTunnelFiles(); err == nil {
 		for _, f := range files {
+			fi, err := os.Lstat(f)
+			if err != nil || !fi.Mode().IsRegular() {
+				continue
+			}
 			if _, existed := s.generated[f]; !existed {
 				_ = os.Remove(f)
 			}
 		}
 	}
 	for f, st := range s.generated {
-		note(os.WriteFile(f, st.content, st.mode))
-		note(os.Chmod(f, st.mode))
+		note(config.WriteFileAtomic(f, st.content, st.mode))
 		note(system.ChownToDnstm(f))
 	}
 	if s.config != nil {

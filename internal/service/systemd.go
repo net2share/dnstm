@@ -172,7 +172,6 @@ func IsServiceActive(serviceName string) bool {
 	return strings.TrimSpace(string(output)) == "active"
 }
 
-// IsServiceEnabled checks if a service is enabled.
 // IsServiceRunning reports whether a service is active or on its way there
 // (starting, reloading, or waiting to be restarted after a crash).
 func IsServiceRunning(serviceName string) bool {
@@ -184,6 +183,7 @@ func IsServiceRunning(serviceName string) bool {
 	return false
 }
 
+// IsServiceEnabled checks if a service is enabled.
 func IsServiceEnabled(serviceName string) bool {
 	cmd := exec.Command("systemctl", "is-enabled", serviceName)
 	output, _ := cmd.Output()

@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -76,7 +75,7 @@ func HandleConfigLoad(ctx *actions.Context) error {
 	// carried by a tunnel being replaced): stopping halfway would leave
 	// services down. Writes to a closed stdout then fail instead of killing
 	// the process.
-	defer holdSignals(syscall.SIGHUP, syscall.SIGPIPE)()
+	ignoreSignals(syscall.SIGHUP, syscall.SIGPIPE)
 
 	ctx.Output.Println()
 	ctx.Output.Info(fmt.Sprintf("Loading configuration from %s...", filePath))
@@ -133,9 +132,8 @@ func HandleConfigLoad(ctx *actions.Context) error {
 	}
 
 	// From here until the load succeeds or is rolled back, an interrupt would
-	// leave services stopped or half-applied, so it is held until then.
-	releaseInterrupts := holdSignals(os.Interrupt, syscall.SIGTERM)
-	defer releaseInterrupts()
+	// leave services stopped or half-applied, so it is ignored until then.
+	ignoreSignals(os.Interrupt, syscall.SIGTERM)
 
 	ctx.Output.Println()
 	ctx.Output.Info("Applying configuration...")
@@ -455,6 +453,28 @@ func applyLoadedConfig(ctx *actions.Context, newCfg *config.Config, plans map[st
 
 // servicesToRun lists the units that run under cfg: the active tunnel in
 // single mode; enabled tunnels and the DNS router in multi mode.
+// microsocksInUse reports whether a tunnel that runs after the load forwards
+// to the built-in microsocks proxy. A user may stop microsocks and point the
+// socks backend at their own proxy; then it must not block the load.
+func microsocksInUse(cfg *config.Config) bool {
+	port := cfg.Proxy.Port
+	if port == 0 {
+		port = 1080
+	}
+	addr := net.JoinHostPort(proxy.MicrosocksBindAddr, strconv.Itoa(port))
+	running := servicesToRun(cfg)
+	for i := range cfg.Tunnels {
+		t := &cfg.Tunnels[i]
+		if !slices.Contains(running, router.GetServiceName(t.Tag)) {
+			continue
+		}
+		if b := cfg.GetBackendByTag(t.Backend); b != nil && b.Type == config.BackendSOCKS && b.Address == addr {
+			return true
+		}
+	}
+	return false
+}
+
 func servicesToRun(cfg *config.Config) []string {
 	var names []string
 	if cfg.IsSingleMode() {
@@ -496,7 +516,7 @@ func startLoadedConfig(ctx *actions.Context, cfg *config.Config) error {
 
 	time.Sleep(healthCheckDelay)
 	check := servicesToRun(cfg)
-	if proxy.IsMicrosocksInstalled() {
+	if microsocksInUse(cfg) {
 		check = append(check, proxy.MicrosocksServiceName)
 	}
 	var down []string
@@ -619,27 +639,11 @@ func printConnectionInfo(ctx *actions.Context, cfg *config.Config) {
 	ctx.Output.Println()
 }
 
-// holdSignals routes sigs to a private channel that is drained and discarded
-// until the returned function is called, so they neither terminate the
-// process nor interfere with handlers registered elsewhere (the TUI's).
-func holdSignals(sigs ...os.Signal) (release func()) {
-	ch := make(chan os.Signal, 8)
-	signal.Notify(ch, sigs...)
-	done := make(chan struct{})
-	go func() {
-		for {
-			select {
-			case <-ch:
-			case <-done:
-				return
-			}
-		}
-	}()
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			signal.Stop(ch)
-			close(done)
-		})
-	}
+// ignoreSignals ignores sigs for the rest of the process. Unlike a handler,
+// an ignored disposition is inherited by the commands dnstm runs (systemctl,
+// iptables), so a Ctrl-C or hangup delivered to the whole process group cannot
+// kill them midway either. It is not undone: Go cannot restore SIGHUP/SIGINT
+// after Ignore, and config load is CLI-only, so the process exits right after.
+func ignoreSignals(sigs ...os.Signal) {
+	signal.Ignore(sigs...)
 }
