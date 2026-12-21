@@ -1,6 +1,7 @@
 package router
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,8 +10,6 @@ import (
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/dnsrouter"
 	"github.com/net2share/dnstm/internal/keys"
-	"github.com/net2share/dnstm/internal/network"
-	"github.com/net2share/dnstm/internal/notice"
 	"github.com/net2share/dnstm/internal/system"
 )
 
@@ -69,9 +68,15 @@ func (r *Router) startSingleMode() error {
 		return fmt.Errorf("active tunnel '%s' not found", active)
 	}
 
-	if err := network.AllowPort53(); err != nil {
-		notice.Warnf("failed to open port 53 in the firewall: %v", err)
+	// A DNS router left from multi mode would hold port 53 and come back
+	// at boot.
+	if r.dnsrouter.IsServiceInstalled() {
+		if err := r.dnsrouter.Stop(); err != nil {
+			return fmt.Errorf("failed to stop DNS router: %w", err)
+		}
 	}
+
+	allowPort53()
 
 	// Start the tunnel
 	if err := tunnel.Start(); err != nil {
@@ -90,25 +95,22 @@ func (r *Router) startMultiMode() error {
 		}
 	}
 
-	if err := network.AllowPort53(); err != nil {
-		notice.Warnf("failed to open port 53 in the firewall: %v", err)
-	}
+	allowPort53()
 
-	// Start all enabled tunnels FIRST (before dnsrouter)
+	// Start all enabled tunnels first, then the DNS router. One broken tunnel
+	// must not keep the others or the router down.
+	var errs []error
 	for tag, tunnel := range r.tunnels {
 		if tunnel.Config.IsEnabled() {
 			if err := tunnel.Start(); err != nil {
-				return fmt.Errorf("failed to start tunnel %s: %w", tag, err)
+				errs = append(errs, fmt.Errorf("failed to start tunnel %s: %w", tag, err))
 			}
 		}
 	}
-
-	// Start DNS router AFTER tunnels are ready
 	if err := r.dnsrouter.Start(); err != nil {
-		return fmt.Errorf("failed to start DNS router: %w", err)
+		errs = append(errs, fmt.Errorf("failed to start DNS router: %w", err))
 	}
-
-	return nil
+	return errors.Join(errs...)
 }
 
 // Stop stops the router based on the current mode.
@@ -137,21 +139,18 @@ func (r *Router) stopSingleMode() error {
 
 // stopMultiMode stops all tunnels and the DNS router.
 func (r *Router) stopMultiMode() error {
-	var lastErr error
-
-	// Stop all tunnels
+	var errs []error
 	for tag, tunnel := range r.tunnels {
 		if err := tunnel.Stop(); err != nil {
-			lastErr = fmt.Errorf("failed to stop tunnel %s: %w", tag, err)
+			errs = append(errs, fmt.Errorf("failed to stop tunnel %s: %w", tag, err))
 		}
 	}
-
-	// Stop DNS router
-	if err := r.dnsrouter.Stop(); err != nil {
-		lastErr = fmt.Errorf("failed to stop DNS router: %w", err)
+	if r.dnsrouter.IsServiceInstalled() {
+		if err := r.dnsrouter.Stop(); err != nil {
+			errs = append(errs, fmt.Errorf("failed to stop DNS router: %w", err))
+		}
 	}
-
-	return lastErr
+	return errors.Join(errs...)
 }
 
 // IsRunning returns true if any router services are currently active.
@@ -177,12 +176,14 @@ func (r *Router) IsRunning() bool {
 	return false
 }
 
-// Restart restarts all services based on current mode.
+// Restart restarts all services based on current mode. A failure to stop
+// one service does not keep the others from starting.
 func (r *Router) Restart() error {
-	if err := r.Stop(); err != nil {
-		return err
+	stopErr := r.Stop()
+	if err := r.Start(); err != nil {
+		return errors.Join(err, stopErr)
 	}
-	return r.Start()
+	return stopErr
 }
 
 // AddTunnel adds a new tunnel.

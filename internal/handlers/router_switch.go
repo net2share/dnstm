@@ -6,6 +6,7 @@ import (
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/router"
+	"github.com/net2share/dnstm/internal/service"
 )
 
 func init() {
@@ -33,12 +34,7 @@ func HandleRouterSwitch(ctx *actions.Context) error {
 
 	// If only one tunnel, just make sure it's active
 	if len(cfg.Tunnels) == 1 {
-		tag := cfg.Tunnels[0].Tag
-		if cfg.Route.Active == tag {
-			ctx.Output.Info(fmt.Sprintf("'%s' is already the active tunnel", tag))
-			return nil
-		}
-		tunnelTag = tag
+		tunnelTag = cfg.Tunnels[0].Tag
 	}
 
 	// If no tunnel tag provided, the adapter should have shown a picker
@@ -52,8 +48,9 @@ func HandleRouterSwitch(ctx *actions.Context) error {
 		return actions.TunnelNotFoundError(tunnelTag)
 	}
 
-	// Check if already active
-	if cfg.Route.Active == tunnelTag {
+	// Already active and running: nothing to do. If it is not running,
+	// switching to it again restarts it.
+	if cfg.Route.Active == tunnelTag && service.IsServiceActive(router.GetServiceName(tunnelTag)) {
 		ctx.Output.Info(fmt.Sprintf("'%s' is already the active tunnel", tunnelTag))
 		return nil
 	}
@@ -71,7 +68,11 @@ func HandleRouterSwitch(ctx *actions.Context) error {
 
 	ctx.Output.Info(fmt.Sprintf("Switching to '%s'...", tunnelTag))
 
-	if err := r.SwitchActiveTunnel(tunnelTag); err != nil {
+	err = changeServices(ctx,
+		func() error { return r.SwitchActiveTunnel(tunnelTag) },
+		func() []string { return []string{router.GetServiceName(tunnelTag)} },
+	)
+	if err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to switch tunnel: %w", err))
 	}
 

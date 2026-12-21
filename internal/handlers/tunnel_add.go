@@ -498,7 +498,11 @@ func promptModeSwitch(ctx *actions.Context, cfg *config.Config, newTunnel *confi
 		return false, fmt.Errorf("failed to create router: %w", err)
 	}
 
-	if err := r.SwitchMode("multi"); err != nil {
+	err = changeServices(ctx,
+		func() error { return r.SwitchMode("multi") },
+		func() []string { return servicesToRun(cfg) },
+	)
+	if err != nil {
 		return false, fmt.Errorf("failed to switch mode: %w", err)
 	}
 

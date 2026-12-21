@@ -2,12 +2,11 @@ package handlers
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/transport"
@@ -167,17 +166,15 @@ func TestServicesToRun(t *testing.T) {
 	}
 }
 
-func TestIgnoreSignals(t *testing.T) {
-	ignoreSignals(syscall.SIGHUP)
-	// Ignored: the signal must not terminate the test process...
+func TestHoldSignals(t *testing.T) {
+	release := holdSignals(syscall.SIGHUP)
+	// Held: delivering the signal must not terminate the test process.
 	if err := syscall.Kill(os.Getpid(), syscall.SIGHUP); err != nil {
 		t.Fatal(err)
 	}
-	// ...nor a command it runs (the disposition is inherited).
-	out, err := exec.Command("sh", "-c", "kill -HUP $$; echo alive").Output()
-	if err != nil || strings.TrimSpace(string(out)) != "alive" {
-		t.Errorf("child killed by SIGHUP: %q, %v", out, err)
-	}
+	time.Sleep(50 * time.Millisecond)
+	release()
+	release() // idempotent
 }
 
 func TestGeneratedTunnelFiles(t *testing.T) {

@@ -46,6 +46,9 @@ func (t *Tunnel) Start() error {
 
 // Stop stops and disables the tunnel service.
 func (t *Tunnel) Stop() error {
+	if !service.IsServiceInstalled(t.ServiceName) {
+		return nil
+	}
 	if err := service.StopService(t.ServiceName); err != nil {
 		return err
 	}

@@ -9,6 +9,7 @@ import (
 
 func init() {
 	actions.SetRouterHandler(actions.ActionRouterStart, HandleRouterStart)
+	actions.SetRouterHandler(actions.ActionRouterRestart, HandleRouterStart)
 	actions.SetRouterHandler(actions.ActionRouterStop, HandleRouterStop)
 }
 
@@ -42,8 +43,13 @@ func HandleRouterStart(ctx *actions.Context) error {
 		ctx.Output.Info(fmt.Sprintf("Starting in %s mode...", modeName))
 	}
 
+	// Restart keeps going past individual failures, so whatever can run
+	// does; then report what is not running.
 	if err := r.Restart(); err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to start: %w", err))
+	}
+	if err := checkRunning(servicesToRun(cfg)); err != nil {
+		return failProgress(ctx, err)
 	}
 
 	if isRunning {

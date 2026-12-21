@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/net2share/dnstm/internal/syscmd"
 )
 
 // ServiceConfig contains configuration for a systemd service.
@@ -121,7 +123,7 @@ func InstalledServices(prefix string) ([]string, error) {
 
 // runSystemctl executes a systemctl command and returns a formatted error on failure.
 func runSystemctl(action, serviceName string) error {
-	cmd := exec.Command("systemctl", action, serviceName)
+	cmd := syscmd.Command("systemctl", action, serviceName)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("failed to %s service: %s: %w", action, strings.TrimSpace(string(output)), err)
 	}
@@ -172,7 +174,7 @@ func RestartService(serviceName string) error {
 
 // IsServiceActive checks if a service is active.
 func IsServiceActive(serviceName string) bool {
-	cmd := exec.Command("systemctl", "is-active", serviceName)
+	cmd := syscmd.Command("systemctl", "is-active", serviceName)
 	output, _ := cmd.Output()
 	return strings.TrimSpace(string(output)) == "active"
 }
@@ -180,7 +182,7 @@ func IsServiceActive(serviceName string) bool {
 // IsServiceRunning reports whether a service is active or on its way there
 // (starting, reloading, or waiting to be restarted after a crash).
 func IsServiceRunning(serviceName string) bool {
-	output, _ := exec.Command("systemctl", "is-active", serviceName).Output()
+	output, _ := syscmd.Command("systemctl", "is-active", serviceName).Output()
 	switch strings.TrimSpace(string(output)) {
 	case "active", "activating", "reloading":
 		return true
@@ -190,7 +192,7 @@ func IsServiceRunning(serviceName string) bool {
 
 // IsServiceEnabled checks if a service is enabled.
 func IsServiceEnabled(serviceName string) bool {
-	cmd := exec.Command("systemctl", "is-enabled", serviceName)
+	cmd := syscmd.Command("systemctl", "is-enabled", serviceName)
 	output, _ := cmd.Output()
 	return strings.TrimSpace(string(output)) == "enabled"
 }
@@ -218,8 +220,11 @@ func GetServiceLogs(serviceName string, lines int) (string, error) {
 	return string(output), nil
 }
 
-// RemoveService removes a systemd service unit file and reloads daemon.
+// RemoveService disables a service and deletes its unit file. Disabling
+// first removes the [Install] links too; otherwise a unit recreated under the
+// same name would come back enabled and start at boot.
 func RemoveService(serviceName string) error {
+	_ = runSystemctl("disable", serviceName)
 	servicePath := GetServicePath(serviceName)
 	if err := os.Remove(servicePath); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("failed to remove service file: %w", err)
@@ -257,5 +262,5 @@ func SetServicePermissions(user, group string, privateKeyFile, publicKeyFile, co
 
 // DaemonReload reloads systemd daemon.
 func DaemonReload() error {
-	return exec.Command("systemctl", "daemon-reload").Run()
+	return syscmd.Command("systemctl", "daemon-reload").Run()
 }

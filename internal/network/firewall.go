@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/net2share/dnstm/internal/syscmd"
 )
 
 type FirewallType int
@@ -37,7 +39,7 @@ func firewalldActive() bool {
 	if _, err := exec.LookPath("firewall-cmd"); err != nil {
 		return false
 	}
-	return exec.Command("systemctl", "is-active", "--quiet", "firewalld").Run() == nil
+	return syscmd.Command("systemctl", "is-active", "--quiet", "firewalld").Run() == nil
 }
 
 func ufwInstalled() bool {
@@ -49,7 +51,7 @@ func ufwActive() bool {
 	if !ufwInstalled() {
 		return false
 	}
-	cmd := exec.Command("ufw", "status")
+	cmd := syscmd.Command("ufw", "status")
 	// ufw is Python: gettext reads LANGUAGE before LC_ALL, so clear it too to
 	// get the English status line.
 	cmd.Env = append(os.Environ(), "LC_ALL=C", "LANGUAGE=")
@@ -139,7 +141,7 @@ func iptablesPort53(add bool) error {
 		}
 		// IPv6 may be disabled (ipv6.disable=1) or unsupported in a
 		// container; then there is nothing to open.
-		if bin == "ip6tables" && exec.Command(bin, append(lockWait, "-S", "INPUT")...).Run() != nil {
+		if bin == "ip6tables" && syscmd.Command(bin, append(lockWait, "-S", "INPUT")...).Run() != nil {
 			continue
 		}
 		for _, rule := range port53Rules {
@@ -184,7 +186,7 @@ func iptablesPort53(add bool) error {
 // the rule is missing; anything else (the xtables lock still held after
 // lockWait, a missing match module) is an error, not "missing".
 func hasRule(bin string, rule []string) (bool, error) {
-	out, err := exec.Command(bin, append(append(lockWait, "-C"), rule...)...).CombinedOutput()
+	out, err := syscmd.Command(bin, append(append(lockWait, "-C"), rule...)...).CombinedOutput()
 	if err == nil {
 		return true, nil
 	}
@@ -211,7 +213,7 @@ func saveIptablesRules() error {
 		if _, err := os.Stat(path); err != nil {
 			continue
 		}
-		out, err := exec.Command(bin).Output()
+		out, err := syscmd.Command(bin).Output()
 		if err == nil {
 			err = writeAtomic(path, out)
 		}
@@ -247,7 +249,7 @@ func writeAtomic(path string, data []byte) error {
 
 // run runs a command and includes its output in the error.
 func run(name string, args ...string) error {
-	if out, err := exec.Command(name, args...).CombinedOutput(); err != nil {
+	if out, err := syscmd.Command(name, args...).CombinedOutput(); err != nil {
 		return fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 	}
 	return nil
@@ -381,19 +383,61 @@ func WaitForPortAvailable(port int, timeout time.Duration) bool {
 	return false
 }
 
-// KillProcessOnPort kills any process using the specified port.
-// Returns nil if the port becomes available after killing, error otherwise.
-func KillProcessOnPort(port int) error {
-	// Use fuser to kill processes on the port
-	exec.Command("fuser", "-k", fmt.Sprintf("%d/udp", port)).Run()
-	exec.Command("fuser", "-k", fmt.Sprintf("%d/tcp", port)).Run()
-
-	// Wait for processes to terminate
-	time.Sleep(500 * time.Millisecond)
-
-	// Check if port is now available
-	if !IsUDPPortAvailable(port) {
-		return fmt.Errorf("port %d still in use after killing processes", port)
+// PortHolders describes the sockets listening on UDP port that conflict with
+// binding ip (sockets on ip itself or on a wildcard address) and their
+// processes, for error messages. dnstm never kills them: whatever holds the
+// port may be unrelated to dnstm.
+func PortHolders(port int, ip string) string {
+	out, err := syscmd.Command("ss", "-Hlunp", fmt.Sprintf("sport = :%d", port)).Output()
+	if err != nil {
+		return ""
 	}
-	return nil
+	var holders []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 5 {
+			continue
+		}
+		if !conflicts(f[3], ip) {
+			continue
+		}
+		holder := f[3]
+		if len(f) > 5 {
+			holder += " " + processNames(strings.Join(f[5:], " "))
+		}
+		holders = append(holders, holder)
+	}
+	return strings.Join(holders, ", ")
+}
+
+// conflicts reports whether a listening address from ss (such as
+// 0.0.0.0:53, *:53, [::]:53 or 127.0.0.53%lo:53) blocks binding ip.
+func conflicts(local, ip string) bool {
+	host := local
+	if i := strings.LastIndex(local, ":"); i >= 0 {
+		host = local[:i]
+	}
+	host, _, _ = strings.Cut(strings.Trim(host, "[]"), "%")
+	switch host {
+	case "*", "0.0.0.0", "::":
+		return true
+	}
+	return ip == "" || host == ip
+}
+
+// processNames extracts the program names from an ss "users:" column, such
+// as users:(("systemd-resolve",pid=581,fd=14)).
+func processNames(users string) string {
+	var names []string
+	for _, part := range strings.Split(users, "((")[1:] {
+		for _, p := range strings.Split(part, "),(") {
+			if name, _, ok := strings.Cut(strings.TrimPrefix(p, "\""), "\""); ok && name != "" {
+				names = append(names, name)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return "(" + strings.Join(names, ", ") + ")"
 }

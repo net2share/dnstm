@@ -1,28 +1,25 @@
 package router
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/network"
 	"github.com/net2share/dnstm/internal/notice"
 	"github.com/net2share/dnstm/internal/transport"
 )
 
-// ModeSnapshot captures the state before a mode switch for rollback.
-type ModeSnapshot struct {
-	Mode            string
-	ActiveTunnel    string
-	DefaultRoute    string
-	RunningServices []string
-}
+// Mode and tunnel switches resolve everything they need (backends, bind
+// addresses, the external IP) before they stop anything, and return on the
+// first failure. They do not roll back themselves: callers run them inside a
+// snapshot of the config and services and restore it on error.
 
 // SwitchMode switches the operating mode of dnstm.
 func (r *Router) SwitchMode(newMode string) error {
-	currentMode := r.config.Route.Mode
-
-	if currentMode == newMode {
-		return nil // Already in requested mode
+	if r.config.Route.Mode == newMode {
+		return nil
 	}
 
 	switch newMode {
@@ -35,161 +32,72 @@ func (r *Router) SwitchMode(newMode string) error {
 	}
 }
 
-// captureSnapshot captures current state for potential rollback.
-func (r *Router) captureSnapshot() (*ModeSnapshot, error) {
-	snapshot := &ModeSnapshot{
-		Mode:            r.config.Route.Mode,
-		ActiveTunnel:    r.config.Route.Active,
-		DefaultRoute:    r.config.Route.Default,
-		RunningServices: make([]string, 0),
-	}
-
-	// Track running services
-	for tag, tunnel := range r.tunnels {
-		if tunnel.IsActive() {
-			snapshot.RunningServices = append(snapshot.RunningServices, tag)
-		}
-	}
-	if r.dnsrouter.IsActive() {
-		snapshot.RunningServices = append(snapshot.RunningServices, "dnsrouter")
-	}
-
-	return snapshot, nil
-}
-
-// rollback attempts to restore previous state after a failed mode switch.
-func (r *Router) rollback(snapshot *ModeSnapshot, reason string) error {
-	notice.Warnf("rolling back mode switch: %s", reason)
-
-	// Restore config values
-	r.config.Route.Mode = snapshot.Mode
-	r.config.Route.Active = snapshot.ActiveTunnel
-	r.config.Route.Default = snapshot.DefaultRoute
-
-	// Try to restart previously running services
-	for _, tag := range snapshot.RunningServices {
-		if tag == "dnsrouter" {
-			if err := r.dnsrouter.Start(); err != nil {
-				notice.Warnf("rollback: failed to start dnsrouter: %v", err)
-			}
-		} else if tunnel, ok := r.tunnels[tag]; ok {
-			if err := tunnel.Start(); err != nil {
-				notice.Warnf("rollback: failed to start %s: %v", tag, err)
-			}
-		}
-	}
-
-	// Save config
-	if err := r.config.Save(); err != nil {
-		notice.Warnf("rollback: failed to save config: %v", err)
-	}
-
-	return fmt.Errorf("mode switch failed: %s (rollback attempted)", reason)
-}
-
 // switchToSingleMode transitions from multi to single mode.
 func (r *Router) switchToSingleMode() error {
-	snapshot, _ := r.captureSnapshot()
-
-	// 1. Stop and disable the DNS router, also when it is not active (a
-	// crash loop or a manual stop), so it does not come back at boot.
-	if r.dnsrouter.IsServiceInstalled() {
-		if err := r.dnsrouter.Stop(); err != nil {
-			return fmt.Errorf("failed to stop DNS router: %w", err)
-		}
-	}
-
-	// 2. Stop all tunnels
-	for tag, tunnel := range r.tunnels {
-		if tunnel.IsActive() {
-			if err := tunnel.Stop(); err != nil {
-				return fmt.Errorf("failed to stop tunnel %s: %w", tag, err)
-			}
-		}
-	}
-
-	// 3. Determine active tunnel
 	active := r.config.Route.Active
-	if active == "" && len(r.config.Tunnels) > 0 {
-		// Pick first enabled tunnel
+	if r.config.GetTunnelByTag(active) == nil {
+		active = ""
 		for _, t := range r.config.Tunnels {
 			if t.IsEnabled() {
 				active = t.Tag
 				break
 			}
 		}
-		r.config.Route.Active = active
-	}
-
-	// 4. Set enabled/disabled state for tunnels in config
-	//    (systemd enable/disable is handled by Start/Stop)
-	enabledTrue := true
-	enabledFalse := false
-	for i := range r.config.Tunnels {
-		t := &r.config.Tunnels[i]
-		if t.Tag == active {
-			t.Enabled = &enabledTrue
-		} else {
-			t.Enabled = &enabledFalse
+		if active == "" && len(r.config.Tunnels) > 0 {
+			active = r.config.Tunnels[0].Tag
 		}
 	}
 
-	// 5. Wait for port 53 to become available
-	if !network.WaitForPortAvailable(53, 10*time.Second) {
-		if err := network.KillProcessOnPort(53); err != nil {
-			if !network.WaitForPortAvailable(53, 5*time.Second) {
-				return r.rollback(snapshot, "port 53 unavailable")
-			}
+	var unit *pendingUnit
+	if active != "" {
+		var err error
+		if unit, err = r.prepareUnit(active, ServiceModeSingle); err != nil {
+			return err
 		}
 	}
 
-	// 6. Ensure the firewall allows port 53
-	if err := network.AllowPort53(); err != nil {
-		notice.Warnf("failed to open port 53 in the firewall: %v", err)
+	// Stop the DNS router (Stop also disables it) and every tunnel.
+	if r.dnsrouter.IsServiceInstalled() {
+		if err := r.dnsrouter.Stop(); err != nil {
+			return fmt.Errorf("failed to stop DNS router: %w", err)
+		}
 	}
+	for tag, tunnel := range r.tunnels {
+		if err := tunnel.Stop(); err != nil {
+			return fmt.Errorf("failed to stop tunnel %s: %w", tag, err)
+		}
+	}
+	if err := waitForPort53(); err != nil {
+		return err
+	}
+	allowPort53()
 
-	// 7. Update config mode
 	r.config.Route.Mode = "single"
-
-	// 8. Regenerate active tunnel's service with single-mode binding (EXTERNAL_IP:53)
-	if active != "" {
-		tunnelCfg := r.config.GetTunnelByTag(active)
-		if tunnelCfg != nil {
-			backend := r.config.GetBackendByTag(tunnelCfg.Backend)
-			if backend != nil {
-				builder := transport.NewBuilder()
-				sg := NewServiceGenerator()
-				singleOpts, err := sg.GetBindOptions(tunnelCfg, ServiceModeSingle)
-				if err != nil {
-					return r.rollback(snapshot, fmt.Sprintf("failed to get bind options: %v", err))
-				}
-				if err := builder.RegenerateTunnelService(tunnelCfg, backend, singleOpts); err != nil {
-					return r.rollback(snapshot, fmt.Sprintf("failed to regenerate tunnel service: %v", err))
-				}
-			}
+	r.config.Route.Active = active
+	for i := range r.config.Tunnels {
+		enabled := r.config.Tunnels[i].Tag == active
+		r.config.Tunnels[i].Enabled = &enabled
+	}
+	if unit != nil {
+		if err := unit.write(); err != nil {
+			return err
 		}
 	}
-
-	// 9. Save config
 	if err := r.config.Save(); err != nil {
-		return r.rollback(snapshot, fmt.Sprintf("failed to save config: %v", err))
+		return fmt.Errorf("failed to save config: %w", err)
 	}
 
-	// 10. Start active tunnel if any
 	if active != "" {
-		if tunnel, ok := r.tunnels[active]; ok {
-			if err := tunnel.Start(); err != nil {
-				return r.rollback(snapshot, fmt.Sprintf("failed to start %s: %v", active, err))
-			}
+		if err := r.tunnels[active].Start(); err != nil {
+			return fmt.Errorf("failed to start tunnel %s: %w", active, err)
 		}
 	}
-
 	return nil
 }
 
 // switchToMultiMode transitions from single to multi mode.
 func (r *Router) switchToMultiMode() error {
-	// Validate: each tunnel must have a unique domain in multi-mode
+	// Each tunnel must have a unique domain in multi mode.
 	domains := make(map[string]string)
 	for _, t := range r.config.Tunnels {
 		if existing, ok := domains[t.Domain]; ok {
@@ -198,186 +106,176 @@ func (r *Router) switchToMultiMode() error {
 		domains[t.Domain] = t.Tag
 	}
 
-	snapshot, _ := r.captureSnapshot()
-
-	// 1. Stop active tunnel if running
-	if r.config.Route.Active != "" {
-		if tunnel, ok := r.tunnels[r.config.Route.Active]; ok {
-			if tunnel.IsActive() {
-				if err := tunnel.Stop(); err != nil {
-					return fmt.Errorf("failed to stop tunnel %s: %w", r.config.Route.Active, err)
-				}
-			}
-		}
-	}
-
-	// 2. Wait for port 53 to become available
-	if !network.WaitForPortAvailable(53, 10*time.Second) {
-		if err := network.KillProcessOnPort(53); err != nil {
-			if !network.WaitForPortAvailable(53, 5*time.Second) {
-				return r.rollback(snapshot, "port 53 unavailable")
-			}
-		}
-	}
-
-	// 3. Ensure the firewall allows port 53 for the DNS router
-	if err := network.AllowPort53(); err != nil {
-		notice.Warnf("failed to open port 53 in the firewall: %v", err)
-	}
-
-	// 4. Update config mode and enable all tunnels
-	r.config.Route.Mode = "multi"
-	enabledTrue := true
-	for i := range r.config.Tunnels {
-		r.config.Tunnels[i].Enabled = &enabledTrue
-	}
-
-	// 5. Set default route if not set
-	if r.config.Route.Default == "" && len(r.config.Tunnels) > 0 {
-		// Use previous active or first enabled
-		if r.config.Route.Active != "" {
-			r.config.Route.Default = r.config.Route.Active
-		} else {
-			for _, t := range r.config.Tunnels {
-				if t.IsEnabled() {
-					r.config.Route.Default = t.Tag
-					break
-				}
-			}
-		}
-	}
-
-	// 6. Regenerate all tunnel services with multi-mode binding (127.0.0.1:port)
-	builder := transport.NewBuilder()
-	sg := NewServiceGenerator()
-	for _, tunnelCfg := range r.config.Tunnels {
-		backend := r.config.GetBackendByTag(tunnelCfg.Backend)
-		if backend == nil {
-			continue
-		}
-		multiOpts, err := sg.GetBindOptions(&tunnelCfg, ServiceModeMulti)
+	units := make([]*pendingUnit, 0, len(r.config.Tunnels))
+	for _, t := range r.config.Tunnels {
+		u, err := r.prepareUnit(t.Tag, ServiceModeMulti)
 		if err != nil {
-			return r.rollback(snapshot, fmt.Sprintf("failed to get bind options for %s: %v", tunnelCfg.Tag, err))
+			return err
 		}
-		if err := builder.RegenerateTunnelService(&tunnelCfg, backend, multiOpts); err != nil {
-			return r.rollback(snapshot, fmt.Sprintf("failed to regenerate tunnel service %s: %v", tunnelCfg.Tag, err))
-		}
+		units = append(units, u)
 	}
 
-	// 7. Save config
+	// Stop the single-mode tunnel so the DNS router can take port 53.
+	for tag, tunnel := range r.tunnels {
+		if err := tunnel.Stop(); err != nil {
+			return fmt.Errorf("failed to stop tunnel %s: %w", tag, err)
+		}
+	}
+	if err := waitForPort53(); err != nil {
+		return err
+	}
+	allowPort53()
+
+	r.config.Route.Mode = "multi"
+	for i := range r.config.Tunnels {
+		enabled := true
+		r.config.Tunnels[i].Enabled = &enabled
+	}
+	if r.config.Route.Default == "" && len(r.config.Tunnels) > 0 {
+		r.config.Route.Default = r.config.Route.Active
+		if r.config.GetTunnelByTag(r.config.Route.Default) == nil {
+			r.config.Route.Default = r.config.Tunnels[0].Tag
+		}
+	}
+	for _, u := range units {
+		if err := u.write(); err != nil {
+			return err
+		}
+	}
 	if err := r.config.Save(); err != nil {
-		return r.rollback(snapshot, fmt.Sprintf("failed to save config: %v", err))
+		return fmt.Errorf("failed to save config: %w", err)
 	}
 
-	// 8. Create DNS router service if needed
 	if !r.dnsrouter.IsServiceInstalled() {
 		if err := r.dnsrouter.CreateService(); err != nil {
-			return r.rollback(snapshot, fmt.Sprintf("failed to create DNS router service: %v", err))
+			return fmt.Errorf("failed to create DNS router service: %w", err)
 		}
 	}
-
-	// 9. Start all tunnels FIRST (before dnsrouter)
-	//     Start() also enables the systemd service
+	// Tunnels first, then the DNS router that forwards to them.
+	var errs []error
 	for tag, tunnel := range r.tunnels {
 		if err := tunnel.Start(); err != nil {
-			return r.rollback(snapshot, fmt.Sprintf("failed to start tunnel %s: %v", tag, err))
+			errs = append(errs, fmt.Errorf("failed to start tunnel %s: %w", tag, err))
 		}
 	}
-
-	// 10. Start DNS router AFTER tunnels are ready
 	if err := r.dnsrouter.Start(); err != nil {
-		return r.rollback(snapshot, fmt.Sprintf("failed to start DNS router: %v", err))
+		errs = append(errs, fmt.Errorf("failed to start DNS router: %w", err))
 	}
-
-	return nil
+	return errors.Join(errs...)
 }
 
-// SwitchActiveTunnel switches the active tunnel in single mode.
+// SwitchActiveTunnel makes tag the active tunnel in single mode. Switching to
+// the tunnel that is already active restarts it if it is not running.
 func (r *Router) SwitchActiveTunnel(tag string) error {
 	if !r.config.IsSingleMode() {
 		return fmt.Errorf("switch is only available in single mode; use 'dnstm router mode single' first")
 	}
 
-	// Validate tunnel exists
-	newTunnelCfg := r.config.GetTunnelByTag(tag)
-	if newTunnelCfg == nil {
-		return fmt.Errorf("tunnel '%s' does not exist", tag)
-	}
-
 	newTunnel, ok := r.tunnels[tag]
 	if !ok {
-		return fmt.Errorf("tunnel '%s' not found", tag)
+		return fmt.Errorf("tunnel '%s' does not exist", tag)
 	}
-
-	currentActive := r.config.Route.Active
-
-	// Nothing to do if already active
-	if currentActive == tag {
+	current := r.config.Route.Active
+	if current == tag && newTunnel.IsActive() {
 		return nil
 	}
 
-	builder := transport.NewBuilder()
-	sg := NewServiceGenerator()
-
-	// 1. Deactivate old tunnel (regenerate with multi-mode binding)
-	if currentActive != "" {
-		oldTunnelCfg := r.config.GetTunnelByTag(currentActive)
-		if oldTunnelCfg != nil {
-			// Disable in config
-			enabledFalse := false
-			oldTunnelCfg.Enabled = &enabledFalse
-
-			oldBackend := r.config.GetBackendByTag(oldTunnelCfg.Backend)
-			if oldBackend != nil {
-				// Get multi-mode bind options (127.0.0.1:port)
-				multiOpts, err := sg.GetBindOptions(oldTunnelCfg, ServiceModeMulti)
-				if err != nil {
-					return fmt.Errorf("failed to get bind options for old tunnel: %w", err)
-				}
-				if err := builder.RegenerateTunnelService(oldTunnelCfg, oldBackend, multiOpts); err != nil {
-					return fmt.Errorf("failed to regenerate old tunnel service: %w", err)
-				}
-			}
-		}
-	}
-
-	// 2. Wait for port 53 to become available
-	if !network.WaitForPortAvailable(53, 10*time.Second) {
-		if err := network.KillProcessOnPort(53); err != nil {
-			if !network.WaitForPortAvailable(53, 5*time.Second) {
-				return fmt.Errorf("port 53 is not available")
-			}
-		}
-	}
-
-	// 3. Regenerate new tunnel's service with single-mode binding (EXTERNAL_IP:53)
-	newBackend := r.config.GetBackendByTag(newTunnelCfg.Backend)
-	if newBackend == nil {
-		return fmt.Errorf("backend '%s' not found for tunnel '%s'", newTunnelCfg.Backend, tag)
-	}
-
-	singleOpts, err := sg.GetBindOptions(newTunnelCfg, ServiceModeSingle)
+	newUnit, err := r.prepareUnit(tag, ServiceModeSingle)
 	if err != nil {
-		return fmt.Errorf("failed to get bind options for new tunnel: %w", err)
+		return err
 	}
-	if err := builder.RegenerateTunnelService(newTunnelCfg, newBackend, singleOpts); err != nil {
-		return fmt.Errorf("failed to regenerate new tunnel service: %w", err)
+	var oldUnit *pendingUnit
+	if current != tag && r.config.GetTunnelByTag(current) != nil {
+		if oldUnit, err = r.prepareUnit(current, ServiceModeMulti); err != nil {
+			return err
+		}
 	}
 
-	// 4. Enable new tunnel in config
-	enabledTrue := true
-	newTunnelCfg.Enabled = &enabledTrue
+	// Rebinding the old tunnel to loopback stops it and frees port 53.
+	if oldUnit != nil {
+		if err := oldUnit.write(); err != nil {
+			return err
+		}
+	}
+	if err := newUnit.write(); err != nil {
+		return err
+	}
+	if err := waitForPort53(); err != nil {
+		return err
+	}
 
-	// 5. Update config
+	for i := range r.config.Tunnels {
+		t := &r.config.Tunnels[i]
+		switch t.Tag {
+		case tag:
+			enabled := true
+			t.Enabled = &enabled
+		case current:
+			enabled := false
+			t.Enabled = &enabled
+		}
+	}
 	r.config.Route.Active = tag
 	if err := r.config.Save(); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 
-	// 6. Start new active tunnel (Start also enables systemd service)
+	// Start also enables the systemd service.
 	if err := newTunnel.Start(); err != nil {
 		return fmt.Errorf("failed to start tunnel %s: %w", tag, err)
 	}
-
 	return nil
+}
+
+// pendingUnit is a tunnel unit to regenerate, resolved before anything stops.
+type pendingUnit struct {
+	tunnel  *config.TunnelConfig
+	backend *config.BackendConfig
+	opts    *transport.BuildOptions
+}
+
+func (r *Router) prepareUnit(tag string, mode ServiceMode) (*pendingUnit, error) {
+	t := r.config.GetTunnelByTag(tag)
+	if t == nil {
+		return nil, fmt.Errorf("tunnel '%s' does not exist", tag)
+	}
+	b := r.config.GetBackendByTag(t.Backend)
+	if b == nil {
+		return nil, fmt.Errorf("backend '%s' not found for tunnel '%s'", t.Backend, tag)
+	}
+	opts, err := NewServiceGenerator().GetBindOptions(t, mode)
+	if err != nil {
+		return nil, fmt.Errorf("tunnel '%s': %w", tag, err)
+	}
+	return &pendingUnit{tunnel: t, backend: b, opts: opts}, nil
+}
+
+// write regenerates the unit; a running tunnel is stopped first.
+func (u *pendingUnit) write() error {
+	if err := transport.NewBuilder().RegenerateTunnelService(u.tunnel, u.backend, u.opts); err != nil {
+		return fmt.Errorf("tunnel '%s': %w", u.tunnel.Tag, err)
+	}
+	return nil
+}
+
+// waitForPort53 waits for port 53 on the external address to be free after
+// dnstm's own services stopped. Whatever else holds it is reported, never
+// killed: it may be unrelated to dnstm.
+func waitForPort53() error {
+	if network.WaitForPortAvailable(53, 10*time.Second) {
+		return nil
+	}
+	ip, _ := network.GetExternalIP()
+	if holders := network.PortHolders(53, ip); holders != "" {
+		return fmt.Errorf("port 53 is in use by %s; stop it and try again", holders)
+	}
+	return fmt.Errorf("port 53 is not available")
+}
+
+// allowPort53 opens port 53 in the firewall; a failure is only a warning, as
+// the host may manage its firewall otherwise.
+func allowPort53() {
+	if err := network.AllowPort53(); err != nil {
+		notice.Warnf("failed to open port 53 in the firewall: %v", err)
+	}
 }
