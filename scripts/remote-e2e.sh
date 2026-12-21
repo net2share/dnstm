@@ -749,7 +749,6 @@ phase_single() {
     if [[ -n "$socks_user" && -n "$socks_pass" ]]; then
         info "Enabling SOCKS auth..."
         run_step "Enable SOCKS auth" "dnstm backend auth -t socks -u $socks_user -p $socks_pass"
-        pass "Enable SOCKS auth"
 
         # Test slipstream+socks with auth
         info "Switching to slip-socks (auth)..."
@@ -766,7 +765,6 @@ phase_single() {
         # Disable auth
         info "Disabling SOCKS auth..."
         run_step "Disable SOCKS auth" "dnstm backend auth -t socks --disable"
-        pass "Disable SOCKS auth"
 
         # Verify no-auth works again
         info "Switching to slip-socks (no auth)..."
@@ -976,7 +974,7 @@ generate_connections_file() {
     mkdir -p "$certs_dir"
 
     local config
-    config=$(remote "cat /etc/dnstm/config.json" 2>/dev/null) || return
+    config=$(remote "cat /etc/dnstm/config.json" 2>/dev/null) || return 0
 
     local mode
     mode=$(echo "$config" | jq -r '.route.mode // "single"')
