@@ -187,28 +187,125 @@ func TestSilentBackendFloodIsBounded(t *testing.T) {
 	}
 }
 
-func TestPendingIsCappedPerBackend(t *testing.T) {
-	b := &backend{pending: make(map[uint16]pendingQuery)}
-	deadline := time.Now().Add(time.Minute)
+func newTestBackend() *backend {
+	return &backend{slots: make([]pendingQuery, maxPending), base: 0xfff0}
+}
+
+// When every ID is in use, the oldest pending query gives up its ID, so a
+// flood cannot keep newer queries out.
+func TestFullBackendEvictsOldest(t *testing.T) {
+	b := newTestBackend()
+	client := &net.UDPAddr{}
+	deadline := time.Now().Add(time.Minute).UnixNano()
 	seen := make(map[uint16]bool)
+	var first uint16
 	for i := 0; i < maxPending; i++ {
-		id, ok := b.register(9, nil, deadline)
-		if !ok || seen[id] {
-			t.Fatalf("register #%d: id=%d ok=%v duplicate=%v", i, id, ok, seen[id])
+		id, evicted := b.register(uint16(i), client, 1, deadline)
+		if evicted || seen[id] {
+			t.Fatalf("register #%d: id=%d evicted=%v duplicate=%v", i, id, evicted, seen[id])
+		}
+		if i == 0 {
+			first = id
 		}
 		seen[id] = true
 	}
-	if _, ok := b.register(9, nil, deadline); ok {
-		t.Fatal("registered past the cap")
+	id, evicted := b.register(0xbeef, client, 2, deadline)
+	if !evicted || id != first {
+		t.Fatalf("past the cap: id=%d evicted=%v, want the oldest ID %d evicted", id, evicted, first)
 	}
-	if _, ok := b.take(0); !ok {
-		t.Fatal("take of a pending ID failed")
+	if pq, ok := b.take(id, 2); !ok || pq.id != 0xbeef {
+		t.Fatalf("the newest query is not the one pending under ID %d", id)
 	}
-	if id, ok := b.register(9, nil, deadline); !ok || id != 0 {
-		t.Fatalf("after one answer: id=%d ok=%v, want the freed ID 0", id, ok)
+	if b.pending != maxPending-1 {
+		t.Errorf("pending = %d, want %d", b.pending, maxPending-1)
 	}
-	if n := b.expire(deadline.Add(time.Second)); n != maxPending {
-		t.Fatalf("expired %d, want %d", n, maxPending)
+	// The ring wraps: expiring everything leaves it empty and usable.
+	if n := b.expire(deadline + 1); n != maxPending-1 || b.pending != 0 {
+		t.Fatalf("expired %d (pending %d), want %d (0)", n, b.pending, maxPending-1)
+	}
+	if _, evicted := b.register(1, client, 1, deadline); evicted {
+		t.Error("evicted from an empty ring")
+	}
+}
+
+// An answer that arrives after its ID was reused must not reach the client
+// now holding that ID.
+func TestLateAnswerToReusedIDIsDropped(t *testing.T) {
+	b := newTestBackend()
+	client := &net.UDPAddr{}
+	deadline := time.Now().Add(time.Minute).UnixNano()
+	id, _ := b.register(7, client, 111, deadline)
+	if _, ok := b.take(id, 222); ok {
+		t.Fatal("took a query for an answer to another question")
+	}
+	if _, ok := b.take(id, 0); !ok {
+		t.Fatal("an answer without a question must match by ID")
+	}
+	if _, ok := b.take(id, 0); ok {
+		t.Fatal("took the same query twice")
+	}
+}
+
+// Expiry walks queries in the order they were sent and stops at the first
+// one still in time; answered queries leave holes it skips.
+func TestExpireInOrder(t *testing.T) {
+	b := newTestBackend()
+	client := &net.UDPAddr{}
+	ids := make([]uint16, 4)
+	for i := range ids {
+		ids[i], _ = b.register(0, client, 1, int64(10*(i+1)))
+	}
+	b.take(ids[1], 1)
+	if n := b.expire(25); n != 1 {
+		t.Fatalf("expired %d, want 1 (the 10 deadline; 20 was answered)", n)
+	}
+	if n := b.expire(40); n != 2 || b.pending != 0 {
+		t.Fatalf("expired %d (pending %d), want 2 (0)", n, b.pending)
+	}
+}
+
+func TestQuestionKeyIgnoresCaseAndCompression(t *testing.T) {
+	plain := query(1, "a.T.example.com")
+	// The same question with the name as a pointer to a copy after it.
+	compressed := query(1, "x")
+	compressed = append(compressed[:12], 0xc0, 18, 0, 1, 0, 1)
+	compressed = append(compressed, plain[12:len(plain)-4]...)
+	_, k1, err1 := questionKey(plain)
+	_, k2, err2 := questionKey(compressed)
+	_, k3, _ := questionKey(query(1, "a.t.example.com"))
+	other := query(1, "a.t.example.com")
+	other[len(other)-3] = 28 // AAAA
+	_, k4, _ := questionKey(other)
+	if err1 != nil || err2 != nil || k1 != k2 || k1 != k3 || k1 == k4 {
+		t.Errorf("keys %x %x %x %x (errors %v %v): want the first three equal and the AAAA one different", k1, k2, k3, k4, err1, err2)
+	}
+}
+
+func TestDropsResponsesAndOtherOpcodes(t *testing.T) {
+	b := newBackend(t, "x", false)
+	r := startRouter(t, []Route{{"t.example.com", b.addr()}})
+	c := client(t, r)
+	resp := query(1, "a.t.example.com")
+	resp[2] |= 0x80 // QR
+	notify := query(2, "a.t.example.com")
+	notify[2] |= 4 << 3 // NOTIFY
+	c.Write(resp)
+	c.Write(notify)
+	ask(t, c, 3, "ok.t.example.com")
+	if _, errs := r.Stats(); errs != 2 {
+		t.Errorf("errors = %d, want 2", errs)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.ids) != 1 {
+		t.Errorf("backend saw %d packets, want only the query", len(b.ids))
+	}
+}
+
+func TestStartTwiceFails(t *testing.T) {
+	r := startRouter(t, nil)
+	if err := r.Start(); err == nil {
+		t.Error("second Start succeeded")
 	}
 }
 

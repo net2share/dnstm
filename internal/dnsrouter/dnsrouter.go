@@ -17,7 +17,8 @@ const (
 	// MaxPacketSize is the maximum DNS packet size we handle
 	MaxPacketSize = 4096
 
-	// DefaultTimeout is how long a forwarded query waits for its response.
+	// DefaultTimeout is how long a forwarded query waits for its response
+	// (expiry runs every second, so up to a second longer).
 	DefaultTimeout = 5 * time.Second
 
 	// maxPending is the most queries awaiting a response per backend: one per
@@ -37,11 +38,14 @@ type Route struct {
 // Router forwards DNS queries to backends by domain suffix.
 //
 // Each backend has one socket. A query's transaction ID is rewritten to one
-// the router allocates on that socket and restored on the response, so no
-// goroutine, buffer or socket is held per query: a pending query is a small
-// map entry, at most maxPending per backend, and a query that finds them all
-// in use is dropped. Stray traffic to a silent backend (slipstream ignores
-// queries it cannot decode) therefore costs bounded memory and expires.
+// the router assigns on that socket and restored on the response, so no
+// goroutine, buffer or socket is held per query. Pending queries live in a
+// fixed ring of maxPending slots indexed by the assigned ID; IDs are handed
+// out in order, so when every slot is taken the one reused is the oldest
+// query's. A flood of stray queries to a silent backend (slipstream ignores
+// what it cannot decode) therefore costs fixed memory and cannot crowd out
+// newer queries; answers that arrive after their slot was reused are told
+// apart by their question.
 type Router struct {
 	listenAddr     string
 	routes         []Route
@@ -61,19 +65,23 @@ type Router struct {
 
 // pendingQuery is a forwarded query awaiting its response.
 type pendingQuery struct {
-	client   *net.UDPAddr
-	id       uint16 // the client's transaction ID
-	deadline time.Time
+	client   *net.UDPAddr // nil when the slot is free
+	id       uint16       // the client's transaction ID
+	question uint64       // questionKey of the query
+	deadline int64        // unix nanoseconds
 }
 
-// backend is the shared socket to one tunnel and its pending queries, keyed
-// by the transaction ID the router assigned.
+// backend is the shared socket to one tunnel and its pending queries.
 type backend struct {
-	addr    string
-	conn    *net.UDPConn
+	addr string
+	conn *net.UDPConn
+
 	mu      sync.Mutex
-	pending map[uint16]pendingQuery
-	nextID  uint16
+	slots   []pendingQuery // indexed by the transaction ID the router assigned
+	base    uint16         // random start, so IDs differ between runs
+	next    uint32         // sequence number of the next query
+	oldest  uint32         // no pending query has a lower sequence number
+	pending int
 }
 
 // NewRouter creates a new DNS router. Routes are matched longest suffix
@@ -101,6 +109,9 @@ func (r *Router) SetTimeout(timeout time.Duration) {
 
 // Start starts the DNS router.
 func (r *Router) Start() error {
+	if r.done != nil {
+		return fmt.Errorf("router already started")
+	}
 	addr, err := net.ResolveUDPAddr("udp", r.listenAddr)
 	if err != nil {
 		return fmt.Errorf("failed to resolve address: %w", err)
@@ -179,10 +190,10 @@ func dialBackend(addr string) (*backend, error) {
 		return nil, fmt.Errorf("failed to connect to backend %s: %w", addr, err)
 	}
 	return &backend{
-		addr:    addr,
-		conn:    conn,
-		pending: make(map[uint16]pendingQuery),
-		nextID:  uint16(rand.Uint32()),
+		addr:  addr,
+		conn:  conn,
+		slots: make([]pendingQuery, maxPending),
+		base:  uint16(rand.Uint32()),
 	}, nil
 }
 
@@ -206,7 +217,14 @@ func (r *Router) serve() {
 
 // forward sends one query to its backend under a router-assigned ID.
 func (r *Router) forward(packet []byte, client *net.UDPAddr) {
-	name, err := ExtractQueryName(packet)
+	// Only standard queries: forwarding responses (QR set) or other opcodes
+	// would let anyone pin pending slots on backends that ignore them.
+	if len(packet) >= dnsHeaderSize && (packet[2]&0x80 != 0 || (packet[2]>>3)&0x0f != 0) {
+		r.errorsTotal.Add(1)
+		r.logs.printf("notquery", "[dnsrouter] Dropping a packet that is not a standard query")
+		return
+	}
+	name, question, err := questionKey(packet)
 	if err != nil {
 		r.errorsTotal.Add(1)
 		r.logs.printf("parse", "[dnsrouter] Dropping malformed query: %v", err)
@@ -215,18 +233,17 @@ func (r *Router) forward(packet []byte, client *net.UDPAddr) {
 	b := r.backendFor(name)
 	if b == nil {
 		r.errorsTotal.Add(1)
-		r.logs.printf("route", "[dnsrouter] No route for query: %s", name)
+		r.logs.printf("route", "[dnsrouter] No route for query: %q", name)
 		return
 	}
-	id, ok := b.register(binary.BigEndian.Uint16(packet), client, time.Now().Add(r.timeout))
-	if !ok {
+	id, evicted := b.register(binary.BigEndian.Uint16(packet), client, question, time.Now().Add(r.timeout).UnixNano())
+	if evicted {
 		r.errorsTotal.Add(1)
-		r.logs.printf("full "+b.addr, "[dnsrouter] %s: %d queries pending; dropping", b.addr, maxPending)
-		return
+		r.logs.printf("full "+b.addr, "[dnsrouter] %s: %d queries pending; dropping the oldest", b.addr, maxPending)
 	}
 	binary.BigEndian.PutUint16(packet, id)
 	if _, err := b.conn.Write(packet); err != nil {
-		b.take(id)
+		b.take(id, question)
 		r.errorsTotal.Add(1)
 		r.logs.printf("send "+b.addr, "[dnsrouter] Forward error to %s: %v", b.addr, err)
 	}
@@ -258,12 +275,14 @@ func (r *Router) readResponses(b *backend) {
 			r.logs.printf("recv "+b.addr, "[dnsrouter] Backend %s: %v", b.addr, err)
 			continue
 		}
-		if n < 2 {
+		if n < dnsHeaderSize {
 			continue
 		}
-		pq, ok := b.take(binary.BigEndian.Uint16(buf))
+		// An answer without a parsable question is matched by ID alone.
+		_, question, _ := questionKey(buf[:n])
+		pq, ok := b.take(binary.BigEndian.Uint16(buf), question)
 		if !ok {
-			continue // expired or unknown
+			continue // expired, unknown, or a late answer to a reused ID
 		}
 		binary.BigEndian.PutUint16(buf, pq.id)
 		if _, err := r.conn.WriteToUDP(buf[:n], pq.client); err != nil {
@@ -286,50 +305,70 @@ func (r *Router) expirePending() {
 			return
 		case now := <-ticker.C:
 			for _, b := range r.backends {
-				r.errorsTotal.Add(uint64(b.expire(now)))
+				r.errorsTotal.Add(uint64(b.expire(now.UnixNano())))
 			}
 		}
 	}
 }
 
-// register records a query and returns the transaction ID to send it under,
-// or false when every ID is in use.
-func (b *backend) register(clientID uint16, client *net.UDPAddr, deadline time.Time) (uint16, bool) {
+// idOf is the transaction ID for sequence number seq.
+func (b *backend) idOf(seq uint32) uint16 { return uint16(seq) + b.base }
+
+// register records a query and returns the transaction ID to send it
+// under. IDs are handed out in order around the ring, so when every slot is
+// taken, the slot reused belongs to the oldest pending query, which is
+// dropped (evicted is true).
+func (b *backend) register(clientID uint16, client *net.UDPAddr, question uint64, deadline int64) (id uint16, evicted bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if len(b.pending) >= maxPending {
-		return 0, false
+	if b.next-b.oldest == maxPending {
+		b.oldest++ // its slot is the one reused below
 	}
-	for {
-		id := b.nextID
-		b.nextID++
-		if _, used := b.pending[id]; !used {
-			b.pending[id] = pendingQuery{client: client, id: clientID, deadline: deadline}
-			return id, true
-		}
+	id = b.idOf(b.next)
+	b.next++
+	s := &b.slots[id]
+	if s.client != nil {
+		evicted = true
+	} else {
+		b.pending++
 	}
+	*s = pendingQuery{client: client, id: clientID, question: question, deadline: deadline}
+	return id, evicted
 }
 
-// take removes and returns the query sent under id.
-func (b *backend) take(id uint16) (pendingQuery, bool) {
+// take removes and returns the query sent under id. An answer whose
+// question differs from the query's (a late answer to an ID that has been
+// reused) is not taken; question 0 (none in the answer) matches any.
+func (b *backend) take(id uint16, question uint64) (pendingQuery, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	pq, ok := b.pending[id]
-	if ok {
-		delete(b.pending, id)
+	s := &b.slots[id]
+	if s.client == nil || question != 0 && s.question != question {
+		return pendingQuery{}, false
 	}
-	return pq, ok
+	pq := *s
+	*s = pendingQuery{}
+	b.pending--
+	return pq, true
 }
 
-func (b *backend) expire(now time.Time) int {
+// expire drops pending queries whose deadline has passed. Sequence order
+// is age order, so it stops at the first query still in time.
+func (b *backend) expire(now int64) int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	n := 0
-	for id, pq := range b.pending {
-		if now.After(pq.deadline) {
-			delete(b.pending, id)
+	for b.oldest != b.next {
+		s := &b.slots[b.idOf(b.oldest)]
+		if s.client != nil {
+			if s.deadline > now {
+				break
+			}
+			*s = pendingQuery{}
+			b.pending--
 			n++
 		}
+		b.oldest++
 	}
 	return n
 }
@@ -362,7 +401,7 @@ func (l *logLimiter) printf(kind, format string, args ...any) {
 
 	msg := fmt.Sprintf(format, args...)
 	if n > 0 {
-		msg += fmt.Sprintf(" (%d similar in the last %s)", n, logInterval)
+		msg += fmt.Sprintf(" (%d similar since the last report)", n)
 	}
 	log.Print(msg)
 }
@@ -387,7 +426,7 @@ func (r *Router) BackendStats() map[string]int {
 	stats := make(map[string]int)
 	for addr, b := range r.backends {
 		b.mu.Lock()
-		stats[addr] = len(b.pending)
+		stats[addr] = b.pending
 		b.mu.Unlock()
 	}
 	return stats

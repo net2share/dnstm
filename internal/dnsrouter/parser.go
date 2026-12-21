@@ -2,6 +2,7 @@ package dnsrouter
 
 import (
 	"errors"
+	"hash/fnv"
 	"strings"
 )
 
@@ -9,11 +10,11 @@ import (
 const dnsHeaderSize = 12
 
 var (
-	ErrPacketTooShort   = errors.New("packet too short")
-	ErrInvalidLabel     = errors.New("invalid DNS label")
-	ErrLabelTooLong     = errors.New("DNS label too long")
-	ErrNameTooLong      = errors.New("DNS name too long")
-	ErrPointerLoop      = errors.New("DNS pointer loop detected")
+	ErrPacketTooShort    = errors.New("packet too short")
+	ErrInvalidLabel      = errors.New("invalid DNS label")
+	ErrLabelTooLong      = errors.New("DNS label too long")
+	ErrNameTooLong       = errors.New("DNS name too long")
+	ErrPointerLoop       = errors.New("DNS pointer loop detected")
 	ErrNoQuestionSection = errors.New("no question section")
 )
 
@@ -103,6 +104,36 @@ func parseName(packet []byte, offset int) (string, int, error) {
 	}
 
 	return strings.Join(labels, "."), origOffset, nil
+}
+
+// questionKey returns the lowercased name of a packet's first question and
+// a key for the whole question (name, type and class). The key ignores case
+// and name compression, so a response's question matches its query's even if
+// the server re-encoded it. It is never 0.
+func questionKey(packet []byte) (string, uint64, error) {
+	if len(packet) < dnsHeaderSize+1 {
+		return "", 0, ErrPacketTooShort
+	}
+	if packet[4] == 0 && packet[5] == 0 {
+		return "", 0, ErrNoQuestionSection
+	}
+	name, end, err := parseName(packet, dnsHeaderSize)
+	if err != nil {
+		return "", 0, err
+	}
+	if end+4 > len(packet) {
+		return "", 0, ErrPacketTooShort
+	}
+	name = strings.ToLower(name)
+	h := fnv.New64a()
+	h.Write([]byte(name))
+	h.Write([]byte{0})
+	h.Write(packet[end : end+4])
+	key := h.Sum64()
+	if key == 0 {
+		key = 1
+	}
+	return name, key, nil
 }
 
 // MatchDomainSuffix checks if the query name matches a domain suffix.
