@@ -172,6 +172,13 @@ func RunAction(actionID string) error {
 		return err
 	}
 
+	return runHandler(action, ctx)
+}
+
+// runHandler runs the action. A signal held while it changed services takes
+// effect as soon as it has reported its result, not when the menu is left.
+func runHandler(action *actions.Action, ctx *actions.Context) error {
+	defer handlers.RaiseHeldSignal()
 	return action.Run(ctx)
 }
 

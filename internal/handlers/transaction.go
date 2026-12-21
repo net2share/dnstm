@@ -164,8 +164,16 @@ var raise = func(sig syscall.Signal) {
 	time.Sleep(100 * time.Millisecond)
 }
 
+// signalHeld reports whether a signal held during a change awaits
+// RaiseHeldSignal.
+func signalHeld() bool {
+	held.Lock()
+	defer held.Unlock()
+	return held.sig != nil
+}
+
 // RaiseHeldSignal delivers the signal held during a change, if any. Call it
-// once the command has reported its result.
+// once the command (or, in the menu, the action) has reported its result.
 func RaiseHeldSignal() {
 	held.Lock()
 	s := held.sig

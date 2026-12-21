@@ -509,7 +509,7 @@ func runActionWithArgs(actionID string, args []string) error {
 		return err
 	}
 
-	return action.Run(ctx)
+	return runHandler(action, ctx)
 }
 
 // runBackendMenu shows the backend submenu with special handling for list navigation.

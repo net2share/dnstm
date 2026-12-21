@@ -173,16 +173,24 @@ func RestartService(serviceName string) error {
 
 // IsServiceActive checks if a service is active.
 func IsServiceActive(serviceName string) bool {
-	cmd := syscmd.Command("systemctl", "is-active", serviceName)
-	output, _ := cmd.Output()
-	return strings.TrimSpace(string(output)) == "active"
+	return ActiveState(serviceName) == "active"
 }
 
 // IsServiceRunning reports whether a service is active or on its way there
 // (starting, reloading, or waiting to be restarted after a crash).
 func IsServiceRunning(serviceName string) bool {
+	return IsRunningState(ActiveState(serviceName))
+}
+
+// ActiveState returns the service's state as 'systemctl is-active' gives it.
+func ActiveState(serviceName string) string {
 	output, _ := syscmd.Command("systemctl", "is-active", serviceName).Output()
-	switch strings.TrimSpace(string(output)) {
+	return strings.TrimSpace(string(output))
+}
+
+// IsRunningState reports whether an ActiveState counts as running.
+func IsRunningState(state string) bool {
+	switch state {
 	case "active", "activating", "reloading":
 		return true
 	}

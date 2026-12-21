@@ -98,16 +98,21 @@ func TestHeldSignalIsRaisedAfterTheCommand(t *testing.T) {
 	// sees the signals as they arrive. It also keeps them from terminating
 	// the test once released.
 	outer := make(chan os.Signal, 8)
-	signal.Notify(outer, syscall.SIGHUP, syscall.SIGPIPE)
+	signal.Notify(outer, syscall.SIGHUP, syscall.SIGINT, syscall.SIGPIPE)
 	defer signal.Stop(outer)
 
-	release := holdSignals(syscall.SIGHUP, syscall.SIGPIPE)
-	for _, sig := range []syscall.Signal{syscall.SIGPIPE, syscall.SIGHUP, syscall.SIGHUP} {
+	release := holdSignals(syscall.SIGHUP, syscall.SIGINT, syscall.SIGPIPE)
+	// One at a time: the runtime merges a signal sent again before the
+	// first is delivered, and delivers pending ones by number.
+	for i, sig := range []syscall.Signal{syscall.SIGPIPE, syscall.SIGHUP, syscall.SIGINT} {
 		if err := syscall.Kill(os.Getpid(), sig); err != nil {
 			t.Fatal(err)
 		}
+		waitFor(t, sig.String()+" to arrive", func() bool { return len(outer) == i+1 })
 	}
-	waitFor(t, "the signals to arrive", func() bool { return len(outer) == 3 })
+	if !signalHeld() {
+		t.Fatal("no signal held")
+	}
 	release()
 	release() // idempotent
 	if len(raised) != 0 {
@@ -116,6 +121,9 @@ func TestHeldSignalIsRaisedAfterTheCommand(t *testing.T) {
 	RaiseHeldSignal()
 	RaiseHeldSignal() // only once
 	if len(raised) != 1 || raised[0] != syscall.SIGHUP {
-		t.Errorf("raised %v, want one SIGHUP (not SIGPIPE)", raised)
+		t.Errorf("raised %v, want one SIGHUP (the first, not SIGPIPE)", raised)
+	}
+	if signalHeld() {
+		t.Error("signal still held after RaiseHeldSignal")
 	}
 }
