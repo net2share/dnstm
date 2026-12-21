@@ -263,7 +263,7 @@ VayDNS with dnstt-compatible wire format:
 | `active`  | Active tunnel tag (single mode only)                                                   |
 | `default` | Tunnel marked as the default in status and list output (multi mode); it routes nothing |
 
-The DNS router answers only the tunnels' domains and drops other queries.
+In multi mode, the DNS router forwards queries for the enabled tunnels' domains and drops the rest.
 
 `listen.address` is where the DNS router listens in multi mode (`0.0.0.0` means the server's external IP). In single mode the active tunnel binds port 53 on the external IP itself, and `listen.address` is not used.
 

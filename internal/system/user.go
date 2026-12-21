@@ -3,11 +3,11 @@ package system
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/net2share/dnstm/internal/syscmd"
 )
@@ -108,77 +108,53 @@ func ChownDirToDnstm(path string) error {
 	return nil
 }
 
-// serviceHiddenDirs are directories dnstm's services cannot see: the units set
-// ProtectHome=yes (/home, /root, /run/user) and PrivateTmp=yes (their own /tmp
-// and /var/tmp).
-var serviceHiddenDirs = []string{"/home", "/root", "/run/user", "/tmp", "/var/tmp"}
-
 // CheckDnstmUserCanRead returns why a dnstm service could not read path, or
-// nil if it can: the file must be readable by the dnstm user, every directory
-// above it searchable, and none of them hidden from the services.
-func CheckDnstmUserCanRead(path string) error {
-	u, err := user.Lookup(DnstmUser)
-	if err != nil {
-		return fmt.Errorf("user %s not found: %w", DnstmUser, err)
+// nil if it can. The path must not be under one of hidden, the directories
+// the service cannot see, and the dnstm user must be able to open it. The
+// kernel decides the latter, so supplementary groups and ACLs count. Without
+// runuser the second check is skipped: a service that cannot read its key
+// still fails the start check.
+func CheckDnstmUserCanRead(path string, hidden []string) error {
+	if err := checkNotHidden(path, hidden); err != nil {
+		return err
 	}
-	uid, err := strconv.Atoi(u.Uid)
+	runuser, err := exec.LookPath("runuser")
 	if err != nil {
-		return fmt.Errorf("invalid uid: %w", err)
+		return nil
 	}
-	gid, err := strconv.Atoi(u.Gid)
+	out, err := syscmd.Command(runuser, "-u", DnstmUser, "--", "head", "-c", "0", "--", path).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("invalid gid: %w", err)
+		reason := strings.TrimSpace(string(out))
+		if i := strings.LastIndex(reason, ": "); i >= 0 {
+			reason = reason[i+2:]
+		}
+		if reason == "" {
+			reason = err.Error()
+		}
+		return fmt.Errorf("the %s user cannot read %s: %s", DnstmUser, path, reason)
 	}
-	return checkReadableBy(path, uid, gid, serviceHiddenDirs)
+	return nil
 }
 
-func checkReadableBy(path string, uid, gid int, hidden []string) error {
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return err
-	}
-	if real, err = filepath.Abs(real); err != nil {
-		return err
+// checkNotHidden fails if path, as configured or with symlinks resolved, is
+// in one of the hidden directories (each also taken with symlinks resolved).
+func checkNotHidden(path string, hidden []string) error {
+	paths := []string{filepath.Clean(path)}
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		paths = append(paths, real)
 	}
 	for _, d := range hidden {
-		if real == d || strings.HasPrefix(real, d+"/") {
-			return fmt.Errorf("%s is under %s, which dnstm's services cannot see", path, d)
+		dirs := []string{filepath.Clean(d)}
+		if real, err := filepath.EvalSymlinks(d); err == nil {
+			dirs = append(dirs, real)
+		}
+		for _, p := range paths {
+			for _, dir := range dirs {
+				if p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, "/")+"/") {
+					return fmt.Errorf("%s is under %s, which dnstm's services cannot see", path, d)
+				}
+			}
 		}
 	}
-	info, err := os.Stat(real)
-	if err != nil {
-		return err
-	}
-	if !permits(info, uid, gid, 04) {
-		return fmt.Errorf("the %s user cannot read %s", DnstmUser, real)
-	}
-	for dir := filepath.Dir(real); ; dir = filepath.Dir(dir) {
-		info, err := os.Stat(dir)
-		if err != nil {
-			return err
-		}
-		if !permits(info, uid, gid, 01) {
-			return fmt.Errorf("the %s user cannot enter %s", DnstmUser, dir)
-		}
-		if dir == "/" {
-			return nil
-		}
-	}
-}
-
-// permits reports whether uid/gid has the permission bit (04 read, 01
-// execute) on a file, by its owner, group and other bits.
-func permits(info os.FileInfo, uid, gid int, bit os.FileMode) bool {
-	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
-		return false
-	}
-	mode := info.Mode().Perm()
-	switch {
-	case int(st.Uid) == uid:
-		return mode&(bit<<6) != 0
-	case int(st.Gid) == gid:
-		return mode&(bit<<3) != 0
-	}
-	return mode&bit != 0
+	return nil
 }

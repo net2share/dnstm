@@ -34,13 +34,12 @@ func HandleConfigValidate(ctx *actions.Context) error {
 	ctx.Output.Println()
 
 	// Load the configuration from the file
-	cfg, err := config.LoadFromPath(filePath)
+	cfg, err := readConfigFile(ctx, filePath)
 	if err != nil {
 		return fmt.Errorf("parse error: %w", err)
 	}
 
 	ctx.Output.Status("JSON syntax: OK")
-	warnUnknownKeys(ctx, filePath)
 
 	// Run the same preparation and config-level checks as config load.
 	// (Load additionally checks the system: user-provided key files and
@@ -94,14 +93,21 @@ func HandleConfigValidate(ctx *actions.Context) error {
 	return nil
 }
 
-// warnUnknownKeys warns about keys in a config file that dnstm has no setting
-// for. Loading drops them, so a misspelt key would otherwise go unnoticed.
-func warnUnknownKeys(ctx *actions.Context, path string) {
+// readConfigFile reads and parses a config file given to config load or
+// validate, warning about keys dnstm has no setting for: parsing drops them,
+// so a misspelt key would otherwise go unnoticed. The file is read once, so
+// it may be a pipe.
+func readConfigFile(ctx *actions.Context, path string) (*config.Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return
+		return nil, fmt.Errorf("failed to read config: %w", err)
+	}
+	cfg, err := config.Parse(data)
+	if err != nil {
+		return nil, err
 	}
 	if keys, err := config.UnknownKeys(data); err == nil && len(keys) > 0 {
 		ctx.Output.Warning("Unknown keys, ignored: " + strings.Join(keys, ", "))
 	}
+	return cfg, nil
 }

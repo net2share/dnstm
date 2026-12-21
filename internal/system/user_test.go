@@ -7,58 +7,56 @@ import (
 	"testing"
 )
 
-func TestCheckReadableBy(t *testing.T) {
-	uid, gid := os.Getuid(), os.Getgid()
-	other := uid + 4242
+func TestCheckNotHidden(t *testing.T) {
 	dir := t.TempDir()
-	// t.TempDir creates its directories 0700; other users must be able to
-	// enter them for the group and other cases.
-	for _, d := range []string{filepath.Dir(dir), dir} {
-		if err := os.Chmod(d, 0o755); err != nil {
+	home := filepath.Join(dir, "home")       // a hidden directory
+	srv := filepath.Join(dir, "srv")         // a visible one
+	varHome := filepath.Join(dir, "varhome") // where a symlinked hidden dir points
+	for _, d := range []string{home, srv, varHome, filepath.Join(dir, "home2")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	key := filepath.Join(dir, "sub", "server.key")
-	if err := os.MkdirAll(filepath.Dir(key), 0o755); err != nil {
-		t.Fatal(err)
+	for _, f := range []string{filepath.Join(home, "k"), filepath.Join(srv, "k"), filepath.Join(varHome, "k"), filepath.Join(dir, "home2", "k")} {
+		if err := os.WriteFile(f, []byte("k"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := os.WriteFile(key, []byte("k"), 0o640); err != nil {
-		t.Fatal(err)
+	mustLink := func(target, link string) string {
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		return link
 	}
-	link := filepath.Join(dir, "link.key")
-	if err := os.Symlink(key, link); err != nil {
-		t.Fatal(err)
-	}
+	intoHome := mustLink(filepath.Join(home, "k"), filepath.Join(srv, "into-home"))
+	fromHome := mustLink(filepath.Join(srv, "k"), filepath.Join(home, "from-srv"))
+	homeLink := mustLink(varHome, filepath.Join(dir, "homelink"))
 
 	tests := []struct {
-		name     string
-		path     string
-		uid, gid int
-		hidden   []string
-		dirMode  os.FileMode
-		wantErr  string
+		name   string
+		path   string
+		hidden []string
+		hide   bool
 	}{
-		{name: "owner can read", path: key, uid: uid, gid: gid, dirMode: 0o755},
-		{name: "group can read", path: key, uid: other, gid: gid, dirMode: 0o755},
-		{name: "others cannot read 0640", path: key, uid: other, gid: other, dirMode: 0o755, wantErr: "cannot read"},
-		{name: "parent not searchable", path: key, uid: other, gid: gid, dirMode: 0o700, wantErr: "cannot enter"},
-		{name: "hidden from services", path: key, uid: uid, gid: gid, hidden: []string{filepath.Dir(dir)}, dirMode: 0o755, wantErr: "cannot see"},
-		{name: "symlink into a hidden dir", path: link, uid: uid, gid: gid, hidden: []string{filepath.Dir(key)}, dirMode: 0o755, wantErr: "cannot see"},
-		{name: "prefix is not a parent", path: key, uid: uid, gid: gid, hidden: []string{filepath.Dir(key) + "x"}, dirMode: 0o755},
-		{name: "missing file", path: filepath.Join(dir, "nope"), uid: uid, gid: gid, dirMode: 0o755, wantErr: "no such file"},
+		{"visible", filepath.Join(srv, "k"), []string{home}, false},
+		{"under a hidden dir", filepath.Join(home, "k"), []string{home}, true},
+		{"the hidden dir itself", home, []string{home}, true},
+		{"a name sharing the prefix", filepath.Join(dir, "home2", "k"), []string{home}, false},
+		{"symlink into a hidden dir", intoHome, []string{home}, true},
+		{"configured under a hidden dir, target outside", fromHome, []string{home}, true},
+		{"hidden dir is a symlink", filepath.Join(varHome, "k"), []string{homeLink}, true},
+		{"missing file outside", filepath.Join(srv, "nope"), []string{home}, false},
+		{"missing file inside", filepath.Join(home, "nope"), []string{home}, true},
+		{"nothing hidden", filepath.Join(home, "k"), nil, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := os.Chmod(filepath.Dir(key), tt.dirMode); err != nil {
-				t.Fatal(err)
+			err := checkNotHidden(tt.path, tt.hidden)
+			if tt.hide != (err != nil) {
+				t.Fatalf("checkNotHidden(%s) = %v, want hidden=%v", tt.path, err, tt.hide)
 			}
-			t.Cleanup(func() { _ = os.Chmod(filepath.Dir(key), 0o755) })
-			err := checkReadableBy(tt.path, tt.uid, tt.gid, tt.hidden)
-			switch {
-			case tt.wantErr == "" && err != nil:
+			if err != nil && !strings.Contains(err.Error(), "cannot see") {
 				t.Errorf("unexpected error: %v", err)
-			case tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)):
-				t.Errorf("error = %v, want one containing %q", err, tt.wantErr)
 			}
 		})
 	}
