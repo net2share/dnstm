@@ -34,9 +34,10 @@ func HandleInstall(ctx *actions.Context) error {
 	// A reinstall keeps the upgrade state: steps that failed must still run.
 	newInstall := !router.IsInitialized()
 
-	// An install with binaries missing is finished, like a reinstall: one
-	// that failed part way skipped the steps after the failure.
-	if router.IsInitialized() && !force && transport.IsInstalled() {
+	// An install with binaries or the SOCKS proxy missing is finished, like
+	// a reinstall: one that failed or was interrupted part way skipped the
+	// steps after that point.
+	if router.IsInitialized() && !force && transport.IsInstalled() && proxy.IsInstalled() {
 		return fmt.Errorf("dnstm is already installed. Use --force to reinstall")
 	}
 
@@ -199,8 +200,6 @@ func HandleInstall(ctx *actions.Context) error {
 	return nil
 }
 
-// ensureDnstmInstalled copies the current binary to /usr/local/bin/dnstm if needed.
-// This ensures services always use the correct binary path.
 // ensureDnstmInstalled copies the running binary to installPath, unless it
 // is already there, and reports whether it copied it.
 func ensureDnstmInstalled(ctx *actions.Context) (bool, error) {

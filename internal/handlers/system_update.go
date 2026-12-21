@@ -22,7 +22,6 @@ func init() {
 
 // HandleUpdate handles the update action.
 func HandleUpdate(ctx *actions.Context) error {
-
 	force := ctx.GetBool("force")
 	selfOnly := ctx.GetBool("self")
 	binariesOnly := ctx.GetBool("binaries")
@@ -275,7 +274,7 @@ func runNewBinaryUpdate(ctx *actions.Context) error {
 		}
 	})
 	if err := cmd.Wait(); err != nil {
-		return fmt.Errorf("the new version's binary update failed (%v); see its output above", err)
+		return fmt.Errorf("the new version's binary update failed (%v): see its output above, then run 'dnstm update' again", err)
 	}
 	return nil
 }
