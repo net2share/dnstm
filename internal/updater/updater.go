@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"slices"
 
 	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/dnsrouter"
@@ -111,7 +112,7 @@ func checkBinaryUpdates(manifest *VersionManifest) []BinaryUpdate {
 
 	for _, binType := range binariesToCheck {
 		def, ok := binary.GetDef(binType)
-		if !ok || def.SkipUpdate || def.PinnedVersion == "" {
+		if !ok || def.SkipUpdate || def.PinnedVersion == "" || !binary.IsSupported(binType) {
 			continue
 		}
 
@@ -132,11 +133,11 @@ func checkBinaryUpdates(manifest *VersionManifest) []BinaryUpdate {
 }
 
 // PerformSelfUpdate installs dnstm latestVersion at binary.DnstmPath after
-// checking it against the release's checksum, then restarts the DNS router
-// (which runs the dnstm binary) if it is running.
-func PerformSelfUpdate(latestVersion string, statusFn StatusFunc) error {
+// checking it against the release's checksum, then restarts the services
+// that run the dnstm binary, if they are running, and returns those.
+func PerformSelfUpdate(latestVersion string, statusFn StatusFunc) (restarted []string, err error) {
 	asset := fmt.Sprintf("https://github.com/net2share/dnstm/releases/download/{version}/dnstm-%s-%s", runtime.GOOS, releaseArch())
-	err := binman.SelfUpdate(binman.SelfUpdateConfig{
+	err = binman.SelfUpdate(binman.SelfUpdateConfig{
 		Repo:               "net2share/dnstm",
 		URLPattern:         asset,
 		ChecksumURLPattern: asset + ".sha256",
@@ -144,12 +145,17 @@ func PerformSelfUpdate(latestVersion string, statusFn StatusFunc) error {
 		StatusFn:           binman.StatusFunc(statusFn),
 	}, latestVersion)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := service.TryRestartService(dnsrouter.ServiceName); err != nil {
-		return fmt.Errorf("dnstm updated, but restarting the DNS router failed: %w", err)
+	restarted, err = restartRunning([]string{dnsrouter.ServiceName}, func(format string, args ...any) {
+		if statusFn != nil {
+			statusFn(fmt.Sprintf(format, args...))
+		}
+	})
+	if err != nil {
+		return restarted, fmt.Errorf("dnstm updated, but %w", err)
 	}
-	return nil
+	return restarted, nil
 }
 
 // releaseArch is the architecture in dnstm's release asset names.
@@ -160,12 +166,14 @@ func releaseArch() string {
 	return runtime.GOARCH
 }
 
-// PerformBinaryUpdates installs each update, then restarts the running
-// services that use it. Services keep running during the download: a binary
-// is replaced (atomically) only once it has downloaded and verified, so a
-// failure leaves it and its services as they were. Every update is
-// attempted; the error lists all that failed.
-func PerformBinaryUpdates(updates []BinaryUpdate, statusFn StatusFunc) error {
+// PerformBinaryUpdates installs every update, recording each in the
+// manifest as soon as it is in place, then restarts once each running
+// service that uses an updated binary, and returns those it restarted.
+// Services keep running during the downloads: a binary is replaced
+// (atomically) only once it has downloaded and verified, so a failure
+// leaves it and its services as they were. Every update is attempted; the
+// error lists all that failed.
+func PerformBinaryUpdates(updates []BinaryUpdate, statusFn StatusFunc) (restarted []string, err error) {
 	status := func(format string, args ...any) {
 		if statusFn != nil {
 			statusFn(fmt.Sprintf(format, args...))
@@ -179,6 +187,7 @@ func PerformBinaryUpdates(updates []BinaryUpdate, statusFn StatusFunc) error {
 	mgr := binary.NewDefaultManager()
 
 	var errs []error
+	var toRestart []string
 	for _, update := range updates {
 		status("Updating %s to %s...", update.Binary, update.LatestVersion)
 		if err := mgr.DownloadVersion(update.Binary, update.LatestVersion); err != nil {
@@ -187,17 +196,34 @@ func PerformBinaryUpdates(updates []BinaryUpdate, statusFn StatusFunc) error {
 			continue
 		}
 		manifest.SetVersion(string(update.Binary), update.LatestVersion)
-
+		if err := manifest.Save(); err != nil {
+			errs = append(errs, fmt.Errorf("failed to save the version manifest: %w", err))
+		}
 		for _, name := range update.AffectedServices {
-			status("Restarting %s...", name)
-			if err := service.TryRestartService(name); err != nil {
-				errs = append(errs, fmt.Errorf("%s updated, but restarting %s failed: %w", update.Binary, name, err))
+			if !slices.Contains(toRestart, name) {
+				toRestart = append(toRestart, name)
 			}
 		}
 	}
 
-	if err := manifest.Save(); err != nil {
-		errs = append(errs, fmt.Errorf("failed to save the version manifest: %w", err))
+	restarted, rerr := restartRunning(toRestart, status)
+	return restarted, errors.Join(append(errs, rerr)...)
+}
+
+// restartRunning restarts those of the services that are running (a
+// stopped or missing one is left alone) and returns them.
+func restartRunning(names []string, status func(string, ...any)) (restarted []string, err error) {
+	var errs []error
+	for _, name := range names {
+		if !service.IsServiceRunning(name) {
+			continue
+		}
+		status("Restarting %s...", name)
+		if err := service.RestartService(name); err != nil {
+			errs = append(errs, fmt.Errorf("restarting %s failed: %w", name, err))
+			continue
+		}
+		restarted = append(restarted, name)
 	}
-	return errors.Join(errs...)
+	return restarted, errors.Join(errs...)
 }

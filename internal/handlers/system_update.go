@@ -102,9 +102,16 @@ func HandleUpdate(ctx *actions.Context) error {
 		ctx.Output.Status(msg)
 	}
 
+	// A dropped session or Ctrl-C must not stop the update between
+	// replacing binaries and restarting the services that use them.
+	defer holdSignals(heldSignals...)()
+
+	var restarted []string
 	// Perform dnstm self-update (if needed and not binaries-only)
 	if report.DnstmUpdate != nil && !binariesOnly {
-		if err := updater.PerformSelfUpdate(report.DnstmUpdate.Latest, statusFn); err != nil {
+		names, err := updater.PerformSelfUpdate(report.DnstmUpdate.Latest, statusFn)
+		restarted = append(restarted, names...)
+		if err != nil {
 			if ctx.IsInteractive {
 				ctx.Output.EndProgress()
 			}
@@ -114,7 +121,9 @@ func HandleUpdate(ctx *actions.Context) error {
 
 	// Perform binary updates (if needed and not self-only)
 	if len(report.BinaryUpdates) > 0 && !selfOnly {
-		if err := updater.PerformBinaryUpdates(report.BinaryUpdates, statusFn); err != nil {
+		names, err := updater.PerformBinaryUpdates(report.BinaryUpdates, statusFn)
+		restarted = append(restarted, names...)
+		if err != nil {
 			if report.DnstmUpdate != nil && !binariesOnly {
 				ctx.Output.Info(fmt.Sprintf("dnstm itself was updated to %s; restart it to use the new version", report.DnstmUpdate.Latest))
 			}
@@ -123,6 +132,14 @@ func HandleUpdate(ctx *actions.Context) error {
 			}
 			return fmt.Errorf("binary update failed: %w", err)
 		}
+	}
+
+	// A new binary that cannot start is reported, not hidden.
+	if err := checkRunning(restarted); err != nil {
+		if ctx.IsInteractive {
+			ctx.Output.EndProgress()
+		}
+		return fmt.Errorf("updated, but %w", err)
 	}
 
 	ctx.Output.Success("Update completed successfully")
@@ -185,4 +202,3 @@ func displayUpdateReport(ctx *actions.Context, report *updater.UpdateReport) {
 		}
 	}
 }
-

@@ -96,11 +96,19 @@ jobs:
 
       # The release is created as a draft (release-please-config.json), so
       # it is published, and becomes "latest", only once every asset is up.
+      # A published release is never touched again: rebuilt assets differ
+      # (build time), and replacing them would break downloads meanwhile.
+      # If this job fails, use "Re-run failed jobs": a new run of the whole
+      # workflow does not see the release as created.
       - name: Upload assets and publish the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.release-please.outputs.tag_name }}
           REPO: ${{ github.repository }}
         run: |
+          if [ "$(gh release view "$TAG" --repo "$REPO" --json isDraft --jq .isDraft)" = false ]; then
+            echo "$TAG is already published; leaving its assets alone"
+            exit 0
+          fi
           gh release upload "$TAG" release/* --clobber --repo "$REPO"
           gh release edit "$TAG" --draft=false --repo "$REPO"

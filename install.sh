@@ -130,7 +130,8 @@ DOWNLOAD_URL="https://github.com/${REPO}/releases/download/${LATEST_RELEASE}/${A
 echo "Downloading from: ${DOWNLOAD_URL}"
 
 mkdir -p "$INSTALL_DIR"
-TMP_FILE=$(mktemp "${INSTALL_DIR}/.${BINARY_NAME}.XXXXXX")
+# The .binman- prefix lets dnstm sweep a file left by an interrupted run.
+TMP_FILE=$(mktemp "${INSTALL_DIR}/.binman-${BINARY_NAME}.XXXXXX")
 trap 'rm -f "$TMP_FILE"' EXIT
 
 if ! $CURL "$DOWNLOAD_URL" -o "$TMP_FILE"; then

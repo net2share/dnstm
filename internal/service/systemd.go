@@ -171,11 +171,6 @@ func RestartService(serviceName string) error {
 	return runSystemctl("restart", serviceName)
 }
 
-// TryRestartService restarts a service only if it is running.
-func TryRestartService(serviceName string) error {
-	return runSystemctl("try-restart", serviceName)
-}
-
 // IsServiceActive checks if a service is active.
 func IsServiceActive(serviceName string) bool {
 	return ActiveState(serviceName) == "active"

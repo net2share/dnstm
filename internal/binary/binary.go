@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/net2share/dnstm/internal/log"
@@ -366,6 +367,18 @@ func (m *Manager) BinDir() string {
 func GetDef(binType BinaryType) (BinaryDef, bool) {
 	def, ok := DefaultBinaries[binType]
 	return def, ok
+}
+
+// IsSupported reports whether binType has a build for this platform.
+func IsSupported(binType BinaryType) bool {
+	def, ok := DefaultBinaries[binType]
+	if !ok {
+		return false
+	}
+	if def.Platforms == nil {
+		return true
+	}
+	return slices.Contains(def.Platforms[runtime.GOOS], runtime.GOARCH)
 }
 
 // ServerBinaries returns definitions for all server binaries (excluding client/test binaries).
