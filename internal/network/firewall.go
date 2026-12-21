@@ -268,10 +268,9 @@ func ResolveListenAddress(addr string) string {
 	return fmt.Sprintf("%s:%s", externalIP, port)
 }
 
-// GetExternalIP returns the server's external IPv4 address: the first
-// public one, else the first private one (a cloud server behind 1:1 NAT has
-// only that), else the first in the shared CGNAT range, which overlays such
-// as Tailscale use.
+// GetExternalIP returns the server's external IPv4 address, chosen by
+// pickExternalIP from the addresses of the interfaces that are up, in
+// interface order. A cloud server behind 1:1 NAT has only a private one.
 func GetExternalIP() (string, error) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
@@ -304,19 +303,16 @@ func GetExternalIP() (string, error) {
 // cgnat is the shared address space of RFC 6598.
 var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}
 
-// pickExternalIP chooses among a host's addresses as GetExternalIP says.
-// Loopback and IPv6 addresses are skipped.
+// pickExternalIP returns the first public IPv4 address, or else the first
+// private one: RFC 1918, link-local or CGNAT (RFC 6598, which Tailscale also
+// uses). Loopback and IPv6 addresses are skipped.
 func pickExternalIP(ips []net.IP) net.IP {
-	var private, shared net.IP
+	var private net.IP
 	for _, ip := range ips {
 		ip4 := ip.To4()
 		switch {
 		case ip4 == nil || ip4.IsLoopback():
-		case cgnat.Contains(ip4):
-			if shared == nil {
-				shared = ip4
-			}
-		case ip4.IsPrivate() || ip4.IsLinkLocalUnicast():
+		case ip4.IsPrivate() || ip4.IsLinkLocalUnicast() || cgnat.Contains(ip4):
 			if private == nil {
 				private = ip4
 			}
@@ -324,10 +320,7 @@ func pickExternalIP(ips []net.IP) net.IP {
 			return ip4
 		}
 	}
-	if private != nil {
-		return private
-	}
-	return shared
+	return private
 }
 
 // IsUDPPortAvailable checks if a UDP port is available for binding on the external IP.
