@@ -56,8 +56,10 @@ func HandleInstall(ctx *actions.Context) error {
 			return fmt.Errorf("failed to load config: %w", err)
 		}
 		_, switchTo = installMode(false, prev.Route.Mode, modeStr)
-		// Refuse a switch that cannot happen before changing anything.
-		if switchTo != "" {
+		// Refuse a switch to multi mode that cannot happen (shared domains)
+		// before changing anything. A switch to single picks an active
+		// tunnel itself, as router mode does.
+		if switchTo == "multi" {
 			probe := *prev
 			probe.Route.Mode = switchTo
 			if err := probe.Validate(); err != nil {
@@ -105,7 +107,11 @@ func HandleInstall(ctx *actions.Context) error {
 	if err := cfg.Save(); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
-	ctx.Output.Status(fmt.Sprintf("Mode: %s", GetModeDisplayName(cfg.Route.Mode)))
+	mode := cfg.Route.Mode
+	if mode == "" {
+		mode = "single"
+	}
+	ctx.Output.Status(fmt.Sprintf("Mode: %s", GetModeDisplayName(mode)))
 
 	// Step 4: Create DNS router service
 	svc := dnsrouter.NewService()
