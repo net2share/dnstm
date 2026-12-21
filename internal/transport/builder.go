@@ -61,6 +61,10 @@ func VayDNSBinaryPath() string {
 	return path
 }
 
+// GeneratedConfigFile is the file the builder writes in a tunnel directory for
+// transports configured by file (ssserver for Slipstream+Shadowsocks).
+const GeneratedConfigFile = "config.json"
+
 // BuildOptions configures how the transport should bind.
 type BuildOptions struct {
 	BindHost string // "127.0.0.1" for multi mode, or external IP for single mode
@@ -210,7 +214,7 @@ func (b *Builder) buildSlipstreamShadowsocksTunnel(tunnel *config.TunnelConfig, 
 		"plugin_mode": "tcp_only",
 	}
 
-	configPath := filepath.Join(result.ConfigDir, "config.json")
+	configPath := filepath.Join(result.ConfigDir, GeneratedConfigFile)
 	data, err := json.MarshalIndent(ssConfig, "", "    ")
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal config: %w", err)

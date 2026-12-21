@@ -395,9 +395,9 @@ Loading replaces the running setup with the file's configuration:
 2. **Crypto material**: dnstm manages `server.key` (DNSTT/VayDNS) or `cert.pem` and `key.pem` (Slipstream) in `/etc/dnstm/tunnels/<tag>/`.
    - Existing keys there are reused, so clients of tunnels that keep their tag keep working. An existing private key is never overwritten.
    - Missing keys are generated (for example, when loading on another server).
-   - Any other path is user-provided: it is used as-is and never created, replaced or deleted.
+   - Any other path is user-provided: it is used as-is and never created or replaced. It is deleted only if it lies inside the key directory of a tunnel removed from the config (see Cleanup).
 3. **Services**: Units of tunnels not in the file are removed, the config and units are written, and the router is started.
-4. **Rollback**: If applying fails, or a service does not stay running for a few seconds after starting, the previous config file and services are restored exactly as they were.
+4. **Rollback**: If applying fails, or a service (including microsocks) does not stay running for a few seconds after starting, the previous config file, unit files, generated tunnel files and service states are restored. Interrupts (Ctrl-C) and a dropped terminal are held during this phase.
 5. **Cleanup**: After a successful load, key directories of tunnels removed from the config are deleted, unless a configured tunnel still uses a file in them.
 6. **Output**: Displays connection info (fingerprints/public keys) and file paths
 

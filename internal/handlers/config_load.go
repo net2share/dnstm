@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -71,9 +72,11 @@ func HandleConfigLoad(ctx *actions.Context) error {
 		)
 	}
 
-	// Keep going if the terminal goes away (for example an SSH session carried
-	// by a tunnel being replaced); stopping halfway would leave services down.
-	signal.Ignore(syscall.SIGHUP)
+	// Keep going if the terminal or SSH session goes away (for example one
+	// carried by a tunnel being replaced): stopping halfway would leave
+	// services down. Writes to a closed stdout then fail instead of killing
+	// the process.
+	defer holdSignals(syscall.SIGHUP, syscall.SIGPIPE)()
 
 	ctx.Output.Println()
 	ctx.Output.Info(fmt.Sprintf("Loading configuration from %s...", filePath))
@@ -128,6 +131,11 @@ func HandleConfigLoad(ctx *actions.Context) error {
 		removeDirs(createdDirs)
 		return cause
 	}
+
+	// From here until the load succeeds or is rolled back, an interrupt would
+	// leave services stopped or half-applied, so it is held until then.
+	releaseInterrupts := holdSignals(os.Interrupt, syscall.SIGTERM)
+	defer releaseInterrupts()
 
 	ctx.Output.Println()
 	ctx.Output.Info("Applying configuration...")
@@ -388,12 +396,16 @@ func reportKeyProvisioning(ctx *actions.Context, tag, what string, reused bool) 
 // are no longer configured are found by listing installed units, so stray
 // units are removed even when the previous config could not be read.
 func applyLoadedConfig(ctx *actions.Context, newCfg *config.Config, plans map[string]*tunnelPlan) error {
-	// Stop the DNS router so port 53 is free.
+	// Stop the DNS router so port 53 is free; in single mode it must not
+	// come back at boot either.
 	routerSvc := dnsrouter.NewService()
 	if routerSvc.IsActive() {
 		if err := routerSvc.Stop(); err != nil {
 			return fmt.Errorf("failed to stop DNS router: %w", err)
 		}
+	}
+	if newCfg.IsSingleMode() && routerSvc.IsServiceInstalled() {
+		_ = service.DisableService(dnsrouter.ServiceName)
 	}
 
 	units, err := installedTunnelUnits()
@@ -483,8 +495,12 @@ func startLoadedConfig(ctx *actions.Context, cfg *config.Config) error {
 	}
 
 	time.Sleep(healthCheckDelay)
+	check := servicesToRun(cfg)
+	if proxy.IsMicrosocksInstalled() {
+		check = append(check, proxy.MicrosocksServiceName)
+	}
 	var down []string
-	for _, name := range servicesToRun(cfg) {
+	for _, name := range check {
 		if !service.IsServiceActive(name) {
 			down = append(down, name)
 		}
@@ -601,4 +617,29 @@ func printConnectionInfo(ctx *actions.Context, cfg *config.Config) {
 		}
 	}
 	ctx.Output.Println()
+}
+
+// holdSignals routes sigs to a private channel that is drained and discarded
+// until the returned function is called, so they neither terminate the
+// process nor interfere with handlers registered elsewhere (the TUI's).
+func holdSignals(sigs ...os.Signal) (release func()) {
+	ch := make(chan os.Signal, 8)
+	signal.Notify(ch, sigs...)
+	done := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case <-ch:
+			case <-done:
+				return
+			}
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			signal.Stop(ch)
+			close(done)
+		})
+	}
 }

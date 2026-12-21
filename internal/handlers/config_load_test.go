@@ -3,9 +3,13 @@ package handlers
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/transport"
 )
 
 // useTempTunnelsDir points config.TunnelsDir at a temporary directory.
@@ -187,5 +191,39 @@ func TestServicesToRun(t *testing.T) {
 	cfg.Route.Active = ""
 	if got := servicesToRun(cfg); len(got) != 0 {
 		t.Errorf("single without active: %v", got)
+	}
+}
+
+func TestHoldSignals(t *testing.T) {
+	release := holdSignals(syscall.SIGHUP)
+	// Held: delivering the signal must not terminate the test process.
+	if err := syscall.Kill(os.Getpid(), syscall.SIGHUP); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	release()
+	release() // idempotent
+}
+
+func TestGeneratedTunnelFiles(t *testing.T) {
+	dir := useTempTunnelsDir(t)
+	for _, tag := range []string{"ss1", "ss2"} {
+		if err := os.MkdirAll(filepath.Join(dir, tag), 0750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ss1", transport.GeneratedConfigFile), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ss2", "server.key"), []byte("k"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := generatedTunnelFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{filepath.Join(dir, "ss1", transport.GeneratedConfigFile)}
+	if !slices.Equal(got, want) {
+		t.Errorf("generatedTunnelFiles() = %v, want %v", got, want)
 	}
 }

@@ -12,6 +12,8 @@ import (
 	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
+	"github.com/net2share/dnstm/internal/system"
+	"github.com/net2share/dnstm/internal/transport"
 )
 
 // unitState is a unit file's content and runtime state at snapshot time.
@@ -28,6 +30,21 @@ type systemSnapshot struct {
 	config     []byte // nil when there was no config file
 	configMode os.FileMode
 	units      map[string]unitState
+	// generated holds files dnstm generates inside tunnel directories (the
+	// Shadowsocks config.json), keyed by path. Their units only reference
+	// them, so the unit files alone cannot restore those tunnels.
+	generated map[string]fileState
+}
+
+// fileState is a file's content and mode at snapshot time.
+type fileState struct {
+	content []byte
+	mode    os.FileMode
+}
+
+// generatedTunnelFiles lists files dnstm generates in tunnel directories.
+func generatedTunnelFiles() ([]string, error) {
+	return filepath.Glob(filepath.Join(config.TunnelsDir, "*", transport.GeneratedConfigFile))
 }
 
 // managedUnits returns the names of installed units dnstm manages: tunnel
@@ -59,7 +76,11 @@ func installedTunnelUnits() ([]string, error) {
 }
 
 func takeSnapshot() (*systemSnapshot, error) {
-	s := &systemSnapshot{units: make(map[string]unitState), configMode: 0644}
+	s := &systemSnapshot{
+		units:      make(map[string]unitState),
+		generated:  make(map[string]fileState),
+		configMode: 0644,
+	}
 
 	path := config.GetConfigPath()
 	data, err := os.ReadFile(path)
@@ -85,9 +106,25 @@ func takeSnapshot() (*systemSnapshot, error) {
 		}
 		s.units[name] = unitState{
 			content: content,
-			active:  service.IsServiceActive(name),
+			active:  service.IsServiceRunning(name),
 			enabled: service.IsServiceEnabled(name),
 		}
+	}
+
+	files, err := generatedTunnelFiles()
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range files {
+		fi, err := os.Lstat(f)
+		if err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		content, err := os.ReadFile(f)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read %s: %w", f, err)
+		}
+		s.generated[f] = fileState{content: content, mode: fi.Mode().Perm()}
 	}
 	return s, nil
 }
@@ -119,6 +156,21 @@ func (s *systemSnapshot) restore() error {
 
 	for name, u := range s.units {
 		note(config.WriteFileAtomic(service.GetServicePath(name), u.content, 0644))
+	}
+
+	// Generated tunnel files: put back the old ones (ownership is kept by
+	// writing in place), drop ones the failed load created.
+	if files, err := generatedTunnelFiles(); err == nil {
+		for _, f := range files {
+			if _, existed := s.generated[f]; !existed {
+				_ = os.Remove(f)
+			}
+		}
+	}
+	for f, st := range s.generated {
+		note(os.WriteFile(f, st.content, st.mode))
+		note(os.Chmod(f, st.mode))
+		note(system.ChownToDnstm(f))
 	}
 	if s.config != nil {
 		note(config.WriteFileAtomic(config.GetConfigPath(), s.config, s.configMode))

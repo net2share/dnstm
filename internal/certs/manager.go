@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"math/big"
 	"os"
@@ -45,7 +46,9 @@ func GetOrCreateInDir(dir, domain string) (*CertInfo, error) {
 
 	certPath := filepath.Join(dir, CertFile)
 	keyPath := filepath.Join(dir, KeyFile)
-	if _, err := os.Stat(keyPath); err == nil {
+	if _, err := os.Stat(keyPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("failed to check existing key: %w", err)
+	} else if err == nil {
 		key, err := readECPrivateKey(keyPath)
 		if err != nil {
 			return nil, fmt.Errorf("%w (refusing to overwrite the existing key)", err)
