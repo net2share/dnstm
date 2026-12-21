@@ -41,6 +41,9 @@ var (
 	updateCheckDone    bool
 	updateCheckMutex   sync.Mutex
 	updateCheckStarted bool
+	// updateCheckGen counts cache resets, so a check started before an
+	// update cannot store its stale report afterwards.
+	updateCheckGen int
 )
 
 // updateCheckWait is how long the first menu waits for the update check. A
@@ -66,12 +69,15 @@ func checkForUpdatesBanner() string {
 	// Start background check if not started
 	if !updateCheckStarted {
 		updateCheckStarted = true
+		gen := updateCheckGen
 		done := make(chan struct{})
 		go func() {
 			report, _ := updater.CheckForUpdates(version.Version, updater.UpdateOptions{})
 			updateCheckMutex.Lock()
-			updateCheckCache = report
-			updateCheckDone = true
+			if gen == updateCheckGen {
+				updateCheckCache = report
+				updateCheckDone = true
+			}
 			updateCheckMutex.Unlock()
 			close(done)
 		}()
@@ -146,8 +152,10 @@ func buildTunnelSummary() string {
 
 func runMainMenu() error {
 	for {
-		// Check if transport binaries are installed
-		installed := transport.IsInstalled()
+		// Installed means the transport binaries exist and install has
+		// created the configuration.
+		binariesInstalled := transport.IsInstalled()
+		installed := binariesInstalled && router.IsInitialized()
 
 		var options []tui.MenuOption
 		var header string
@@ -155,8 +163,11 @@ func runMainMenu() error {
 
 		if !installed {
 			// Not installed - show install option first and limited menu
-			missing := transport.GetMissingBinaries()
-			description = fmt.Sprintf("⚠ dnstm not installed\nMissing: %v", missing)
+			if binariesInstalled {
+				description = "⚠ dnstm is not set up: Install creates its configuration"
+			} else {
+				description = fmt.Sprintf("⚠ dnstm not installed\nMissing: %v", transport.GetMissingBinaries())
+			}
 
 			options = append(options, tui.MenuOption{Label: "Install (Required)", Value: actions.ActionInstall})
 			options = append(options, tui.MenuOption{Label: "Exit", Value: "exit"})
@@ -243,6 +254,7 @@ func handleMainMenuChoice(choice string) error {
 		updateCheckCache = nil
 		updateCheckDone = false
 		updateCheckStarted = false
+		updateCheckGen++
 		updateCheckMutex.Unlock()
 		return errCancelled
 	case actions.ActionUninstall:

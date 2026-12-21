@@ -428,7 +428,10 @@ func RunSubmenu(parentID string) error {
 		// Load config for dynamic menu building
 		var cfg *config.Config
 		if router.IsInitialized() {
-			cfg, _ = config.Load()
+			var err error
+			if cfg, err = config.Load(); err != nil && parentID == actions.ActionRouter {
+				return fmt.Errorf("cannot read the configuration: %w", err)
+			}
 		}
 
 		// For router submenu, build options manually to include mode and switch labels
