@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/system"
 	"golang.org/x/crypto/curve25519"
 )
@@ -38,10 +39,10 @@ func Generate(privateKeyPath, publicKeyPath string) (publicKey string, err error
 		return "", err
 	}
 
-	if err := writeFileAtomic(privateKeyPath, []byte(hex.EncodeToString(privateKey[:])+"\n"), 0600); err != nil {
+	if err := config.WriteFileAtomic(privateKeyPath, []byte(hex.EncodeToString(privateKey[:])+"\n"), 0600); err != nil {
 		return "", fmt.Errorf("failed to write private key: %w", err)
 	}
-	if err := writeFileAtomic(publicKeyPath, []byte(publicKeyHex+"\n"), 0644); err != nil {
+	if err := config.WriteFileAtomic(publicKeyPath, []byte(publicKeyHex+"\n"), 0644); err != nil {
 		return "", fmt.Errorf("failed to write public key: %w", err)
 	}
 
@@ -114,34 +115,6 @@ func parseHexKey(s string) ([]byte, error) {
 		return nil, fmt.Errorf("not valid hex: %w", err)
 	}
 	return raw, nil
-}
-
-// writeFileAtomic writes data to a temporary file in the same directory and
-// renames it into place, so a crash never leaves a truncated key file.
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName) // no-op after a successful rename
-
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(perm); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, path)
 }
 
 // chownKeyFiles hands key files and their directory to the dnstm user so the

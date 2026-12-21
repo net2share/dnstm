@@ -1,6 +1,7 @@
 package certs
 
 import (
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
@@ -361,5 +362,47 @@ func TestFormatFingerprint_UpperCase(t *testing.T) {
 	// Should be uppercase
 	if strings.ContainsAny(result, "abcdef") {
 		t.Errorf("FormatFingerprint should return uppercase, got %q", result)
+	}
+}
+
+func TestGetOrCreateInDir_MissingCertKeepsKey(t *testing.T) {
+	dir := t.TempDir()
+	orig, err := GenerateInDir(dir, "t.example.com")
+	if err != nil {
+		t.Fatalf("GenerateInDir: %v", err)
+	}
+	keyBefore, _ := os.ReadFile(orig.KeyPath)
+	if err := os.Remove(orig.CertPath); err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := GetOrCreateInDir(dir, "t.example.com")
+	if err != nil {
+		t.Fatalf("GetOrCreateInDir: %v", err)
+	}
+	keyAfter, _ := os.ReadFile(orig.KeyPath)
+	if string(keyAfter) != string(keyBefore) {
+		t.Error("existing key.pem was overwritten")
+	}
+	if info.Fingerprint == "" {
+		t.Error("no certificate issued")
+	}
+	// The new certificate must be for the existing key.
+	if _, err := tls.LoadX509KeyPair(info.CertPath, info.KeyPath); err != nil {
+		t.Errorf("certificate does not match key: %v", err)
+	}
+}
+
+func TestGetOrCreateInDir_InvalidKeyIsNotOverwritten(t *testing.T) {
+	dir := t.TempDir()
+	keyPath := filepath.Join(dir, KeyFile)
+	if err := os.WriteFile(keyPath, []byte("garbage"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := GetOrCreateInDir(dir, "t.example.com"); err == nil {
+		t.Fatal("expected an error for a malformed existing key")
+	}
+	if data, _ := os.ReadFile(keyPath); string(data) != "garbage" {
+		t.Error("malformed key.pem was replaced")
 	}
 }

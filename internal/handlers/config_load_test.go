@@ -1,91 +1,127 @@
 package handlers
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/net2share/dnstm/internal/config"
 )
 
-func dnsttTunnel(tag, key string) *config.TunnelConfig {
-	return &config.TunnelConfig{
+// useTempTunnelsDir points config.TunnelsDir at a temporary directory.
+func useTempTunnelsDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	old := config.TunnelsDir
+	config.TunnelsDir = dir
+	t.Cleanup(func() { config.TunnelsDir = old })
+	return dir
+}
+
+func dnsttTunnel(tag, key string) config.TunnelConfig {
+	return config.TunnelConfig{
 		Tag:       tag,
 		Transport: config.TransportDNSTT,
+		Backend:   "socks",
+		Domain:    tag + ".example.com",
 		DNSTT:     &config.DNSTTConfig{PrivateKey: key},
 	}
 }
 
-func TestIsManagedPath(t *testing.T) {
-	dir := filepath.Join(config.TunnelsDir, "t1")
-	cases := map[string]bool{
-		filepath.Join(dir, "server.key"):                true,
-		filepath.Join(dir, "..", "t1", "server.key"):    true,
-		filepath.Join(dir, "sub", "server.key"):         false,
-		filepath.Join(config.TunnelsDir, "t2", "x.key"): false,
-		"/opt/keys/server.key":                          false,
+func TestExternalKeyPaths(t *testing.T) {
+	td := useTempTunnelsDir(t)
+	cases := []struct {
+		name     string
+		tunnel   config.TunnelConfig
+		external bool
+	}{
+		{"unset", dnsttTunnel("a", ""), false},
+		{"canonical", dnsttTunnel("a", filepath.Join(td, "a", "server.key")), false},
+		// A custom file name inside the tunnel's own directory is the user's.
+		{"custom name in own dir", dnsttTunnel("a", filepath.Join(td, "a", "custom.key")), true},
+		{"other tunnel's dir", dnsttTunnel("a", filepath.Join(td, "b", "server.key")), true},
+		{"outside", dnsttTunnel("a", "/opt/k/server.key"), true},
+		{"slipstream canonical", config.TunnelConfig{
+			Tag: "s", Transport: config.TransportSlipstream,
+			Slipstream: &config.SlipstreamConfig{Cert: filepath.Join(td, "s", "cert.pem"), Key: filepath.Join(td, "s", "key.pem")},
+		}, false},
+		{"slipstream half custom", config.TunnelConfig{
+			Tag: "s", Transport: config.TransportSlipstream,
+			Slipstream: &config.SlipstreamConfig{Cert: filepath.Join(td, "s", "cert.pem"), Key: "/opt/k.pem"},
+		}, true},
 	}
-	for p, want := range cases {
-		if got := isManagedPath(dir, p); got != want {
-			t.Errorf("isManagedPath(%q) = %v, want %v", p, got, want)
-		}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := externalKeyPaths(&tc.tunnel) != nil; got != tc.external {
+				t.Errorf("external = %v, want %v", got, tc.external)
+			}
+		})
 	}
 }
 
 func TestCheckKeyPathShape(t *testing.T) {
 	cases := []struct {
 		name    string
-		tunnel  *config.TunnelConfig
+		tunnel  config.TunnelConfig
 		wantErr bool
 	}{
 		{"dnstt unset", dnsttTunnel("t1", ""), false},
-		{"dnstt managed", dnsttTunnel("t1", filepath.Join(config.TunnelsDir, "t1", "server.key")), false},
-		{"dnstt absolute external", dnsttTunnel("t1", "/opt/k/server.key"), false},
+		{"dnstt absolute", dnsttTunnel("t1", "/opt/k/server.key"), false},
 		{"dnstt relative", dnsttTunnel("t1", "keys/server.key"), true},
-		{"slipstream cert only", &config.TunnelConfig{
+		{"slipstream cert only", config.TunnelConfig{
 			Tag: "s1", Transport: config.TransportSlipstream,
 			Slipstream: &config.SlipstreamConfig{Cert: "/opt/c.pem"},
 		}, true},
-		{"slipstream both external", &config.TunnelConfig{
+		{"slipstream both", config.TunnelConfig{
 			Tag: "s1", Transport: config.TransportSlipstream,
 			Slipstream: &config.SlipstreamConfig{Cert: "/opt/c.pem", Key: "/opt/k.pem"},
 		}, false},
-		{"slipstream none", &config.TunnelConfig{Tag: "s1", Transport: config.TransportSlipstream}, false},
+		{"slipstream none", config.TunnelConfig{Tag: "s1", Transport: config.TransportSlipstream}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := checkKeyPathShape(tc.tunnel)
-			if (err != nil) != tc.wantErr {
+			if err := checkKeyPathShape(&tc.tunnel); (err != nil) != tc.wantErr {
 				t.Errorf("err = %v, wantErr %v", err, tc.wantErr)
 			}
 		})
 	}
 }
 
-func TestExternalKeyPaths(t *testing.T) {
-	managed := dnsttTunnel("t1", filepath.Join(config.TunnelsDir, "t1", "server.key"))
-	if got := externalKeyPaths(managed, managed.Dir()); len(got) != 0 {
-		t.Errorf("managed key reported as external: %v", got)
+func TestOrphanTunnelDirs(t *testing.T) {
+	td := useTempTunnelsDir(t)
+	mk := func(rel string) string {
+		p := filepath.Join(td, rel)
+		if err := os.MkdirAll(p, 0750); err != nil {
+			t.Fatal(err)
+		}
+		return p
 	}
-	// An exported config from another server points at that server's managed
-	// path; on this server it is still treated as managed (and generated).
-	unset := dnsttTunnel("t1", "")
-	if got := externalKeyPaths(unset, unset.Dir()); len(got) != 0 {
-		t.Errorf("unset key reported as external: %v", got)
+	mk("kept")
+	removed := mk("removed")
+	shared := mk("shared")     // removed tunnel, but a kept tunnel reads a key in it
+	mk("keys/b")               // never a tunnel: user's own directory
+	notInPrev := mk("unknown") // not a tunnel of the previous config
+	_ = notInPrev
+	if err := os.Symlink(shared, filepath.Join(td, "link")); err != nil {
+		t.Fatal(err)
 	}
-	// Another tunnel's managed directory is external to this tunnel.
-	other := dnsttTunnel("t1", filepath.Join(config.TunnelsDir, "t2", "server.key"))
-	if got := externalKeyPaths(other, other.Dir()); len(got) != 1 {
-		t.Errorf("key in another tunnel's dir not reported as external: %v", got)
+
+	prev := &config.Config{Tunnels: []config.TunnelConfig{
+		dnsttTunnel("kept", ""), dnsttTunnel("removed", ""), dnsttTunnel("shared", ""), dnsttTunnel("link", ""),
+	}}
+	next := &config.Config{Tunnels: []config.TunnelConfig{
+		dnsttTunnel("kept", ""),
+		dnsttTunnel("legacy", filepath.Join(td, "shared", "server.key")),
+		dnsttTunnel("nested", filepath.Join(td, "keys", "b", "server.key")),
+	}}
+
+	got := orphanTunnelDirs(prev, next)
+	if len(got) != 1 || got[0] != removed {
+		t.Errorf("orphanTunnelDirs = %v, want only %s", got, removed)
 	}
-	ss := &config.TunnelConfig{
-		Tag: "s1", Transport: config.TransportSlipstream,
-		Slipstream: &config.SlipstreamConfig{
-			Cert: filepath.Join(config.TunnelsDir, "s1", "cert.pem"),
-			Key:  "/opt/k.pem",
-		},
-	}
-	if got := externalKeyPaths(ss, ss.Dir()); len(got) != 2 {
-		t.Errorf("half-external slipstream pair should be external, got %v", got)
+
+	if dirs := orphanTunnelDirs(nil, next); dirs != nil {
+		t.Errorf("without a previous config nothing may be removed, got %v", dirs)
 	}
 }
 
@@ -100,19 +136,16 @@ func TestResolveProxyPort(t *testing.T) {
 	if cfg.Proxy.Port != 1111 {
 		t.Errorf("explicit port overridden: %d", cfg.Proxy.Port)
 	}
-
 	cfg = socks("127.0.0.1:3333")
 	resolveProxyPort(cfg, prev)
 	if cfg.Proxy.Port != 3333 {
 		t.Errorf("socks backend port not used: %d", cfg.Proxy.Port)
 	}
-
 	cfg = socks("10.0.0.5:3333")
 	resolveProxyPort(cfg, prev)
 	if cfg.Proxy.Port != 20962 {
 		t.Errorf("non-local socks address should fall back to previous port, got %d", cfg.Proxy.Port)
 	}
-
 	cfg = &config.Config{}
 	resolveProxyPort(cfg, nil)
 	if cfg.Proxy.Port != 0 {
@@ -120,13 +153,9 @@ func TestResolveProxyPort(t *testing.T) {
 	}
 }
 
-func TestPrepareLoadedConfig_DefaultsBeforeValidation(t *testing.T) {
-	// A minimal config relying on defaults (mode, port, MTU) must validate.
-	cfg := &config.Config{
-		Tunnels: []config.TunnelConfig{{
-			Tag: "t1", Transport: config.TransportDNSTT, Backend: "socks", Domain: "t.example.com",
-		}},
-	}
+func TestPrepareLoadedConfig(t *testing.T) {
+	cfg := &config.Config{Tunnels: []config.TunnelConfig{dnsttTunnel("t1", "")}}
+	cfg.Tunnels[0].DNSTT = nil
 	if err := prepareLoadedConfig(cfg, nil); err != nil {
 		t.Fatalf("minimal config rejected: %v", err)
 	}
@@ -134,11 +163,29 @@ func TestPrepareLoadedConfig_DefaultsBeforeValidation(t *testing.T) {
 		t.Errorf("defaults not applied: %+v", cfg.Tunnels[0])
 	}
 
-	bad := &config.Config{
-		Tunnels: []config.TunnelConfig{*dnsttTunnel("t1", "relative.key")},
-	}
-	bad.Tunnels[0].Backend, bad.Tunnels[0].Domain = "socks", "t.example.com"
+	bad := &config.Config{Tunnels: []config.TunnelConfig{dnsttTunnel("t1", "relative.key")}}
 	if err := prepareLoadedConfig(bad, nil); err == nil {
 		t.Error("relative key path accepted")
+	}
+}
+
+func TestServicesToRun(t *testing.T) {
+	off := false
+	cfg := &config.Config{Route: config.RouteConfig{Mode: "multi"}, Tunnels: []config.TunnelConfig{
+		dnsttTunnel("a", ""), dnsttTunnel("b", ""),
+	}}
+	cfg.Tunnels[1].Enabled = &off
+	got := servicesToRun(cfg)
+	if len(got) != 2 || got[0] != "dnstm-a" || got[1] != "dnstm-dnsrouter" {
+		t.Errorf("multi: %v", got)
+	}
+
+	cfg.Route = config.RouteConfig{Mode: "single", Active: "b"}
+	if got := servicesToRun(cfg); len(got) != 1 || got[0] != "dnstm-b" {
+		t.Errorf("single: %v", got)
+	}
+	cfg.Route.Active = ""
+	if got := servicesToRun(cfg); len(got) != 0 {
+		t.Errorf("single without active: %v", got)
 	}
 }

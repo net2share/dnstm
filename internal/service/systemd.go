@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -98,7 +99,24 @@ var _ SystemdManager = (*RealSystemdManager)(nil)
 
 // GetServicePath returns the systemd service file path for a service name.
 func GetServicePath(serviceName string) string {
-	return fmt.Sprintf("/etc/systemd/system/%s.service", serviceName)
+	return filepath.Join(UnitDir, serviceName+".service")
+}
+
+// UnitDir is where dnstm writes its systemd unit files.
+const UnitDir = "/etc/systemd/system"
+
+// InstalledServices returns the names (without ".service") of unit files in
+// UnitDir whose name starts with prefix.
+func InstalledServices(prefix string) ([]string, error) {
+	matches, err := filepath.Glob(filepath.Join(UnitDir, prefix+"*.service"))
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(matches))
+	for _, m := range matches {
+		names = append(names, strings.TrimSuffix(filepath.Base(m), ".service"))
+	}
+	return names, nil
 }
 
 // runSystemctl executes a systemctl command and returns a formatted error on failure.

@@ -13,8 +13,11 @@ import (
 const (
 	ConfigDir  = "/etc/dnstm"
 	ConfigFile = "config.json"
-	TunnelsDir = "/etc/dnstm/tunnels"
 )
+
+// TunnelsDir holds one key-material directory per tunnel. It is a variable so
+// tests can point it at a temporary directory.
+var TunnelsDir = filepath.Join(ConfigDir, "tunnels")
 
 // Config is the main dnstm configuration.
 type Config struct {
@@ -120,11 +123,39 @@ func (c *Config) SaveToPath(path string) error {
 		return fmt.Errorf("failed to marshal config: %w", err)
 	}
 
-	if err := os.WriteFile(path, data, 0644); err != nil {
+	if err := WriteFileAtomic(path, data, 0644); err != nil {
 		return fmt.Errorf("failed to write config: %w", err)
 	}
 
 	return nil
+}
+
+// WriteFileAtomic writes data to a temporary file in the same directory and
+// renames it over path, so readers never see a partially written file.
+func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName) // no-op after a successful rename
+
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, path)
 }
 
 // Default returns a default configuration.

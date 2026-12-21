@@ -5,8 +5,13 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
+	"syscall"
+	"time"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/certs"
@@ -28,9 +33,9 @@ func init() {
 type tunnelPlan struct {
 	// dir is the managed key directory for the tunnel (/etc/dnstm/tunnels/<tag>).
 	dir string
-	// managed is true when the tunnel's key material lives in dir, where it is
-	// reused if present and generated otherwise. When false, the config points
-	// at user-provided files outside dir, which are used as-is.
+	// managed is true when the tunnel uses the canonical key files in dir,
+	// which are reused if present and generated otherwise. When false, the
+	// config points at user-provided files, which are used as-is.
 	managed bool
 	// bind is the resolved listen address for the tunnel's service.
 	bind *transport.BuildOptions
@@ -45,10 +50,11 @@ type tunnelPlan struct {
 //  2. Provision: create key material for tunnels that need it. This only adds
 //     files; existing keys are reused, so clients of tunnels that are still in
 //     the config keep working.
-//  3. Apply: stop the old services, write the new config and units. If this
-//     fails, the previous config and units are restored.
-//  4. Start the router. Key directories of tunnels that are no longer
-//     configured are removed only after it starts.
+//  3. Snapshot the config file and all dnstm units, then apply: remove units
+//     of tunnels no longer configured, write the config and units.
+//  4. Start the router and check the services keep running. On any failure in
+//     3 or 4 the snapshot is restored.
+//  5. Delete the key directories of tunnels that were removed.
 func HandleConfigLoad(ctx *actions.Context) error {
 	if err := CheckRequirements(ctx, true, false); err != nil {
 		return err
@@ -65,6 +71,10 @@ func HandleConfigLoad(ctx *actions.Context) error {
 		)
 	}
 
+	// Keep going if the terminal goes away (for example an SSH session carried
+	// by a tunnel being replaced); stopping halfway would leave services down.
+	signal.Ignore(syscall.SIGHUP)
+
 	ctx.Output.Println()
 	ctx.Output.Info(fmt.Sprintf("Loading configuration from %s...", filePath))
 	ctx.Output.Println()
@@ -74,9 +84,13 @@ func HandleConfigLoad(ctx *actions.Context) error {
 		return fmt.Errorf("failed to parse config file: %w", err)
 	}
 
-	// The current system config, if any. Used for the proxy port and to roll back.
+	// The current config, if readable. Used for the proxy port and to know
+	// which tunnels the load removes.
 	prevCfg, err := config.Load()
 	if err != nil {
+		if config.ConfigExists() {
+			ctx.Output.Warning(fmt.Sprintf("Current configuration is unreadable (%v); existing tunnel services will be replaced and no key directories removed.", err))
+		}
 		prevCfg = nil
 	}
 
@@ -97,34 +111,38 @@ func HandleConfigLoad(ctx *actions.Context) error {
 		return fmt.Errorf("%w (existing setup left unchanged)", err)
 	}
 
-	// Phase 3: apply.
+	// Phase 3: snapshot, then apply.
+	snap, err := takeSnapshot()
+	if err != nil {
+		removeDirs(createdDirs)
+		return fmt.Errorf("%w (existing setup left unchanged)", err)
+	}
+	rollback := func(cause error) error {
+		ctx.Output.Warning(cause.Error())
+		ctx.Output.Info("Restoring the previous configuration...")
+		if err := snap.restore(); err != nil {
+			ctx.Output.Warning(fmt.Sprintf("Restore was incomplete: %v", err))
+		} else {
+			ctx.Output.Status("Previous configuration restored")
+		}
+		removeDirs(createdDirs)
+		return cause
+	}
+
 	ctx.Output.Println()
 	ctx.Output.Info("Applying configuration...")
-	if err := applyLoadedConfig(ctx, prevCfg, newCfg, plans); err != nil {
-		ctx.Output.Warning(fmt.Sprintf("Applying the new configuration failed: %v", err))
-		restorePreviousConfig(ctx, prevCfg, newCfg)
-		removeDirs(createdDirs)
-		return fmt.Errorf("failed to apply configuration: %w", err)
+	if err := applyLoadedConfig(ctx, newCfg, plans); err != nil {
+		return rollback(fmt.Errorf("failed to apply configuration: %w", err))
 	}
 
-	// Phase 4: start. Old key material is still on disk, so a failure here can
-	// still be rolled back.
+	// Phase 4: start and verify.
 	ctx.Output.Println()
-	ctx.Output.Info("Starting router...")
-	r, err := router.New(newCfg)
-	if err == nil {
-		err = r.Start()
+	if err := startLoadedConfig(ctx, newCfg); err != nil {
+		return rollback(err)
 	}
-	if err != nil {
-		ctx.Output.Warning(fmt.Sprintf("The router failed to start with the new configuration: %v", err))
-		restorePreviousConfig(ctx, prevCfg, newCfg)
-		removeDirs(createdDirs)
-		return fmt.Errorf("failed to start router: %w", err)
-	}
-	ctx.Output.Status("Router started")
 
-	removeOrphanTunnelDirs(ctx, newCfg)
-	pruneStaleKeyFiles(newCfg, plans)
+	// Phase 5: the new setup is running; drop keys of removed tunnels.
+	removeOrphanTunnelDirs(ctx, prevCfg, newCfg)
 
 	ctx.Output.Println()
 	ctx.Output.Success("Configuration loaded successfully!")
@@ -184,33 +202,44 @@ func resolveProxyPort(cfg, prevCfg *config.Config) {
 	}
 }
 
-// isManagedPath reports whether path is a file directly inside dir.
-func isManagedPath(dir, path string) bool {
-	return filepath.Dir(filepath.Clean(path)) == filepath.Clean(dir)
+// managedKeyPaths returns the canonical key paths dnstm uses for a tunnel.
+func managedKeyPaths(t *config.TunnelConfig) []string {
+	dir := t.Dir()
+	switch t.Transport {
+	case config.TransportSlipstream:
+		return []string{filepath.Join(dir, certs.CertFile), filepath.Join(dir, certs.KeyFile)}
+	case config.TransportDNSTT, config.TransportVayDNS:
+		return []string{filepath.Join(dir, keys.PrivateKeyFile)}
+	}
+	return nil
+}
+
+// configuredKeyPaths returns the key paths set in a tunnel's config, in the
+// same order as managedKeyPaths, or nil when none are set.
+func configuredKeyPaths(t *config.TunnelConfig) []string {
+	switch t.Transport {
+	case config.TransportSlipstream:
+		if t.Slipstream != nil && (t.Slipstream.Cert != "" || t.Slipstream.Key != "") {
+			return []string{t.Slipstream.Cert, t.Slipstream.Key}
+		}
+	case config.TransportDNSTT, config.TransportVayDNS:
+		if p := configuredPrivateKeyPath(t); p != "" {
+			return []string{p}
+		}
+	}
+	return nil
 }
 
 // checkKeyPathShape validates the form of a tunnel's key paths without
 // touching the filesystem.
 func checkKeyPathShape(t *config.TunnelConfig) error {
-	dir := t.Dir()
-	switch t.Transport {
-	case config.TransportSlipstream:
-		var cert, key string
-		if t.Slipstream != nil {
-			cert, key = t.Slipstream.Cert, t.Slipstream.Key
-		}
-		if (cert == "") != (key == "") {
-			return fmt.Errorf("tunnel '%s': set both slipstream.cert and slipstream.key, or neither", t.Tag)
-		}
-		for _, p := range []string{cert, key} {
-			if p != "" && !isManagedPath(dir, p) && !filepath.IsAbs(p) {
-				return fmt.Errorf("tunnel '%s': key path %q must be absolute", t.Tag, p)
-			}
-		}
-	case config.TransportDNSTT, config.TransportVayDNS:
-		p := configuredPrivateKeyPath(t)
-		if p != "" && !isManagedPath(dir, p) && !filepath.IsAbs(p) {
-			return fmt.Errorf("tunnel '%s': private key path %q must be absolute", t.Tag, p)
+	paths := configuredKeyPaths(t)
+	if t.Transport == config.TransportSlipstream && len(paths) == 2 && (paths[0] == "") != (paths[1] == "") {
+		return fmt.Errorf("tunnel '%s': set both slipstream.cert and slipstream.key, or neither", t.Tag)
+	}
+	for _, p := range paths {
+		if !filepath.IsAbs(p) {
+			return fmt.Errorf("tunnel '%s': key path %q must be absolute", t.Tag, p)
 		}
 	}
 	return nil
@@ -242,7 +271,7 @@ func planTunnels(cfg *config.Config) (map[string]*tunnelPlan, error) {
 		t := &cfg.Tunnels[i]
 		plan := &tunnelPlan{dir: t.Dir()}
 
-		external := externalKeyPaths(t, plan.dir)
+		external := externalKeyPaths(t)
 		plan.managed = len(external) == 0
 		for _, p := range external {
 			if err := checkReadableByDnstm(t.Tag, p); err != nil {
@@ -261,23 +290,16 @@ func planTunnels(cfg *config.Config) (map[string]*tunnelPlan, error) {
 	return plans, nil
 }
 
-// externalKeyPaths returns the tunnel's key paths that point outside its
-// managed directory. An empty result means the keys are managed by dnstm.
-func externalKeyPaths(t *config.TunnelConfig, dir string) []string {
-	var paths []string
-	switch t.Transport {
-	case config.TransportSlipstream:
-		if t.Slipstream != nil && t.Slipstream.Cert != "" {
-			if !isManagedPath(dir, t.Slipstream.Cert) || !isManagedPath(dir, t.Slipstream.Key) {
-				paths = append(paths, t.Slipstream.Cert, t.Slipstream.Key)
-			}
-		}
-	case config.TransportDNSTT, config.TransportVayDNS:
-		if p := configuredPrivateKeyPath(t); p != "" && !isManagedPath(dir, p) {
-			paths = append(paths, p)
-		}
+// externalKeyPaths returns the tunnel's configured key paths when they differ
+// from the canonical managed paths; such files are provided by the user, used
+// as-is and never created, replaced or deleted. A nil result means dnstm
+// manages the tunnel's keys.
+func externalKeyPaths(t *config.TunnelConfig) []string {
+	configured := configuredKeyPaths(t)
+	if configured == nil || slices.Equal(configured, managedKeyPaths(t)) {
+		return nil
 	}
-	return paths
+	return configured
 }
 
 func checkReadableByDnstm(tag, path string) error {
@@ -362,30 +384,31 @@ func reportKeyProvisioning(ctx *actions.Context, tag, what string, reused bool) 
 	}
 }
 
-// applyLoadedConfig switches the system over to newCfg. Every step is
-// reversible by restorePreviousConfig because no key material is deleted here.
-func applyLoadedConfig(ctx *actions.Context, prevCfg, newCfg *config.Config, plans map[string]*tunnelPlan) error {
-	// Stop the DNS router and old tunnels so their ports are free.
+// applyLoadedConfig switches the system over to newCfg. Units of tunnels that
+// are no longer configured are found by listing installed units, so stray
+// units are removed even when the previous config could not be read.
+func applyLoadedConfig(ctx *actions.Context, newCfg *config.Config, plans map[string]*tunnelPlan) error {
+	// Stop the DNS router so port 53 is free.
 	routerSvc := dnsrouter.NewService()
 	if routerSvc.IsActive() {
 		if err := routerSvc.Stop(); err != nil {
 			return fmt.Errorf("failed to stop DNS router: %w", err)
 		}
 	}
-	if prevCfg != nil {
-		for i := range prevCfg.Tunnels {
-			t := router.NewTunnel(&prevCfg.Tunnels[i])
-			if newCfg.GetTunnelByTag(t.Tag) == nil {
-				// No longer configured: remove its unit. Its keys stay until the
-				// new config is running.
-				if err := t.RemoveService(); err != nil {
-					return fmt.Errorf("failed to remove service for %s: %w", t.Tag, err)
-				}
-				ctx.Output.Status(fmt.Sprintf("Removed tunnel %s", t.Tag))
-				continue
+
+	units, err := installedTunnelUnits()
+	if err != nil {
+		return fmt.Errorf("failed to list tunnel services: %w", err)
+	}
+	for _, name := range units {
+		tag := strings.TrimPrefix(name, router.ServicePrefix)
+		_ = service.StopService(name)
+		if newCfg.GetTunnelByTag(tag) == nil {
+			_ = service.DisableService(name)
+			if err := service.RemoveService(name); err != nil {
+				return fmt.Errorf("failed to remove service for %s: %w", tag, err)
 			}
-			// Still configured: stop it; its unit is rewritten below.
-			_ = service.StopService(t.ServiceName)
+			ctx.Output.Status(fmt.Sprintf("Removed tunnel %s", tag))
 		}
 	}
 
@@ -394,6 +417,10 @@ func applyLoadedConfig(ctx *actions.Context, prevCfg, newCfg *config.Config, pla
 	}
 	ctx.Output.Status("Configuration saved to " + config.GetConfigPath())
 
+	run := make(map[string]bool)
+	for _, name := range servicesToRun(newCfg) {
+		run[name] = true
+	}
 	for i := range newCfg.Tunnels {
 		t := &newCfg.Tunnels[i]
 		backend := newCfg.GetBackendByTag(t.Backend)
@@ -403,6 +430,10 @@ func applyLoadedConfig(ctx *actions.Context, prevCfg, newCfg *config.Config, pla
 		if err := writeTunnelUnit(t, backend, plans[t.Tag].bind); err != nil {
 			return fmt.Errorf("failed to create service for %s: %w", t.Tag, err)
 		}
+		// Tunnels that will not run must not come back at boot.
+		if name := router.GetServiceName(t.Tag); !run[name] {
+			_ = service.DisableService(name)
+		}
 		ctx.Output.Status(fmt.Sprintf("Service ready for %s", t.Tag))
 	}
 
@@ -410,52 +441,59 @@ func applyLoadedConfig(ctx *actions.Context, prevCfg, newCfg *config.Config, pla
 	return nil
 }
 
-// restorePreviousConfig undoes applyLoadedConfig after a failure.
-func restorePreviousConfig(ctx *actions.Context, prevCfg, newCfg *config.Config) {
-	// Remove units created for tunnels that only exist in the new config.
-	for i := range newCfg.Tunnels {
-		tag := newCfg.Tunnels[i].Tag
-		if prevCfg == nil || prevCfg.GetTunnelByTag(tag) == nil {
-			_ = router.NewTunnel(&newCfg.Tunnels[i]).RemoveService()
+// servicesToRun lists the units that run under cfg: the active tunnel in
+// single mode; enabled tunnels and the DNS router in multi mode.
+func servicesToRun(cfg *config.Config) []string {
+	var names []string
+	if cfg.IsSingleMode() {
+		if cfg.Route.Active != "" {
+			names = append(names, router.GetServiceName(cfg.Route.Active))
+		}
+		return names
+	}
+	for i := range cfg.Tunnels {
+		if cfg.Tunnels[i].IsEnabled() {
+			names = append(names, router.GetServiceName(cfg.Tunnels[i].Tag))
 		}
 	}
+	return append(names, dnsrouter.ServiceName)
+}
 
-	if prevCfg == nil {
-		ctx.Output.Warning("No previous configuration to restore.")
-		return
+// healthCheckDelay is how long services must stay up after starting before
+// the load counts as successful.
+var healthCheckDelay = 3 * time.Second
+
+// startLoadedConfig starts the router for cfg and checks that its services
+// are still running after healthCheckDelay. systemctl start returns as soon as
+// a Type=simple service forks, so this is what catches a service that crashes
+// on start (bad key, port in use) before anything is deleted.
+func startLoadedConfig(ctx *actions.Context, cfg *config.Config) error {
+	if cfg.IsSingleMode() && cfg.Route.Active == "" {
+		ctx.Output.Info("No active tunnel; nothing to start.")
+		return nil
 	}
 
-	if err := prevCfg.Save(); err != nil {
-		ctx.Output.Warning(fmt.Sprintf("Failed to restore previous configuration: %v", err))
-		return
-	}
-
-	sg := router.NewServiceGenerator()
-	for i := range prevCfg.Tunnels {
-		t := &prevCfg.Tunnels[i]
-		backend := prevCfg.GetBackendByTag(t.Backend)
-		if backend == nil {
-			ctx.Output.Warning(fmt.Sprintf("Cannot restore %s: backend '%s' not found", t.Tag, t.Backend))
-			continue
-		}
-		bind, err := sg.GetBindOptions(t, tunnelServiceMode(prevCfg, t))
-		if err == nil {
-			err = writeTunnelUnit(t, backend, bind)
-		}
-		if err != nil {
-			ctx.Output.Warning(fmt.Sprintf("Cannot restore %s: %v", t.Tag, err))
-		}
-	}
-
-	r, err := router.New(prevCfg)
-	if err == nil {
-		err = r.Start()
-	}
+	ctx.Output.Info("Starting router...")
+	r, err := router.New(cfg)
 	if err != nil {
-		ctx.Output.Warning(fmt.Sprintf("Previous configuration restored, but the router did not start: %v", err))
-		return
+		return fmt.Errorf("failed to create router: %w", err)
 	}
-	ctx.Output.Status("Previous configuration restored")
+	if err := r.Start(); err != nil {
+		return fmt.Errorf("failed to start router: %w", err)
+	}
+
+	time.Sleep(healthCheckDelay)
+	var down []string
+	for _, name := range servicesToRun(cfg) {
+		if !service.IsServiceActive(name) {
+			down = append(down, name)
+		}
+	}
+	if len(down) > 0 {
+		return fmt.Errorf("services did not stay running: %s (see journalctl -u %s)", strings.Join(down, ", "), down[0])
+	}
+	ctx.Output.Status("Router started")
+	return nil
 }
 
 // reconfigureMicrosocks applies the SOCKS port and credentials from cfg.
@@ -482,59 +520,57 @@ func reconfigureMicrosocks(ctx *actions.Context, cfg *config.Config) {
 	ctx.Output.Status(fmt.Sprintf("Microsocks reconfigured on port %d", port))
 }
 
-// removeOrphanTunnelDirs deletes key directories of tunnels that are no longer
-// configured, except directories that a configured tunnel still reads from.
-func removeOrphanTunnelDirs(ctx *actions.Context, cfg *config.Config) {
-	keep := make(map[string]bool)
-	for i := range cfg.Tunnels {
-		t := &cfg.Tunnels[i]
-		keep[filepath.Clean(t.Dir())] = true
-		for _, p := range externalKeyPaths(t, t.Dir()) {
-			keep[filepath.Dir(filepath.Clean(p))] = true
-		}
-	}
-
-	entries, err := os.ReadDir(config.TunnelsDir)
-	if err != nil {
-		return
-	}
-	for _, e := range entries {
-		// Only real directories; never follow a symlink out of TunnelsDir.
-		if !e.IsDir() || e.Type()&os.ModeSymlink != 0 {
-			continue
-		}
-		dir := filepath.Join(config.TunnelsDir, e.Name())
-		if keep[dir] {
-			continue
-		}
+// removeOrphanTunnelDirs deletes the key directories of tunnels that were in
+// the previous config and are not in the new one. A directory is kept when any
+// configured tunnel still reads a file inside it, and symlinks are never
+// followed. Without a readable previous config nothing is deleted.
+func removeOrphanTunnelDirs(ctx *actions.Context, prevCfg, newCfg *config.Config) {
+	for _, dir := range orphanTunnelDirs(prevCfg, newCfg) {
 		if err := os.RemoveAll(dir); err != nil {
-			ctx.Output.Warning(fmt.Sprintf("Failed to remove key directory of %s: %v", e.Name(), err))
+			ctx.Output.Warning(fmt.Sprintf("Failed to remove %s: %v", dir, err))
 			continue
 		}
-		ctx.Output.Status(fmt.Sprintf("Removed key directory of %s", e.Name()))
+		ctx.Output.Status(fmt.Sprintf("Removed key directory %s", dir))
 	}
 }
 
-// pruneStaleKeyFiles removes key files of another transport from managed
-// tunnel directories, left behind when a tag changed transport.
-func pruneStaleKeyFiles(cfg *config.Config, plans map[string]*tunnelPlan) {
-	for i := range cfg.Tunnels {
-		t := &cfg.Tunnels[i]
-		plan := plans[t.Tag]
-		if plan == nil || !plan.managed {
-			continue
-		}
-		var stale []string
-		switch t.Transport {
-		case config.TransportSlipstream:
-			stale = []string{keys.PrivateKeyFile, keys.PublicKeyFile}
-		case config.TransportDNSTT, config.TransportVayDNS:
-			stale = []string{certs.CertFile, certs.KeyFile}
-		}
-		for _, name := range stale {
-			_ = os.Remove(filepath.Join(plan.dir, name))
+// orphanTunnelDirs returns the key directories removeOrphanTunnelDirs deletes.
+func orphanTunnelDirs(prevCfg, newCfg *config.Config) []string {
+	if prevCfg == nil {
+		return nil
+	}
+
+	var inUse []string
+	for i := range newCfg.Tunnels {
+		for _, p := range configuredKeyPaths(&newCfg.Tunnels[i]) {
+			inUse = append(inUse, filepath.Clean(p), resolvePath(p))
 		}
 	}
+
+	var dirs []string
+	for i := range prevCfg.Tunnels {
+		t := &prevCfg.Tunnels[i]
+		if newCfg.GetTunnelByTag(t.Tag) != nil {
+			continue
+		}
+		dir := t.Dir()
+		fi, err := os.Lstat(dir)
+		if err != nil || !fi.IsDir() {
+			continue // missing, or a symlink or file: leave it alone
+		}
+		resolved := resolvePath(dir)
+		used := false
+		for _, p := range inUse {
+			if pathWithin(p, dir) || pathWithin(p, resolved) {
+				used = true
+				break
+			}
+		}
+		if !used {
+			dirs = append(dirs, dir)
+		}
+	}
+	return dirs
 }
 
 func removeDirs(dirs []string) {
