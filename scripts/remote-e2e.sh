@@ -186,6 +186,18 @@ socks_userinfo() {
     remote "jq -r '.backends[] | select(.tag == \"socks\").socks // empty | (.user|@uri) + \":\" + (.password|@uri) + \"@\"' /etc/dnstm/config.json" 2>/dev/null || true
 }
 
+# The check_* helpers and run_step count a failure and return 0: under set -e
+# a non-zero status would end the whole run at the first failed check.
+
+# run_step LABEL COMMAND runs COMMAND on the server; a failure is counted and
+# the run goes on.
+run_step() {
+    local label="$1" cmd="$2"
+    if ! remote "$cmd" >/dev/null 2>&1; then
+        fail "$label" "the command failed on the server"
+    fi
+}
+
 check_result() {
     local label="$1"
     local socks_port="$2"
@@ -199,10 +211,8 @@ check_result() {
 
     if [[ "$origin" == "$expected_ip" ]]; then
         pass "$label"
-        return 0
     else
         fail "$label" "expected=$expected_ip got=${origin:-empty}"
-        return 1
     fi
 }
 
@@ -221,10 +231,8 @@ check_result_auth() {
 
     if [[ "$origin" == "$expected_ip" ]]; then
         pass "$label"
-        return 0
     else
         fail "$label" "expected=$expected_ip got=${origin:-empty}"
-        return 1
     fi
 }
 
@@ -240,10 +248,8 @@ check_result_noauth_fails() {
 
     if [[ -z "$origin" || "$origin" == "null" ]]; then
         pass "$label (no-auth rejected)"
-        return 0
     else
         fail "$label (no-auth rejected)" "expected rejection, got origin=$origin"
-        return 1
     fi
 }
 
@@ -503,7 +509,7 @@ test_slipstream_ss() {
 test_dnstt_socks() {
     local tag="$1" domain="$2" local_port="$3"
     local pubkey
-    pubkey=$(get_pubkey "$tag")
+    pubkey=$(get_pubkey "$tag") || { fail "Test $tag" "cannot read the tunnel's public key"; return 0; }
     local server_ip
     server_ip=$(get_server_ip)
 
@@ -525,7 +531,7 @@ test_dnstt_socks() {
 test_dnstt_ssh() {
     local tag="$1" domain="$2" tunnel_port="$3" socks_port="$4"
     local pubkey
-    pubkey=$(get_pubkey "$tag")
+    pubkey=$(get_pubkey "$tag") || { fail "Test $tag" "cannot read the tunnel's public key"; return 0; }
     local server_ip
     server_ip=$(get_server_ip)
 
@@ -576,7 +582,7 @@ test_slipstream_socks_auth() {
 test_dnstt_socks_auth() {
     local tag="$1" domain="$2" local_port="$3" user="$4" password="$5"
     local pubkey
-    pubkey=$(get_pubkey "$tag")
+    pubkey=$(get_pubkey "$tag") || { fail "Test $tag" "cannot read the tunnel's public key"; return 0; }
     local server_ip
     server_ip=$(get_server_ip)
 
@@ -595,15 +601,51 @@ test_dnstt_socks_auth() {
 
 # ─── Shared setup ────────────────────────────────────────────────────────────
 
+# setup_multi_state returns 1 (after counting the failure) if the state could
+# not be set up; callers skip the rest of their phase.
 setup_multi_state() {
     info "Setting up multi-mode state..."
     remote "dnstm uninstall -f" >/dev/null 2>&1 || true
-    remote "dnstm install" >/dev/null 2>&1
     generate_multi_config
-    remote_copy "$TMPDIR/config-multi.json" "$SSH_TARGET:/root/config-multi.json"
-    remote "dnstm config load /root/config-multi.json" >/dev/null 2>&1
+    if ! remote "dnstm install" >/dev/null 2>&1 ||
+        ! remote_copy "$TMPDIR/config-multi.json" "$SSH_TARGET:/root/config-multi.json" ||
+        ! remote "dnstm config load /root/config-multi.json" >/dev/null 2>&1; then
+        fail "Setup multi-mode state" "install or config load failed"
+        return 1
+    fi
     invalidate_cert_cache
     sleep 3
+    pass "Setup multi-mode state"
+}
+
+# ─── Build and deploy ─────────────────────────────────────────────────────────
+
+# build_and_deploy builds dnstm the way releases are built, for the server's
+# architecture, and installs it on the server. Every phase tests this binary.
+build_and_deploy() {
+    local arch
+    case "$(remote "uname -m")" in
+        x86_64) arch=amd64 ;;
+        aarch64) arch=arm64 ;;
+        armv7l) arch=arm ;;
+        i686 | i386) arch=386 ;;
+        *) echo -e "${RED}Unsupported server architecture: $(remote "uname -m")${NC}"; exit 1 ;;
+    esac
+
+    info "Building dnstm for linux/$arch..."
+    local version
+    version="e2e-$(git -C "$PROJECT_DIR" describe --tags --always --dirty 2>/dev/null || echo dev)"
+    if ! (cd "$PROJECT_DIR" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" GOARM=7 go build -trimpath \
+        -ldflags="-s -w -X main.Version=$version -X main.BuildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        -o "$TMPDIR/dnstm" .); then
+        echo -e "${RED}go build failed${NC}"
+        exit 1
+    fi
+
+    info "Deploying to remote..."
+    remote_copy "$TMPDIR/dnstm" "$SSH_TARGET:/usr/local/bin/dnstm.new"
+    remote "chmod +x /usr/local/bin/dnstm.new && mv /usr/local/bin/dnstm.new /usr/local/bin/dnstm"
+    pass "Build and deploy ($version, linux/$arch)"
 }
 
 # ─── Phase: Single Mode (Fresh Install + Individual Tunnel Creation) ──────────
@@ -614,20 +656,7 @@ phase_single() {
     local server_ip
     server_ip=$(get_server_ip)
 
-    # Build and deploy
-    info "Building binary..."
-    if GOOS=linux GOARCH=amd64 go build -o "$TMPDIR/dnstm" "$PROJECT_DIR/main.go"; then
-        : # ok
-    else
-        fail "Build and deploy" "go build failed"
-        return
-    fi
-
-    info "Deploying to remote..."
     remote "dnstm uninstall -f" 2>/dev/null || true
-    remote_copy "$TMPDIR/dnstm" "$SSH_TARGET:/usr/local/bin/dnstm"
-    remote "chmod +x /usr/local/bin/dnstm"
-    pass "Build and deploy"
 
     # Install
     info "Installing dnstm..."
@@ -679,19 +708,19 @@ phase_single() {
     # Test each tunnel in single mode
     # slip-socks
     info "Switching to slip-socks..."
-    remote "dnstm router switch -t slip-socks" >/dev/null 2>&1
+    run_step "Switch to slip-socks" "dnstm router switch -t slip-socks"
     sleep 2
     next_port; test_slipstream_socks "slip-socks" "$(read_domain slip_socks)" "$PORT_COUNTER"
 
     # dnstt-socks
     info "Switching to dnstt-socks..."
-    remote "dnstm router switch -t dnstt-socks" >/dev/null 2>&1
+    run_step "Switch to dnstt-socks" "dnstm router switch -t dnstt-socks"
     sleep 2
     next_port; test_dnstt_socks "dnstt-socks" "$(read_domain dnstt_socks)" "$PORT_COUNTER"
 
     # slip-ssh
     info "Switching to slip-ssh..."
-    remote "dnstm router switch -t slip-ssh" >/dev/null 2>&1
+    run_step "Switch to slip-ssh" "dnstm router switch -t slip-ssh"
     sleep 2
     next_port; local slip_ssh_tunnel=$PORT_COUNTER
     next_port; local slip_ssh_socks=$PORT_COUNTER
@@ -699,7 +728,7 @@ phase_single() {
 
     # dnstt-ssh
     info "Switching to dnstt-ssh..."
-    remote "dnstm router switch -t dnstt-ssh" >/dev/null 2>&1
+    run_step "Switch to dnstt-ssh" "dnstm router switch -t dnstt-ssh"
     sleep 2
     next_port; local dnstt_ssh_tunnel=$PORT_COUNTER
     next_port; local dnstt_ssh_socks=$PORT_COUNTER
@@ -707,7 +736,7 @@ phase_single() {
 
     # slip-ss
     info "Switching to slip-ss..."
-    remote "dnstm router switch -t slip-ss" >/dev/null 2>&1
+    run_step "Switch to slip-ss" "dnstm router switch -t slip-ss"
     sleep 2
     next_port; local slip_ss_tunnel=$PORT_COUNTER
     next_port; local slip_ss_socks=$PORT_COUNTER
@@ -719,29 +748,27 @@ phase_single() {
     socks_pass=$(jq -r '.socks_auth.password // ""' "$CONFIG_FILE")
     if [[ -n "$socks_user" && -n "$socks_pass" ]]; then
         info "Enabling SOCKS auth..."
-        remote "dnstm backend auth -t socks -u $socks_user -p $socks_pass" >/dev/null 2>&1
-        pass "Enable SOCKS auth"
+        run_step "Enable SOCKS auth" "dnstm backend auth -t socks -u $socks_user -p $socks_pass"
 
         # Test slipstream+socks with auth
         info "Switching to slip-socks (auth)..."
-        remote "dnstm router switch -t slip-socks" >/dev/null 2>&1
+        run_step "Switch to slip-socks" "dnstm router switch -t slip-socks"
         sleep 2
         next_port; test_slipstream_socks_auth "slip-socks" "$(read_domain slip_socks)" "$PORT_COUNTER" "$socks_user" "$socks_pass"
 
         # Test dnstt+socks with auth
         info "Switching to dnstt-socks (auth)..."
-        remote "dnstm router switch -t dnstt-socks" >/dev/null 2>&1
+        run_step "Switch to dnstt-socks" "dnstm router switch -t dnstt-socks"
         sleep 2
         next_port; test_dnstt_socks_auth "dnstt-socks" "$(read_domain dnstt_socks)" "$PORT_COUNTER" "$socks_user" "$socks_pass"
 
         # Disable auth
         info "Disabling SOCKS auth..."
-        remote "dnstm backend auth -t socks --disable" >/dev/null 2>&1
-        pass "Disable SOCKS auth"
+        run_step "Disable SOCKS auth" "dnstm backend auth -t socks --disable"
 
         # Verify no-auth works again
         info "Switching to slip-socks (no auth)..."
-        remote "dnstm router switch -t slip-socks" >/dev/null 2>&1
+        run_step "Switch to slip-socks" "dnstm router switch -t slip-socks"
         sleep 2
         next_port; test_slipstream_socks "slip-socks" "$(read_domain slip_socks)" "$PORT_COUNTER"
     fi
@@ -756,8 +783,7 @@ phase_multi() {
     server_ip=$(get_server_ip)
 
     # Ensure multi-mode state (makes this phase standalone)
-    setup_multi_state
-    pass "Setup multi-mode state"
+    setup_multi_state || return 0
 
     # Test subset in multi mode (all running simultaneously)
     next_port; test_slipstream_socks "slip-socks" "$(read_domain slip_socks)" "$PORT_COUNTER"
@@ -781,8 +807,7 @@ phase_mode_switch() {
     server_ip=$(get_server_ip)
 
     # Ensure multi-mode state (makes this phase standalone)
-    setup_multi_state
-    pass "Setup multi-mode state"
+    setup_multi_state || return 0
 
     # Switch to single mode
     info "Switching to single mode..."
@@ -795,7 +820,7 @@ phase_mode_switch() {
     fi
 
     # Test slip-socks in single mode
-    remote "dnstm router switch -t slip-socks" >/dev/null 2>&1
+    run_step "Switch to slip-socks" "dnstm router switch -t slip-socks"
     sleep 2
     next_port; test_slipstream_socks "slip-socks" "$(read_domain slip_socks)" "$PORT_COUNTER"
 
@@ -836,8 +861,8 @@ phase_config_load() {
 
     # Deploy and load config
     info "Loading multi config..."
-    remote_copy "$TMPDIR/config-multi.json" "$SSH_TARGET:/root/config-multi.json"
-    if remote "dnstm config load /root/config-multi.json" >/dev/null 2>&1; then
+    if remote_copy "$TMPDIR/config-multi.json" "$SSH_TARGET:/root/config-multi.json" &&
+        remote "dnstm config load /root/config-multi.json" >/dev/null 2>&1; then
         sleep 3
         pass "Config load (multi)"
     else
@@ -862,16 +887,15 @@ phase_config_reload() {
     server_ip=$(get_server_ip)
 
     # Ensure multi-mode state (makes this phase standalone)
-    setup_multi_state
-    pass "Setup multi-mode state"
+    setup_multi_state || return 0
 
     # Generate single config
     generate_single_config
 
     # Load single config over existing multi (without uninstall)
     info "Loading single config over existing multi..."
-    remote_copy "$TMPDIR/config-single.json" "$SSH_TARGET:/root/config-single.json"
-    if remote "dnstm config load /root/config-single.json" >/dev/null 2>&1; then
+    if remote_copy "$TMPDIR/config-single.json" "$SSH_TARGET:/root/config-single.json" &&
+        remote "dnstm config load /root/config-single.json" >/dev/null 2>&1; then
         sleep 3
         pass "Config load (single)"
     else
@@ -884,16 +908,18 @@ phase_config_reload() {
     local validate_ok=true
 
     # Old tunnel services should not exist
+    local unit
     for old_tag in dnstt-socks dnstt-ssh slip-socks slip-ssh slip-ss; do
-        if remote "systemctl is-active dnstm-tunnel-$old_tag" >/dev/null 2>&1; then
-            info "Old service dnstm-tunnel-$old_tag still active"
+        unit=$(remote "test -e /etc/systemd/system/dnstm-$old_tag.service && echo present || echo absent" 2>/dev/null || true)
+        if [[ "$unit" != "absent" ]]; then
+            info "Old service dnstm-$old_tag: ${unit:-could not check}"
             validate_ok=false
         fi
     done
 
     # New tunnels should exist in config
     local new_config
-    new_config=$(remote "cat /etc/dnstm/config.json" 2>/dev/null)
+    new_config=$(remote "cat /etc/dnstm/config.json" 2>/dev/null || true)
     for new_tag in slip-main dnstt-main slip-ss2; do
         if ! echo "$new_config" | jq -e ".tunnels[] | select(.tag == \"$new_tag\")" >/dev/null 2>&1; then
             info "New tunnel $new_tag not found in config"
@@ -948,7 +974,7 @@ generate_connections_file() {
     mkdir -p "$certs_dir"
 
     local config
-    config=$(remote "cat /etc/dnstm/config.json" 2>/dev/null) || return
+    config=$(remote "cat /etc/dnstm/config.json" 2>/dev/null) || return 0
 
     local mode
     mode=$(echo "$config" | jq -r '.route.mode // "single"')
@@ -1090,6 +1116,15 @@ main() {
     echo -e " Target: ${BOLD}$SSH_TARGET${NC}"
     echo -e "══════════════════════════════════════════"
 
+    case "${PHASE:-}" in
+        "" | single | multi | mode-switch | config-load | config-reload) ;;
+        *)
+            echo "Invalid phase: $PHASE"
+            echo "Valid phases: single, multi, mode-switch, config-load, config-reload"
+            exit 1
+            ;;
+    esac
+
     # Pre-flight: verify SSH connectivity
     if ! remote "true" 2>/dev/null; then
         echo -e "${RED}Cannot connect to $SSH_TARGET via SSH${NC}"
@@ -1098,9 +1133,10 @@ main() {
 
     # Pre-flight: get server IP (cached for all phases)
     info "Detecting server IP..."
-    local ip
-    ip=$(get_server_ip)
-    info "Server IP: $ip"
+    SERVER_IP=$(get_server_ip)
+    info "Server IP: $SERVER_IP"
+
+    build_and_deploy
 
     # Run phases
     if [[ -z "$PHASE" ]]; then

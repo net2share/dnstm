@@ -3,14 +3,14 @@
 # Build variables
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 BUILD_TIME ?= $(shell date -u +"%Y-%m-%dT%H:%M:%SZ")
-LDFLAGS = -ldflags "-X main.Version=$(VERSION) -X main.BuildTime=$(BUILD_TIME)"
+LDFLAGS = -ldflags "-s -w -X main.Version=$(VERSION) -X main.BuildTime=$(BUILD_TIME)"
 
 # Default target
 all: build
 
 # Build the binary
 build:
-	CGO_ENABLED=0 go build $(LDFLAGS) -o dnstm ./main.go
+	CGO_ENABLED=0 go build -trimpath $(LDFLAGS) -o dnstm .
 
 # Install the binary
 install: build
@@ -21,11 +21,7 @@ test: test-unit test-integration
 
 # Unit tests - fast, no external dependencies
 test-unit:
-	go test -v ./internal/config/...
-	go test -v ./internal/keys/...
-	go test -v ./internal/certs/...
-	go test -v ./internal/router/...
-	go test -v ./internal/service/...
+	go test -v ./cmd/... ./internal/...
 
 # Integration tests - uses mock systemd
 test-integration:
@@ -40,7 +36,7 @@ test-all: test-unit test-integration test-e2e
 
 # Coverage report
 test-coverage:
-	go test -coverprofile=coverage.out ./internal/...
+	go test -coverprofile=coverage.out ./cmd/... ./internal/...
 	go tool cover -html=coverage.out -o coverage.html
 	@echo "Coverage report generated: coverage.html"
 
