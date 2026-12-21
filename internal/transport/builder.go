@@ -117,7 +117,9 @@ func (b *Builder) BuildTunnelService(tunnel *config.TunnelConfig, backend *confi
 		BindToPort53: opts.BindPort == 53,
 	}
 
-	// Create tunnel config directory
+	// Create the tunnel directory and hand it, with the keys and certificate
+	// already in it, to the dnstm user. Key and certificate generation leave
+	// ownership to this step (and to config load, which may fail before it).
 	configDir := filepath.Join(ConfigDir, "tunnels", tunnel.Tag)
 	if err := os.MkdirAll(configDir, 0755); err != nil {
 		return nil, fmt.Errorf("failed to create config directory: %w", err)

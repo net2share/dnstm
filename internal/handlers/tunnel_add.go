@@ -15,7 +15,6 @@ import (
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/keys"
 	"github.com/net2share/dnstm/internal/router"
-	"github.com/net2share/dnstm/internal/system"
 	"github.com/net2share/dnstm/internal/transport"
 	"github.com/net2share/go-corelib/tui"
 )
@@ -492,9 +491,6 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	tunnelDir := filepath.Join(config.TunnelsDir, tunnelCfg.Tag)
 	if err := os.MkdirAll(tunnelDir, 0750); err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to create tunnel directory: %w", err))
-	}
-	if err := system.ChownDirToDnstm(tunnelDir); err != nil {
-		_ = err
 	}
 	ctx.Output.Status("Tunnel directory created")
 
