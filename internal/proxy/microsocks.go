@@ -128,7 +128,7 @@ func getNobodyGroup() string {
 
 // UninstallMicrosocks removes the microsocks binary and service.
 func UninstallMicrosocks() error {
-	if service.IsServiceActive(MicrosocksServiceName) {
+	if service.IsServiceRunning(MicrosocksServiceName) {
 		service.StopService(MicrosocksServiceName)
 	}
 	service.RemoveService(MicrosocksServiceName)

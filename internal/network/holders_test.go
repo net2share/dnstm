@@ -40,3 +40,17 @@ func TestConflicts(t *testing.T) {
 		}
 	}
 }
+
+func TestParseHolders(t *testing.T) {
+	out := `UNCONN 0      0       127.0.0.53%lo:53         0.0.0.0:*    users:(("systemd-resolve",pid=581,fd=14))
+UNCONN 0      0             0.0.0.0:53         0.0.0.0:*    users:(("dnsmasq",pid=1,fd=4),("dnsmasq",pid=2,fd=4))
+UNCONN 0      0                [::]:53            [::]:*    users:(("named",pid=9,fd=5))
+UNCONN 0      0         203.0.113.5:53         0.0.0.0:*
+`
+	if got, want := parseHolders(out, "203.0.113.5"), "0.0.0.0:53 (dnsmasq), 203.0.113.5:53"; got != want {
+		t.Errorf("parseHolders = %q, want %q", got, want)
+	}
+	if got := parseHolders("", "203.0.113.5"); got != "" {
+		t.Errorf("parseHolders of nothing = %q", got)
+	}
+}

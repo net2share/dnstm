@@ -102,25 +102,30 @@ func checkRunning(names []string) error {
 	return nil
 }
 
+// held is the first signal (other than SIGPIPE, which only makes writes
+// fail) received while signals were held.
+var held struct {
+	sync.Mutex
+	sig os.Signal
+}
+
 // holdSignals delays sigs until the returned function is called, so they
 // cannot terminate dnstm midway through a change. The first one received
-// (other than SIGPIPE, which only makes writes fail) is delivered again on
-// release, so Ctrl-C, SIGTERM or a hangup still take effect once the change
-// is complete. Handlers registered elsewhere (the TUI's) still receive the
-// signals as they arrive. The commands dnstm runs are started in their own
-// process group (syscmd), so terminal signals do not reach them.
+// is kept for RaiseHeldSignal, so Ctrl-C, SIGTERM or a hangup still take
+// effect once the command has finished and reported its result. Handlers
+// registered elsewhere (the TUI's) still receive the signals as they
+// arrive. The commands dnstm runs are started in their own process group
+// (syscmd), so terminal signals do not reach them.
 func holdSignals(sigs ...os.Signal) (release func()) {
 	ch := make(chan os.Signal, 8)
 	signal.Notify(ch, sigs...)
 
-	var mu sync.Mutex
-	var first os.Signal
 	note := func(s os.Signal) {
-		mu.Lock()
-		if first == nil && s != syscall.SIGPIPE {
-			first = s
+		held.Lock()
+		if held.sig == nil && s != syscall.SIGPIPE {
+			held.sig = s
 		}
-		mu.Unlock()
+		held.Unlock()
 	}
 	done := make(chan struct{})
 	var wg sync.WaitGroup
@@ -146,12 +151,27 @@ func holdSignals(sigs ...os.Signal) (release func()) {
 			for len(ch) > 0 {
 				note(<-ch)
 			}
-			mu.Lock()
-			s := first
-			mu.Unlock()
-			if sig, ok := s.(syscall.Signal); ok {
-				_ = syscall.Kill(os.Getpid(), sig)
-			}
 		})
+	}
+}
+
+// raise delivers sig to dnstm with its default action. A signal that was
+// ignored when dnstm started (SIGHUP under nohup) stays ignored, and dnstm
+// carries on.
+var raise = func(sig syscall.Signal) {
+	signal.Reset(sig)
+	_ = syscall.Kill(os.Getpid(), sig)
+	time.Sleep(100 * time.Millisecond)
+}
+
+// RaiseHeldSignal delivers the signal held during a change, if any. Call it
+// once the command has reported its result.
+func RaiseHeldSignal() {
+	held.Lock()
+	s := held.sig
+	held.sig = nil
+	held.Unlock()
+	if sig, ok := s.(syscall.Signal); ok {
+		raise(sig)
 	}
 }

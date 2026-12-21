@@ -387,8 +387,14 @@ func PortHolders(port int, ip string) string {
 	if err != nil {
 		return ""
 	}
+	return parseHolders(string(out), ip)
+}
+
+// parseHolders picks the sockets in ss -Hlunp output that block binding ip,
+// as "address (process names)".
+func parseHolders(out, ip string) string {
 	var holders []string
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
 		f := strings.Fields(line)
 		if len(f) < 5 {
 			continue

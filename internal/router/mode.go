@@ -66,7 +66,7 @@ func (r *Router) switchToSingleMode() error {
 	}
 
 	// Stop the DNS router (Stop also disables it) and every tunnel.
-	if err := r.stopStrayRouter(); err != nil {
+	if err := r.stopDNSRouter(); err != nil {
 		return err
 	}
 	for tag, tunnel := range r.tunnels {
@@ -124,7 +124,7 @@ func (r *Router) switchToMultiMode() error {
 
 	// Stop the single-mode tunnel (and a stray DNS router) so the DNS router
 	// can take port 53.
-	if err := r.stopStrayRouter(); err != nil {
+	if err := r.stopDNSRouter(); err != nil {
 		return err
 	}
 	for tag, tunnel := range r.tunnels {
@@ -202,7 +202,7 @@ func (r *Router) SwitchActiveTunnel(tag string) error {
 		}
 	}
 
-	if err := r.stopStrayRouter(); err != nil {
+	if err := r.stopDNSRouter(); err != nil {
 		return err
 	}
 	// Rewriting a unit stops its tunnel first (also one in a crash loop), so
@@ -218,6 +218,7 @@ func (r *Router) SwitchActiveTunnel(tag string) error {
 	if err := waitForPort53(); err != nil {
 		return err
 	}
+	allowPort53()
 
 	for i := range r.config.Tunnels {
 		t := &r.config.Tunnels[i]
@@ -242,9 +243,10 @@ func (r *Router) SwitchActiveTunnel(tag string) error {
 	return nil
 }
 
-// stopStrayRouter stops (and disables) a DNS router that is installed
-// while a switch needs port 53 for something else, or is about to restart it.
-func (r *Router) stopStrayRouter() error {
+// stopDNSRouter stops (and disables) the DNS router if it is installed:
+// before a switch to single mode or of the active tunnel (it would hold
+// port 53), or before multi mode starts it afresh.
+func (r *Router) stopDNSRouter() error {
 	if !r.dnsrouter.IsServiceInstalled() {
 		return nil
 	}

@@ -120,7 +120,11 @@ func HandleConfigLoad(ctx *actions.Context) error {
 	rollback := func(cause error) error {
 		ctx.Output.Warning(cause.Error())
 		ctx.Output.Info("Restoring the previous configuration...")
-		if err := snap.restore(); err != nil {
+		err := snap.restore()
+		if err == nil {
+			err = checkRunning(snap.runningUnits())
+		}
+		if err != nil {
 			ctx.Output.Warning(fmt.Sprintf("Restore was incomplete: %v", err))
 		} else {
 			ctx.Output.Status("Previous configuration restored")
@@ -130,8 +134,8 @@ func HandleConfigLoad(ctx *actions.Context) error {
 	}
 
 	// From here until the load succeeds or is rolled back, an interrupt would
-	// leave services stopped or half-applied, so it is ignored until then.
-	defer holdSignals(os.Interrupt, syscall.SIGTERM)()
+	// leave services stopped or half-applied, so it is held until then.
+	defer holdSignals(heldSignals...)()
 
 	ctx.Output.Println()
 	ctx.Output.Info("Applying configuration...")

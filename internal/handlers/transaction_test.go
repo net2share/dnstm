@@ -78,9 +78,25 @@ func TestChangeServices(t *testing.T) {
 	}
 }
 
-func TestHoldSignalsDelaysAndRedelivers(t *testing.T) {
-	// Stands in for a handler registered elsewhere (the TUI's). It also
-	// keeps the re-delivered signal from terminating the test.
+// waitFor polls cond for up to 2 seconds.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(2 * time.Second); !cond(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+}
+
+func TestHeldSignalIsRaisedAfterTheCommand(t *testing.T) {
+	var raised []syscall.Signal
+	prev := raise
+	raise = func(sig syscall.Signal) { raised = append(raised, sig) }
+	defer func() { raise = prev }()
+
+	// Stands in for a handler registered elsewhere (the TUI's), which still
+	// sees the signals as they arrive. It also keeps them from terminating
+	// the test once released.
 	outer := make(chan os.Signal, 8)
 	signal.Notify(outer, syscall.SIGHUP, syscall.SIGPIPE)
 	defer signal.Stop(outer)
@@ -91,18 +107,15 @@ func TestHoldSignalsDelaysAndRedelivers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	time.Sleep(100 * time.Millisecond)
-	before := len(outer)
+	waitFor(t, "the signals to arrive", func() bool { return len(outer) == 3 })
 	release()
 	release() // idempotent
-	time.Sleep(100 * time.Millisecond)
-
-	var redelivered []os.Signal
-	for len(outer) > 0 {
-		redelivered = append(redelivered, <-outer)
+	if len(raised) != 0 {
+		t.Fatalf("raised %v on release, want nothing until the command is done", raised)
 	}
-	redelivered = redelivered[before:]
-	if len(redelivered) != 1 || redelivered[0] != syscall.SIGHUP {
-		t.Errorf("re-delivered %v, want one SIGHUP (not SIGPIPE, and only once)", redelivered)
+	RaiseHeldSignal()
+	RaiseHeldSignal() // only once
+	if len(raised) != 1 || raised[0] != syscall.SIGHUP {
+		t.Errorf("raised %v, want one SIGHUP (not SIGPIPE)", raised)
 	}
 }

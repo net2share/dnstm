@@ -2,11 +2,12 @@ package system
 
 import (
 	"fmt"
-	"github.com/net2share/dnstm/internal/syscmd"
 	"os"
 	"os/user"
 	"strconv"
 	"syscall"
+
+	"github.com/net2share/dnstm/internal/syscmd"
 )
 
 const (
