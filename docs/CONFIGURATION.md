@@ -262,7 +262,7 @@ In multi mode, the DNS router forwards queries for the enabled tunnels' domains 
 
 `listen.address` is where the DNS router listens in multi mode (`0.0.0.0` means the server's external IP). In single mode the active tunnel binds port 53 on the external IP itself, and `listen.address` is not used.
 
-The external IP is the first public IPv4 address on the server's interfaces, in interface order. Without one, it is the first private address: RFC 1918, link-local or CGNAT (`100.64.0.0/10`, also used by Tailscale), as on a cloud server behind 1:1 NAT.
+The external IP is the first public IPv4 address on the server's interfaces that are up, in the order `ip addr` lists them. A server without one (such as a cloud server behind 1:1 NAT) uses its first private address: RFC 1918, link-local or CGNAT (`100.64.0.0/10`, also used by Tailscale). If a CGNAT address is among them, the first address on the default route's interface is used instead.
 
 Keys dnstm has no setting for are ignored; `config validate` and `config load` list them as a warning, so a misspelt key is noticed.
 

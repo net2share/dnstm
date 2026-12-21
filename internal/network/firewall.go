@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -269,58 +270,123 @@ func ResolveListenAddress(addr string) string {
 }
 
 // GetExternalIP returns the server's external IPv4 address, chosen by
-// pickExternalIP from the addresses of the interfaces that are up, in
-// interface order. A cloud server behind 1:1 NAT has only a private one.
+// pickExternalIP from the addresses of the interfaces that are up. A cloud
+// server behind 1:1 NAT has only private ones.
 func GetExternalIP() (string, error) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		return "", fmt.Errorf("failed to get interfaces: %w", err)
 	}
-	var ips []net.IP
+	var addrs []ifaceAddr
 	for _, iface := range ifaces {
 		if iface.Flags&net.FlagLoopback != 0 || iface.Flags&net.FlagUp == 0 {
 			continue
 		}
-		addrs, err := iface.Addrs()
+		list, err := iface.Addrs()
 		if err != nil {
 			continue
 		}
-		for _, addr := range addrs {
+		public := false
+		for _, addr := range list {
+			var ip net.IP
 			switch v := addr.(type) {
 			case *net.IPNet:
-				ips = append(ips, v.IP)
+				ip = v.IP
 			case *net.IPAddr:
-				ips = append(ips, v.IP)
+				ip = v.IP
 			}
+			addrs = append(addrs, ifaceAddr{iface.Name, ip})
+			public = public || isPublicIPv4(ip)
+		}
+		if public {
+			break // the rest cannot change the choice
 		}
 	}
-	if ip := pickExternalIP(ips); ip != nil {
+	if ip := pickExternalIP(addrs, defaultRouteIface()); ip != nil {
 		return ip.String(), nil
 	}
 	return "", fmt.Errorf("no suitable IP address found")
 }
 
+// ifaceAddr is an address and the interface that has it.
+type ifaceAddr struct {
+	iface string
+	ip    net.IP
+}
+
 // cgnat is the shared address space of RFC 6598.
 var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}
 
+// isPublicIPv4 reports whether ip is an IPv4 address that is not loopback,
+// private (RFC 1918), link-local or CGNAT (RFC 6598, which Tailscale also
+// uses).
+func isPublicIPv4(ip net.IP) bool {
+	ip4 := ip.To4()
+	return ip4 != nil && !ip4.IsLoopback() && !ip4.IsPrivate() && !ip4.IsLinkLocalUnicast() && !cgnat.Contains(ip4)
+}
+
 // pickExternalIP returns the first public IPv4 address, or else the first
-// private one: RFC 1918, link-local or CGNAT (RFC 6598, which Tailscale also
-// uses). Loopback and IPv6 addresses are skipped.
-func pickExternalIP(ips []net.IP) net.IP {
-	var private net.IP
-	for _, ip := range ips {
-		ip4 := ip.To4()
+// private one. When a CGNAT address is among them (a Tailscale interface
+// next to a cloud server's private uplink, or a CGNAT uplink next to a
+// bridge), the first on the default route's interface wins, as listing
+// order is not creation order. IPv6 and loopback addresses are skipped.
+func pickExternalIP(addrs []ifaceAddr, defaultIface string) net.IP {
+	var first, onDefault net.IP
+	shared := false
+	for _, a := range addrs {
+		ip4 := a.ip.To4()
 		switch {
 		case ip4 == nil || ip4.IsLoopback():
-		case ip4.IsPrivate() || ip4.IsLinkLocalUnicast() || cgnat.Contains(ip4):
-			if private == nil {
-				private = ip4
-			}
-		default:
+		case isPublicIPv4(ip4):
 			return ip4
+		default:
+			shared = shared || cgnat.Contains(ip4)
+			if first == nil {
+				first = ip4
+			}
+			if onDefault == nil && a.iface == defaultIface && defaultIface != "" {
+				onDefault = ip4
+			}
 		}
 	}
-	return private
+	if shared && onDefault != nil {
+		return onDefault
+	}
+	return first
+}
+
+// defaultRouteIface returns the interface of the main routing table's IPv4
+// default route with the lowest metric, or "" if there is none.
+func defaultRouteIface() string {
+	data, err := os.ReadFile("/proc/net/route")
+	if err != nil {
+		return ""
+	}
+	return parseDefaultRoute(string(data))
+}
+
+// parseDefaultRoute reads /proc/net/route: Iface, Destination, Gateway,
+// Flags, RefCnt, Use, Metric, Mask, ... with addresses and flags in hex.
+func parseDefaultRoute(table string) string {
+	best, bestMetric := "", -1
+	for _, line := range strings.Split(table, "\n")[1:] {
+		f := strings.Fields(line)
+		if len(f) < 8 || f[1] != "00000000" || f[7] != "00000000" {
+			continue
+		}
+		flags, err := strconv.ParseUint(f[3], 16, 32)
+		if err != nil || flags&0x1 == 0 { // RTF_UP
+			continue
+		}
+		metric, err := strconv.Atoi(f[6])
+		if err != nil {
+			continue
+		}
+		if bestMetric < 0 || metric < bestMetric {
+			best, bestMetric = f[0], metric
+		}
+	}
+	return best
 }
 
 // IsUDPPortAvailable checks if a UDP port is available for binding on the external IP.
