@@ -82,8 +82,8 @@ func (t *Tunnel) IsRunning() bool {
 	return service.IsServiceRunning(t.ServiceName)
 }
 
-// IsEnabled reports whether the tunnel's service starts at boot.
-func (t *Tunnel) IsEnabled() bool {
+// IsUnitEnabled reports whether the tunnel's service starts at boot.
+func (t *Tunnel) IsUnitEnabled() bool {
 	return service.IsServiceEnabled(t.ServiceName)
 }
 

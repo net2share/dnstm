@@ -20,7 +20,7 @@ func GetActiveServicesForBinary(binType binary.BinaryType) []string {
 
 		for _, tunnelCfg := range cfg.Tunnels {
 			tunnel := router.NewTunnel(&tunnelCfg)
-			if !tunnel.IsRunning() { // a crash-looping tunnel may be fixed by the update
+			if !tunnel.IsActive() {
 				continue
 			}
 

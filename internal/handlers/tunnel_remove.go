@@ -54,6 +54,11 @@ func HandleTunnelRemove(ctx *actions.Context) error {
 	totalSteps := 3
 	currentStep := 0
 
+	// Removing the unit and the key directory and saving the config belong
+	// together: a dropped session or Ctrl-C must not stop them halfway.
+	release := holdSignals(heldSignals...)
+	defer release()
+
 	// Step 1: Stop and remove service
 	currentStep++
 	ctx.Output.Step(currentStep, totalSteps, "Removing service...")

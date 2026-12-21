@@ -94,8 +94,9 @@ func HandleTunnelStop(ctx *actions.Context) error {
 	tunnel := router.NewTunnel(tunnelCfg)
 
 	// Nothing to do only if the service is neither running (a crash-looping
-	// one counts) nor set to start at boot (a failed one may still be).
-	if !tunnel.IsRunning() && !tunnel.IsEnabled() {
+	// one counts) nor set to start at boot (a failed one may still be), and in
+	// multi mode the config would not bring it back at the next router start.
+	if !tunnel.IsRunning() && !tunnel.IsUnitEnabled() && !(cfg.IsMultiMode() && tunnelCfg.IsEnabled()) {
 		ctx.Output.Info(fmt.Sprintf("Tunnel '%s' is not running", tag))
 		return nil
 	}

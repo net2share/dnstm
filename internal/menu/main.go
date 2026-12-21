@@ -313,12 +313,17 @@ func runTunnelManageMenu(tag string) error {
 		}
 
 		tunnel := router.NewTunnel(tunnelCfg)
-		status := "Stopped"
-		if tunnel.IsActive() {
-			status = "Running"
-		}
-
 		isRunning := tunnel.IsActive()
+		// A crash-looping tunnel, or a failed one still enabled at boot, is
+		// not running but can (and should be able to) be stopped.
+		failing := !isRunning && (tunnel.IsRunning() || tunnel.IsUnitEnabled())
+		status := "Stopped"
+		switch {
+		case isRunning:
+			status = "Running"
+		case failing:
+			status = "Not running (enabled)"
+		}
 
 		// Build context-aware options
 		options := []tui.MenuOption{
@@ -339,6 +344,9 @@ func runTunnelManageMenu(tag string) error {
 				options = append(options,
 					tui.MenuOption{Label: "Start", Value: "start"},
 				)
+				if failing {
+					options = append(options, tui.MenuOption{Label: "Stop", Value: "stop"})
+				}
 			}
 		}
 
