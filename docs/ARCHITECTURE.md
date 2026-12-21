@@ -77,7 +77,9 @@ Central configuration managing:
 
 ### DNS Router Service (`dnstm-dnsrouter`)
 
-Runs in multi-mode only. Listens on port 53 and routes DNS queries to appropriate tunnels. It is enabled while multi mode runs, so it comes back at boot, and disabled when it stops or the mode switches to single.
+Runs in multi-mode only. Listens on port 53 and routes each DNS query to the tunnel with the longest matching domain, so `t.example.com` is not shadowed by `example.com`. Queries matching no tunnel are dropped. It is enabled while multi mode runs, so it comes back at boot, and disabled when it stops or the mode switches to single.
+
+It keeps one socket per tunnel and rewrites each query's transaction ID to one it tracks on that socket, so it holds no goroutine or socket per query. At most 65,536 queries per tunnel wait for an answer, each for up to 5 seconds; beyond that, new queries are dropped. Per-query problems are logged at most once a minute per kind.
 
 ### Tunnel Services (`dnstm-<tag>`)
 
