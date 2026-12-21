@@ -186,6 +186,8 @@ socks_userinfo() {
     remote "jq -r '.backends[] | select(.tag == \"socks\").socks // empty | (.user|@uri) + \":\" + (.password|@uri) + \"@\"' /etc/dnstm/config.json" 2>/dev/null || true
 }
 
+# The check_* helpers count a failure and return 0: under set -e a non-zero
+# status would end the whole run at the first failed check.
 check_result() {
     local label="$1"
     local socks_port="$2"
@@ -199,10 +201,8 @@ check_result() {
 
     if [[ "$origin" == "$expected_ip" ]]; then
         pass "$label"
-        return 0
     else
         fail "$label" "expected=$expected_ip got=${origin:-empty}"
-        return 1
     fi
 }
 
@@ -221,10 +221,8 @@ check_result_auth() {
 
     if [[ "$origin" == "$expected_ip" ]]; then
         pass "$label"
-        return 0
     else
         fail "$label" "expected=$expected_ip got=${origin:-empty}"
-        return 1
     fi
 }
 
@@ -240,10 +238,8 @@ check_result_noauth_fails() {
 
     if [[ -z "$origin" || "$origin" == "null" ]]; then
         pass "$label (no-auth rejected)"
-        return 0
     else
         fail "$label (no-auth rejected)" "expected rejection, got origin=$origin"
-        return 1
     fi
 }
 
@@ -606,6 +602,36 @@ setup_multi_state() {
     sleep 3
 }
 
+# ─── Build and deploy ─────────────────────────────────────────────────────────
+
+# build_and_deploy builds dnstm the way releases are built, for the server's
+# architecture, and installs it on the server. Every phase tests this binary.
+build_and_deploy() {
+    local arch
+    case "$(remote "uname -m")" in
+        x86_64) arch=amd64 ;;
+        aarch64) arch=arm64 ;;
+        armv7l) arch=arm ;;
+        i686 | i386) arch=386 ;;
+        *) echo -e "${RED}Unsupported server architecture: $(remote "uname -m")${NC}"; exit 1 ;;
+    esac
+
+    info "Building dnstm for linux/$arch..."
+    local version
+    version="e2e-$(git -C "$PROJECT_DIR" describe --tags --always --dirty 2>/dev/null || echo dev)"
+    if ! (cd "$PROJECT_DIR" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" GOARM=7 go build -trimpath \
+        -ldflags="-s -w -X main.Version=$version -X main.BuildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        -o "$TMPDIR/dnstm" .); then
+        echo -e "${RED}go build failed${NC}"
+        exit 1
+    fi
+
+    info "Deploying to remote..."
+    remote_copy "$TMPDIR/dnstm" "$SSH_TARGET:/usr/local/bin/dnstm.new"
+    remote "chmod +x /usr/local/bin/dnstm.new && mv /usr/local/bin/dnstm.new /usr/local/bin/dnstm"
+    pass "Build and deploy ($version, linux/$arch)"
+}
+
 # ─── Phase: Single Mode (Fresh Install + Individual Tunnel Creation) ──────────
 
 phase_single() {
@@ -614,20 +640,7 @@ phase_single() {
     local server_ip
     server_ip=$(get_server_ip)
 
-    # Build and deploy
-    info "Building binary..."
-    if GOOS=linux GOARCH=amd64 go build -o "$TMPDIR/dnstm" "$PROJECT_DIR/main.go"; then
-        : # ok
-    else
-        fail "Build and deploy" "go build failed"
-        return
-    fi
-
-    info "Deploying to remote..."
     remote "dnstm uninstall -f" 2>/dev/null || true
-    remote_copy "$TMPDIR/dnstm" "$SSH_TARGET:/usr/local/bin/dnstm"
-    remote "chmod +x /usr/local/bin/dnstm"
-    pass "Build and deploy"
 
     # Install
     info "Installing dnstm..."
@@ -885,8 +898,8 @@ phase_config_reload() {
 
     # Old tunnel services should not exist
     for old_tag in dnstt-socks dnstt-ssh slip-socks slip-ssh slip-ss; do
-        if remote "systemctl is-active dnstm-tunnel-$old_tag" >/dev/null 2>&1; then
-            info "Old service dnstm-tunnel-$old_tag still active"
+        if remote "test -e /etc/systemd/system/dnstm-$old_tag.service" >/dev/null 2>&1; then
+            info "Old service dnstm-$old_tag still installed"
             validate_ok=false
         fi
     done
@@ -1101,6 +1114,8 @@ main() {
     local ip
     ip=$(get_server_ip)
     info "Server IP: $ip"
+
+    build_and_deploy
 
     # Run phases
     if [[ -z "$PHASE" ]]; then
