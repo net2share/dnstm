@@ -14,7 +14,7 @@ import (
 // Router orchestrates multiple tunnels and the DNS router.
 type Router struct {
 	config    *config.Config
-	tunnels   map[string]*Tunnel
+	tunnels   []*Tunnel // in config order, which start, stop and status follow
 	dnsrouter *dnsrouter.Service
 }
 
@@ -26,14 +26,13 @@ func New(cfg *config.Config) (*Router, error) {
 
 	r := &Router{
 		config:    cfg,
-		tunnels:   make(map[string]*Tunnel),
 		dnsrouter: dnsrouter.NewService(),
 	}
 
 	// Create tunnels from config
 	for i := range cfg.Tunnels {
 		t := &cfg.Tunnels[i]
-		r.tunnels[t.Tag] = NewTunnel(t)
+		r.tunnels = append(r.tunnels, NewTunnel(t))
 	}
 
 	return r, nil
@@ -63,7 +62,7 @@ func (r *Router) preflight() error {
 		if active == "" {
 			return fmt.Errorf("no active tunnel configured; use 'dnstm tunnel add' first")
 		}
-		if r.tunnels[active] == nil {
+		if r.GetTunnel(active) == nil {
 			return fmt.Errorf("active tunnel '%s' not found", active)
 		}
 	}
@@ -73,7 +72,7 @@ func (r *Router) preflight() error {
 // startSingleMode starts the active tunnel which binds directly to EXTERNAL_IP:53.
 func (r *Router) startSingleMode() error {
 	active := r.config.Route.Active
-	tunnel := r.tunnels[active]
+	tunnel := r.GetTunnel(active)
 
 	// A DNS router left from multi mode would hold port 53 and come back
 	// at boot. If it cannot be stopped, the tunnel's start reports the port.
@@ -105,10 +104,10 @@ func (r *Router) startMultiMode() error {
 	// Start all enabled tunnels first, then the DNS router. One broken tunnel
 	// must not keep the others or the router down.
 	var errs []error
-	for tag, tunnel := range r.tunnels {
+	for _, tunnel := range r.tunnels {
 		if tunnel.Config.IsEnabled() {
 			if err := tunnel.Start(); err != nil {
-				errs = append(errs, fmt.Errorf("failed to start tunnel %s: %w", tag, err))
+				errs = append(errs, fmt.Errorf("failed to start tunnel %s: %w", tunnel.Tag, err))
 			}
 		}
 	}
@@ -132,7 +131,7 @@ func (r *Router) stopSingleMode() error {
 
 	active := r.config.Route.Active
 	if active != "" {
-		if tunnel, ok := r.tunnels[active]; ok {
+		if tunnel := r.GetTunnel(active); tunnel != nil {
 			if err := tunnel.Stop(); err != nil {
 				lastErr = fmt.Errorf("failed to stop tunnel %s: %w", active, err)
 			}
@@ -145,9 +144,9 @@ func (r *Router) stopSingleMode() error {
 // stopMultiMode stops all tunnels and the DNS router.
 func (r *Router) stopMultiMode() error {
 	var errs []error
-	for tag, tunnel := range r.tunnels {
+	for _, tunnel := range r.tunnels {
 		if err := tunnel.Stop(); err != nil {
-			errs = append(errs, fmt.Errorf("failed to stop tunnel %s: %w", tag, err))
+			errs = append(errs, fmt.Errorf("failed to stop tunnel %s: %w", tunnel.Tag, err))
 		}
 	}
 	if r.dnsrouter.IsServiceInstalled() {
@@ -163,7 +162,7 @@ func (r *Router) IsRunning() bool {
 	if r.config.IsSingleMode() {
 		active := r.config.Route.Active
 		if active != "" {
-			if tunnel, ok := r.tunnels[active]; ok {
+			if tunnel := r.GetTunnel(active); tunnel != nil {
 				return tunnel.IsActive()
 			}
 		}
@@ -200,13 +199,18 @@ func (r *Router) Restart() error {
 	return nil
 }
 
-// GetTunnel returns a tunnel by tag.
+// GetTunnel returns a tunnel by tag, or nil.
 func (r *Router) GetTunnel(tag string) *Tunnel {
-	return r.tunnels[tag]
+	for _, t := range r.tunnels {
+		if t.Tag == tag {
+			return t
+		}
+	}
+	return nil
 }
 
-// GetAllTunnels returns all tunnels.
-func (r *Router) GetAllTunnels() map[string]*Tunnel {
+// Tunnels returns all tunnels, in config order.
+func (r *Router) Tunnels() []*Tunnel {
 	return r.tunnels
 }
 

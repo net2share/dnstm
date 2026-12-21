@@ -310,3 +310,34 @@ func TestServiceGenerator_GetBindOptions_Multi(t *testing.T) {
 		t.Errorf("BindPort = %d, want 5320", opts.BindPort)
 	}
 }
+
+// Start, stop and status act on tunnels in config order, not map order.
+func TestTunnelsKeepConfigOrder(t *testing.T) {
+	cfg := config.Default()
+	cfg.Route.Mode = "multi"
+	cfg.Backends = []config.BackendConfig{{Tag: "socks", Type: config.BackendSOCKS, Address: "127.0.0.1:1080"}}
+	tags := []string{"zeta", "alpha", "mid", "beta", "omega", "kappa"}
+	for i, tag := range tags {
+		cfg.Tunnels = append(cfg.Tunnels, config.TunnelConfig{
+			Tag: tag, Transport: config.TransportDNSTT, Backend: "socks",
+			Domain: tag + ".example.com", Port: 5310 + i,
+		})
+	}
+	cfg.ApplyDefaults()
+	for range 20 {
+		r, err := New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, tn := range r.Tunnels() {
+			got = append(got, tn.Tag)
+		}
+		if strings.Join(got, ",") != strings.Join(tags, ",") {
+			t.Fatalf("Tunnels() = %v, want config order %v", got, tags)
+		}
+		if r.GetTunnel("mid") == nil || r.GetTunnel("nope") != nil {
+			t.Fatal("GetTunnel lookup is wrong")
+		}
+	}
+}
