@@ -290,6 +290,9 @@ func applyRenames(out UpgradeOutput, cfg *config.Config, plan []tunnelRename) er
 	plan = slices.DeleteFunc(slices.Clone(plan), func(r tunnelRename) bool {
 		return cfg.GetTunnelByTag(r.Old) == nil && cfg.GetTunnelByTag(r.New) == nil
 	})
+	if len(plan) == 0 {
+		return nil
+	}
 	changed := retagConfig(cfg, plan)
 	if changed {
 		if err := cfg.Validate(); err != nil {
