@@ -2,38 +2,17 @@
 
 All commands require root privileges (`sudo`).
 
-## Interactive Mode
+## Interactive Menu
 
-Run without arguments for the full interactive menu:
+Run without arguments for the interactive menu:
 
 ```bash
 sudo dnstm
 ```
 
-Subcommands open their interactive submenu when run without a subcommand:
+Every other command runs without prompts. Group commands (`dnstm tunnel`, `dnstm backend`, `dnstm router`, `dnstm config`) list their subcommands. Commands that remove things (`tunnel remove`, `backend remove`, `uninstall`) need `--force`. `update` without `--force` only lists the available updates.
 
-```bash
-sudo dnstm tunnel                         # Opens tunnel interactive menu
-sudo dnstm backend                        # Opens backend interactive menu
-sudo dnstm router                         # Opens router interactive menu
-```
-
-Top-level commands enter interactive mode (with progress views) when run without flags:
-
-```bash
-sudo dnstm install                        # Interactive install with progress view
-sudo dnstm update                         # Interactive update with progress view
-sudo dnstm uninstall                      # Interactive uninstall with progress view
-```
-
-Adding any flag switches to CLI mode:
-
-```bash
-sudo dnstm install --force                # CLI mode, no interactive prompts
-sudo dnstm update --check                 # CLI mode, just prints results
-```
-
-Leaf commands require their arguments — missing required args produce an error with usage info.
+A missing required flag or argument is an error that shows the command's usage.
 
 ## Install Command
 
@@ -80,12 +59,12 @@ dnstm router switch -t <tag>               # Switch active tunnel (single mode)
 
 ## Tunnel Commands
 
-Manage DNS tunnels (previously called instances).
+Manage DNS tunnels.
 
 ```bash
 dnstm tunnel list                          # List all tunnels
 dnstm tunnel add [flags]                   # Add new tunnel
-dnstm tunnel remove -t <tag> [--force]     # Remove tunnel
+dnstm tunnel remove -t <tag> --force       # Remove tunnel
 dnstm tunnel start -t <tag>               # Start tunnel
 dnstm tunnel stop -t <tag>                # Stop tunnel
 dnstm tunnel restart -t <tag>             # Restart tunnel
@@ -158,8 +137,10 @@ Manage backend services that tunnels forward traffic to.
 dnstm backend list                         # List all backends
 dnstm backend available                    # Show available backend types
 dnstm backend add [flags]                  # Add new backend
-dnstm backend remove -t <tag>              # Remove backend
+dnstm backend remove -t <tag> --force      # Remove backend (not built-in, not in use)
 dnstm backend status -t <tag>              # Show backend status
+dnstm backend auth -t socks -u <user> -p <password>  # Set SOCKS5 credentials
+dnstm backend auth -t socks --disable      # Turn SOCKS5 authentication off
 ```
 
 ### Backend Add Flags
@@ -267,7 +248,7 @@ Switch active tunnel in single-tunnel mode (subcommand of `router`).
 dnstm router switch -t <tag>   # Switch to named tunnel
 ```
 
-In interactive mode (`sudo dnstm router`), the switch option shows a tunnel picker.
+In the menu (`sudo dnstm`, then Router), Switch Active shows a tunnel picker.
 
 Like a mode switch, a tunnel switch is restored to the previous state if it fails or the new tunnel does not stay running. Switching to the active tunnel restarts it if it is not running.
 
@@ -287,9 +268,9 @@ sudo dnstm ssh-users       # Direct access (hidden from --help)
 Check for and install updates to dnstm and transport binaries.
 
 ```bash
-dnstm update                           # Check and install updates (interactive)
-dnstm update --check                   # Check only, don't install
-dnstm update --force                   # Skip confirmation prompts
+dnstm update                           # List available updates
+dnstm update --check                   # Same: check only, don't install
+dnstm update --force                   # Install the available updates
 dnstm update --self                    # Only update dnstm itself
 dnstm update --binaries                # Only update transport binaries
 ```
@@ -297,7 +278,7 @@ dnstm update --binaries                # Only update transport binaries
 | Flag         | Description                                        |
 | ------------ | -------------------------------------------------- |
 | `--check`    | Dry-run: show available updates without installing |
-| `--force`    | Skip confirmation prompts                          |
+| `--force`    | Install the updates (without it, only list them)   |
 | `--self`     | Only update dnstm itself                           |
 | `--binaries` | Only update transport binaries                     |
 
@@ -310,10 +291,10 @@ The update process:
 
 ## Uninstall
 
-Remove all dnstm components. Can be run from interactive menu or CLI.
+Remove all dnstm components, from the menu or the CLI.
 
 ```bash
-dnstm uninstall [--force]
+dnstm uninstall --force
 ```
 
 This removes:

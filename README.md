@@ -153,6 +153,7 @@ Example `config.json` (certs/keys auto-generated when paths are omitted):
     {
       "tag": "socks",
       "type": "socks",
+      "address": "127.0.0.1:1080",
       "socks": {
         "user": "myuser",
         "password": "mypass"
@@ -307,6 +308,8 @@ sudo dnstm router mode multi
 - Domain with NS records pointing to your server
 
 ## Building from Source
+
+Requires Go 1.26 or later.
 
 ```bash
 git clone https://github.com/net2share/dnstm.git

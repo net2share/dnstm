@@ -6,7 +6,7 @@ For setting up the testing environment and running tests, see the [Testing Guide
 
 ## Binary Version Pinning
 
-Transport binaries (slipstream-server, dnstt-server, vaydns-server, ssserver, sshtun-user) have their versions pinned in the codebase. Each dnstm release specifies exact binary versions it expects.
+The versions of slipstream-server, vaydns-server, ssserver and sshtun-user are pinned in the codebase, so each dnstm release installs exact versions. dnstt-server is not pinned yet: it comes from the dnstt fork's `latest` release.
 
 ### How It Works
 
@@ -183,17 +183,7 @@ if !mock.IsServiceActive("my-service") {
 mock.SimulateFailure("my-service")
 ```
 
-### Setting as Default
-
-```go
-func TestWithMockSystemd(t *testing.T) {
-    mock := service.NewMockSystemdManager("")
-    service.SetDefaultManager(mock)
-    defer service.ResetDefaultManager()
-
-    // Tests now use mock
-}
-```
+The mock is not wired into production code: handlers and the router call systemd directly, so `service.SetDefaultManager` does not make them use it. Tests that use the mock drive it directly.
 
 ## Test Utilities
 

@@ -123,6 +123,7 @@ Use Shadowsocks encryption (Slipstream only, via SIP003 plugin).
 Supported methods:
 
 - `aes-256-gcm` (recommended)
+- `aes-128-gcm`
 - `chacha20-ietf-poly1305`
 
 ### Custom Backend
@@ -227,7 +228,7 @@ VayDNS with dnstt-compatible wire format:
 | `keep_alive`      | string | `2s` (native) / `10s` (dnstt-compat) | Keepalive interval (must be < idle_timeout)                                                                  |
 | `fallback`        | string | (empty)                              | UDP endpoint for non-DNS packets                                                                             |
 | `dnstt_compat`    | bool   | false                                | Enable dnstt-compatible wire format (8-byte client IDs)                                                      |
-| `clientid_size`   | int    | 2                                    | Client ID size in bytes (1-8, ignored when dnstt_compat is true)                                             |
+| `clientid_size`   | int    | 2                                    | Client ID size in bytes (positive; not allowed with dnstt_compat, which uses 8)                              |
 | `queue_size`      | int    | 512                                  | Packet queue size (min 32)                                                                                   |
 | `kcp_window_size` | int    | 0                                    | KCP window size (0 = queue_size/2, must be ≤ queue_size)                                                     |
 | `queue_overflow`  | string | `drop`                               | Queue overflow strategy: `drop` or `block`                                                                   |
@@ -290,7 +291,7 @@ Properties:
 View fingerprint:
 
 ```bash
-dnstm tunnel status <tag>
+dnstm tunnel status -t <tag>
 ```
 
 ## Keys (DNSTT, VayDNS)
@@ -302,7 +303,7 @@ Auto-generated per tunnel if not provided. Both DNSTT and VayDNS use Curve25519 
 View public key:
 
 ```bash
-dnstm tunnel status <tag>
+dnstm tunnel status -t <tag>
 ```
 
 ## Port Allocation
@@ -323,7 +324,7 @@ Port 53 is used by:
 Services run as `dnstm` system user:
 
 - UID: auto-allocated
-- Home: `/etc/dnstm`
+- Home: none
 - Shell: `/usr/sbin/nologin`
 
 Directory permissions:
@@ -491,6 +492,7 @@ Enable username/password authentication on the built-in SOCKS5 proxy:
     {
       "tag": "socks",
       "type": "socks",
+      "address": "127.0.0.1:1080",
       "socks": {
         "user": "myuser",
         "password": "mypass"

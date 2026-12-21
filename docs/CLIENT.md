@@ -38,7 +38,7 @@ Download client binaries:
 Get connection details from the server:
 
 ```bash
-dnstm tunnel status <name>
+dnstm tunnel status -t <tag>
 ```
 
 This shows:
@@ -64,7 +64,7 @@ Certificate and key files are stored per-tunnel on the server:
 
 ```bash
 # On server
-dnstm tunnel status <name>
+dnstm tunnel status -t <tag>
 ```
 
 Note the domain, password, and encryption method.
@@ -158,7 +158,7 @@ curl -x socks5h://127.0.0.1:1080 https://httpbin.org/ip
 From server:
 
 ```bash
-dnstm tunnel status <name>
+dnstm tunnel status -t <tag>
 ```
 
 Copy the public key (64 hex digits).
@@ -187,7 +187,7 @@ curl -x socks5h://USER:PASSWORD@127.0.0.1:1080 https://httpbin.org/ip
 ### 1. Get Public Key
 
 ```bash
-dnstm tunnel status <name>
+dnstm tunnel status -t <tag>
 ```
 
 ### 2. Start Tunnel
@@ -231,7 +231,7 @@ curl -x socks5h://127.0.0.1:1080 https://httpbin.org/ip
 From server:
 
 ```bash
-dnstm tunnel status <name>
+dnstm tunnel status -t <tag>
 ```
 
 Copy the public key (64 hex digits).
@@ -270,7 +270,7 @@ curl -x socks5h://USER:PASSWORD@127.0.0.1:1080 https://httpbin.org/ip
 ### 1. Get Public Key
 
 ```bash
-dnstm tunnel status <name>
+dnstm tunnel status -t <tag>
 ```
 
 ### 2. Start Tunnel
@@ -323,7 +323,7 @@ If UDP is blocked, use DNS-over-TLS or DNS-over-HTTPS:
 2. Check server logs:
 
    ```bash
-   dnstm tunnel logs <name>
+   dnstm tunnel logs -t <tag>
    ```
 
 3. Try a different DNS resolver (8.8.8.8 vs 1.1.1.1)
@@ -341,7 +341,7 @@ scp root@server:/etc/dnstm/tunnels/<tag>/cert.pem ./cert.pem
 Get the correct key:
 
 ```bash
-dnstm tunnel status <name>
+dnstm tunnel status -t <tag>
 ```
 
 ### Slow Connection
