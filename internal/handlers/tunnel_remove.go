@@ -83,6 +83,7 @@ func HandleTunnelRemove(ctx *actions.Context) error {
 	ctx.Output.Step(currentStep, totalSteps, "Updating router configuration...")
 
 	if err := updated.Save(); err != nil {
+		release()
 		return failProgress(ctx, fmt.Errorf("failed to save config: %w", err))
 	}
 	ctx.Output.Status("Configuration updated")
@@ -93,6 +94,7 @@ func HandleTunnelRemove(ctx *actions.Context) error {
 			ctx.Output.Warning("Failed to update DNS router: " + err.Error())
 		}
 	}
+	release() // before the menu waits for Enter
 
 	ctx.Output.Success(fmt.Sprintf("Tunnel '%s' removed!", tag))
 

@@ -314,9 +314,10 @@ func runTunnelManageMenu(tag string) error {
 
 		tunnel := router.NewTunnel(tunnelCfg)
 		isRunning := tunnel.IsActive()
-		// A crash-looping tunnel, or a failed one still enabled at boot, is
-		// not running but can (and should be able to) be stopped.
-		failing := !isRunning && (tunnel.IsRunning() || tunnel.IsUnitEnabled())
+		// A crash-looping tunnel, a failed one still enabled at boot, or (in
+		// multi mode) one the config would start again, is not running but
+		// can be stopped.
+		failing := !isRunning && (tunnel.IsRunning() || tunnel.IsUnitEnabled() || (cfg.IsMultiMode() && tunnelCfg.IsEnabled()))
 		status := "Stopped"
 		switch {
 		case isRunning:
