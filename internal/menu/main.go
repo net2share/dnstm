@@ -505,7 +505,7 @@ func runActionWithArgs(actionID string, args []string) error {
 		return err
 	}
 
-	if err := handleConfirmation(action, argValue); err != nil {
+	if err := handleConfirmation(ctx, action, argValue); err != nil {
 		return err
 	}
 

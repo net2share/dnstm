@@ -25,10 +25,10 @@ func HandleTunnelRemove(ctx *actions.Context) error {
 		return err
 	}
 
-	tunnelCfg := cfg.GetTunnelByTag(tag)
-	if tunnelCfg == nil {
-		return actions.TunnelNotFoundError(tag)
+	if err := actions.CheckTunnelExists(cfg, tag); err != nil {
+		return err
 	}
+	tunnelCfg := cfg.GetTunnelByTag(tag)
 
 	// Track if removing the active tunnel in single mode (for warning after removal)
 	wasActiveSingleMode := cfg.IsSingleMode() && cfg.Route.Active == tag

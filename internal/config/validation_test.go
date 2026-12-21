@@ -384,7 +384,7 @@ func TestValidate_Tunnels(t *testing.T) {
 				},
 				Route: RouteConfig{Mode: "multi"},
 			},
-			wantErr: "domain 'test.example.COM' already used by tunnel-a",
+			wantErr: "domain 'test.example.COM' already used by tunnel-a as 'Test.Example.com' (DNS names ignore case)",
 		},
 		{
 			name: "duplicate domains allowed in single mode",

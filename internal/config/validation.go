@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -188,7 +189,11 @@ func (c *Config) validateTunnels() error {
 		if c.IsMultiMode() {
 			key := strings.ToLower(t.Domain)
 			if existing, ok := usedDomains[key]; ok {
-				return fmt.Errorf("tunnel '%s': domain '%s' already used by %s (DNS names ignore case)", t.Tag, t.Domain, existing)
+				msg := fmt.Sprintf("tunnel '%s': domain '%s' already used by %s", t.Tag, t.Domain, existing)
+				if other := c.GetTunnelByTag(existing); other != nil && other.Domain != t.Domain {
+					msg += fmt.Sprintf(" as '%s' (DNS names ignore case)", other.Domain)
+				}
+				return errors.New(msg)
 			}
 			usedDomains[key] = t.Tag
 		}

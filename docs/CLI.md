@@ -40,10 +40,10 @@ Leaf commands require their arguments — missing required args produce an error
 Install all components and configure the system.
 
 ```bash
-dnstm install                              # Interactive install with confirmation
-dnstm install --force                      # Install without confirmation prompts
-dnstm install --mode single                # Explicitly set single-tunnel mode
-dnstm install --mode multi                 # Install with multi-tunnel mode
+dnstm install                              # Install (single-tunnel mode)
+dnstm install --mode multi                 # Install in multi-tunnel mode
+dnstm install --force                      # Reinstall, keeping the current mode
+dnstm install --force --mode multi         # Reinstall and switch to multi-tunnel mode
 ```
 
 | Flag            | Description                                                                                       |

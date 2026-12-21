@@ -47,6 +47,24 @@ func HandleInstall(ctx *actions.Context) error {
 	if modeStr != "" && modeStr != "single" && modeStr != "multi" {
 		return fmt.Errorf("invalid mode: %s (must be 'single' or 'multi')", modeStr)
 	}
+	var setMode, switchTo string
+	if newInstall {
+		setMode, _ = installMode(true, "", modeStr)
+	} else {
+		prev, err := config.Load()
+		if err != nil {
+			return fmt.Errorf("failed to load config: %w", err)
+		}
+		_, switchTo = installMode(false, prev.Route.Mode, modeStr)
+		// Refuse a switch that cannot happen before changing anything.
+		if switchTo != "" {
+			probe := *prev
+			probe.Route.Mode = switchTo
+			if err := probe.Validate(); err != nil {
+				return fmt.Errorf("cannot switch to %s mode: %w", switchTo, err)
+			}
+		}
+	}
 
 	if ctx.IsInteractive {
 		ctx.Output.BeginProgress("Install dnstm")
@@ -80,18 +98,8 @@ func HandleInstall(ctx *actions.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
-	// A new install is single unless --mode says otherwise. A reinstall
-	// keeps the mode; a different --mode switches it, services included,
-	// once everything is in place.
-	switchTo := ""
-	switch {
-	case newInstall || cfg.Route.Mode == "":
-		if modeStr == "" {
-			modeStr = "single"
-		}
-		cfg.Route.Mode = modeStr
-	case modeStr != "" && modeStr != cfg.Route.Mode:
-		switchTo = modeStr
+	if setMode != "" {
+		cfg.Route.Mode = setMode
 	}
 	cfg.EnsureBuiltinBackends()
 	if err := cfg.Save(); err != nil {
@@ -154,13 +162,15 @@ func HandleInstall(ctx *actions.Context) error {
 		}
 	}
 
-	ctx.Output.Success("Installation complete!")
-
 	if switchTo != "" {
-		if err := switchMode(ctx, cfg, switchTo); err != nil {
-			return err
+		ctx.Output.Info(fmt.Sprintf("Switching to %s...", GetModeDisplayName(switchTo)))
+		if err := switchModeServices(ctx, cfg, switchTo); err != nil {
+			return fmt.Errorf("reinstalled, but the mode switch failed: %w", err)
 		}
+		ctx.Output.Status(fmt.Sprintf("Switched to %s", GetModeDisplayName(switchTo)))
 	}
+
+	ctx.Output.Success("Installation complete!")
 
 	// Show next steps (different for CLI vs interactive)
 	if ctx.IsInteractive {
@@ -322,4 +332,24 @@ func ensureSocksProxy(ctx *actions.Context, cfg *config.Config) error {
 	}
 	ctx.Output.Status(fmt.Sprintf("SOCKS proxy running on port %d (%s)", cfg.Proxy.Port, auth))
 	return nil
+}
+
+// installMode decides the operating mode for an install. A new install
+// gets the requested mode, or single. A reinstall keeps its mode (none
+// means single); a different requested mode is switched to, services
+// included, once everything is in place.
+func installMode(newInstall bool, current, requested string) (set, switchTo string) {
+	if newInstall {
+		if requested == "" {
+			requested = "single"
+		}
+		return requested, ""
+	}
+	if current == "" {
+		current = "single"
+	}
+	if requested != "" && requested != current {
+		return "", requested
+	}
+	return "", ""
 }

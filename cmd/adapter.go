@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -174,7 +175,11 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 				}
 			}
 			if !ctx.GetBool(action.Confirm.ForceFlag) {
-				return fmt.Errorf("'%s' needs --force to confirm", cmd.CommandPath())
+				msg := fmt.Sprintf("'%s' needs --force to confirm", cmd.CommandPath())
+				if d := action.Confirm.Description; d != "" {
+					msg += ". " + d
+				}
+				return errors.New(msg)
 			}
 		}
 
