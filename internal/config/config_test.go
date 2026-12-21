@@ -79,9 +79,6 @@ func TestConfig_LoadInvalidJSON(t *testing.T) {
 func TestConfig_Default(t *testing.T) {
 	cfg := Default()
 
-	if cfg.Log.Level != "info" {
-		t.Errorf("Log.Level = %q, want 'info'", cfg.Log.Level)
-	}
 	if cfg.Listen.Address != "0.0.0.0:53" {
 		t.Errorf("Listen.Address = %q, want '0.0.0.0:53'", cfg.Listen.Address)
 	}

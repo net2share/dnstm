@@ -295,9 +295,6 @@ generate_multi_config() {
 
     cat > "$TMPDIR/config-multi.json" <<EOFMULTI
 {
-  "log": {
-    "level": "info"
-  },
   "listen": {
     "address": "0.0.0.0:53"
   },
@@ -368,9 +365,6 @@ generate_single_config() {
 
     cat > "$TMPDIR/config-single.json" <<EOFSINGLE
 {
-  "log": {
-    "level": "info"
-  },
   "listen": {
     "address": "0.0.0.0:53"
   },

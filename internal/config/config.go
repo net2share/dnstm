@@ -22,7 +22,6 @@ var TunnelsDir = filepath.Join(ConfigDir, "tunnels")
 
 // Config is the main dnstm configuration.
 type Config struct {
-	Log      LogConfig       `json:"log,omitempty"`
 	Listen   ListenConfig    `json:"listen,omitempty"`
 	Proxy    ProxyConfig     `json:"proxy,omitempty"`
 	Backends []BackendConfig `json:"backends,omitempty"`
@@ -33,13 +32,6 @@ type Config struct {
 // ProxyConfig configures the built-in SOCKS proxy.
 type ProxyConfig struct {
 	Port int `json:"port,omitempty"`
-}
-
-// LogConfig configures logging behavior.
-type LogConfig struct {
-	Level     string `json:"level,omitempty"`
-	Output    string `json:"output,omitempty"`
-	Timestamp *bool  `json:"timestamp,omitempty"`
 }
 
 // ListenConfig configures the DNS listener.
@@ -192,9 +184,6 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode, gid int) error 
 // Default returns a default configuration.
 func Default() *Config {
 	return &Config{
-		Log: LogConfig{
-			Level: "info",
-		},
 		Listen: ListenConfig{
 			Address: DefaultListenAddress,
 		},

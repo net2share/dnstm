@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -295,28 +296,25 @@ func ResolveListenAddress(addr string) string {
 	return fmt.Sprintf("%s:%s", externalIP, port)
 }
 
-// GetExternalIP returns the external (non-loopback, non-private) IP address.
-// Falls back to the first non-loopback IP if no external IP is found.
+// GetExternalIP returns the server's external IPv4 address, chosen by
+// pickExternalIP from the addresses of the interfaces that are up. A cloud
+// server behind 1:1 NAT has only private ones.
 func GetExternalIP() (string, error) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		return "", fmt.Errorf("failed to get interfaces: %w", err)
 	}
-
-	var fallbackIP string
-
+	var addrs []ifaceAddr
 	for _, iface := range ifaces {
-		// Skip loopback and down interfaces
 		if iface.Flags&net.FlagLoopback != 0 || iface.Flags&net.FlagUp == 0 {
 			continue
 		}
-
-		addrs, err := iface.Addrs()
+		list, err := iface.Addrs()
 		if err != nil {
 			continue
 		}
-
-		for _, addr := range addrs {
+		public := false
+		for _, addr := range list {
 			var ip net.IP
 			switch v := addr.(type) {
 			case *net.IPNet:
@@ -324,53 +322,105 @@ func GetExternalIP() (string, error) {
 			case *net.IPAddr:
 				ip = v.IP
 			}
-
-			// Skip loopback and IPv6 for now
-			if ip == nil || ip.IsLoopback() || ip.To4() == nil {
-				continue
-			}
-
-			// Check if it's a private IP
-			if isPrivateIP(ip) {
-				// Use as fallback if we don't find an external IP
-				if fallbackIP == "" {
-					fallbackIP = ip.String()
-				}
-				continue
-			}
-
-			// Found an external IP
-			return ip.String(), nil
+			addrs = append(addrs, ifaceAddr{iface.Name, ip})
+			public = public || isPublicIPv4(ip)
+		}
+		if public {
+			break // the rest cannot change the choice
 		}
 	}
-
-	// If no external IP found, use the fallback (first non-loopback IP)
-	if fallbackIP != "" {
-		return fallbackIP, nil
+	if ip := pickExternalIP(addrs, defaultRouteIface()); ip != nil {
+		return ip.String(), nil
 	}
-
 	return "", fmt.Errorf("no suitable IP address found")
 }
 
-// isPrivateIP checks if an IP is in a private range.
-func isPrivateIP(ip net.IP) bool {
-	privateRanges := []string{
-		"10.0.0.0/8",
-		"172.16.0.0/12",
-		"192.168.0.0/16",
-		"169.254.0.0/16", // Link-local
-	}
+// ifaceAddr is an address and the interface that has it.
+type ifaceAddr struct {
+	iface string
+	ip    net.IP
+}
 
-	for _, cidr := range privateRanges {
-		_, network, err := net.ParseCIDR(cidr)
+// cgnat is the shared address space of RFC 6598.
+var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}
+
+// isPublicIPv4 reports whether ip is an IPv4 address that is not loopback,
+// private (RFC 1918), link-local or CGNAT (RFC 6598, which Tailscale also
+// uses).
+func isPublicIPv4(ip net.IP) bool {
+	ip4 := ip.To4()
+	return ip4 != nil && !ip4.IsLoopback() && !ip4.IsPrivate() && !ip4.IsLinkLocalUnicast() && !cgnat.Contains(ip4)
+}
+
+// pickExternalIP returns the first public IPv4 address, or else the first
+// private one. When a CGNAT address is among them (a Tailscale interface
+// next to a cloud server's private uplink, or a CGNAT uplink next to a
+// bridge), the first on the default route's interface wins, as listing
+// order is not creation order; without one, the first CGNAT address does.
+// IPv6 and loopback addresses are skipped.
+func pickExternalIP(addrs []ifaceAddr, defaultIface string) net.IP {
+	var first, shared, onDefault net.IP
+	for _, a := range addrs {
+		ip4 := a.ip.To4()
+		switch {
+		case ip4 == nil || ip4.IsLoopback():
+		case isPublicIPv4(ip4):
+			return ip4
+		default:
+			if first == nil {
+				first = ip4
+			}
+			if shared == nil && cgnat.Contains(ip4) {
+				shared = ip4
+			}
+			if onDefault == nil && a.iface == defaultIface && defaultIface != "" {
+				onDefault = ip4
+			}
+		}
+	}
+	switch {
+	case shared == nil:
+		return first
+	case onDefault != nil:
+		return onDefault
+	default:
+		return shared
+	}
+}
+
+// defaultRouteIface returns the interface of the main routing table's IPv4
+// default route with the lowest metric, or "" if there is none (or it is a
+// reject or blackhole route).
+func defaultRouteIface() string {
+	data, err := os.ReadFile("/proc/net/route")
+	if err != nil {
+		return ""
+	}
+	return parseDefaultRoute(string(data))
+}
+
+// parseDefaultRoute reads /proc/net/route: Iface, Destination, Gateway,
+// Flags, RefCnt, Use, Metric, Mask, ... with addresses in hex. A reject or
+// blackhole route has the interface "*".
+func parseDefaultRoute(table string) string {
+	best, bestMetric := "", uint64(0)
+	for _, line := range strings.Split(table, "\n")[1:] {
+		f := strings.Fields(line)
+		if len(f) < 8 || f[1] != "00000000" || f[7] != "00000000" {
+			continue
+		}
+		metric, err := strconv.ParseUint(f[6], 10, 32)
 		if err != nil {
 			continue
 		}
-		if network.Contains(ip) {
-			return true
+		if best == "" || metric < bestMetric {
+			best, bestMetric = f[0], metric
 		}
 	}
-	return false
+	if best == "*" {
+		return ""
+	}
+	return best
 }
 
 // IsUDPPortAvailable checks if a UDP port is available for binding on the external IP.
