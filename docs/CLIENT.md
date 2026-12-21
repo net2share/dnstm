@@ -12,7 +12,7 @@ sudo dnstm tunnel share -t my-tunnel
 sudo dnstm tunnel share -t my-tunnel --user tunnel-user --password secret
 ```
 
-This outputs a `dnst://` URL containing all connection info (transport, domain, certificates/keys, backend credentials).
+This outputs a `dnst://` URL containing all connection info (transport, domain, certificates/keys, backend credentials), in the base64-JSON form of the [dnst:// URL specification](https://github.com/net2share/dnst-url-spec); `--readable` gives the human-readable form.
 
 ```bash
 # On the client — import and connect

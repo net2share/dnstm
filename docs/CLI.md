@@ -105,7 +105,7 @@ dnstm tunnel add -t my-tunnel \
 
 ### Tunnel Share Flags
 
-Generate a `dnst://` URL containing all connection info needed by the client (dnstc).
+Generate a `dnst://` URL containing all connection info needed by the client (dnstc), as defined by the [dnst:// URL specification](https://github.com/net2share/dnst-url-spec) v1.0. By default it prints the base64-JSON form, which hides the domain and settings; `--readable` prints the human-readable form (`dnst://<domain>/<transport>/<backend>?<params>#<tag>`). The menu shows both.
 
 ```bash
 # Share a SOCKS/Shadowsocks tunnel
@@ -119,6 +119,9 @@ dnstm tunnel share -t dnstt-ssh --user tunnel-user --key /root/.ssh/client_key
 
 # Skip embedding certificate (Slipstream only)
 dnstm tunnel share -t slip-socks --no-cert
+
+# Human-readable form
+dnstm tunnel share -t slip-socks --readable
 ```
 
 | Flag          | Description                                       |
@@ -128,8 +131,9 @@ dnstm tunnel share -t slip-socks --no-cert
 | `--password`  | SSH password (required if no key, SSH backend)    |
 | `--key`       | Path to SSH private key (alternative to password) |
 | `--no-cert`   | Skip embedding TLS certificate (Slipstream)       |
+| `--readable`  | Print the human-readable form                     |
 
-The generated URL encodes transport config (domain, cert/pubkey), backend config (type, credentials), and can be imported directly with `dnstc tunnel import`.
+The generated URL encodes transport config (domain, cert/pubkey), backend config (type, credentials), and can be imported with `dnstc tunnel import` once dnstc reads the specification's format. URLs from dnstm v0.7.x and earlier use an older format (with a `v` field, and the SSH key as `key`).
 
 ## Backend Commands
 

@@ -102,7 +102,11 @@ func HandleTunnelShare(ctx *actions.Context) error {
 		return fmt.Errorf("failed to generate client config: %w", err)
 	}
 
-	url, err := clientcfg.Encode(clientCfg)
+	encoded, err := clientcfg.Encode(clientCfg)
+	if err != nil {
+		return fmt.Errorf("failed to encode client config: %w", err)
+	}
+	readable, err := clientcfg.EncodeReadable(clientCfg)
 	if err != nil {
 		return fmt.Errorf("failed to encode client config: %w", err)
 	}
@@ -111,7 +115,11 @@ func HandleTunnelShare(ctx *actions.Context) error {
 		// Print directly to terminal (not TUI) so the URL is easily selectable
 		fmt.Println()
 		fmt.Printf("Share: %s\n\n", tag)
-		fmt.Println(url)
+		fmt.Println(encoded)
+		fmt.Println()
+		fmt.Println("The same, in the readable form (shows the domain and settings in plain text):")
+		fmt.Println()
+		fmt.Println(readable)
 		fmt.Println()
 		fmt.Printf("Transport: %s\n", config.GetTransportTypeDisplayName(tunnelCfg.Transport))
 		fmt.Printf("Backend:   %s\n", config.GetBackendTypeDisplayName(backend.Type))
@@ -122,7 +130,11 @@ func HandleTunnelShare(ctx *actions.Context) error {
 		return nil
 	}
 
-	ctx.Output.Println(url)
+	if ctx.GetBool("readable") {
+		ctx.Output.Println(readable)
+	} else {
+		ctx.Output.Println(encoded)
+	}
 	return nil
 }
 

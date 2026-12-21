@@ -1,289 +1,240 @@
 package clientcfg
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"math/big"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/keys"
 )
 
-const fakeCertPEM = "-----BEGIN CERTIFICATE-----\nfake\n-----END CERTIFICATE-----\n"
-const fakeKeyPEM = "-----BEGIN OPENSSH PRIVATE KEY-----\nfake\n-----END OPENSSH PRIVATE KEY-----\n"
+const pubkey = "ab3f00112233445566778899aabbccddeeff00112233445566778899aabbccc8"
 
-func TestRoundTrip_SlipstreamSocks(t *testing.T) {
-	original := &ClientConfig{
-		Version: 1,
-		Tag:     "slip-main",
-		Transport: TransportConfig{
-			Type:   "slipstream",
-			Domain: "a.puzzleapp.store",
-			Cert:   fakeCertPEM,
-		},
-		Backend: BackendConfig{
-			Type: "socks",
-		},
-	}
-
-	url, err := Encode(original)
+// testCertPEM returns a real self-signed certificate and its key, as PEM.
+func testCertPEM(t *testing.T) (certPEM, keyPEM string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		t.Fatalf("Encode: %v", err)
+		t.Fatal(err)
 	}
-
-	if !strings.HasPrefix(url, "dnst://") {
-		t.Fatalf("URL missing prefix: %s", url)
-	}
-
-	decoded, err := Decode(url)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "a.example.com"}, NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {
-		t.Fatalf("Decode: %v", err)
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
+		string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}))
+}
+
+// decodeJSONForm parses the base64-JSON form as a spec client would.
+func decodeJSONForm(t *testing.T, u string) map[string]any {
+	t.Helper()
+	payload, ok := strings.CutPrefix(u, "dnst://")
+	if !ok || strings.Contains(payload, "/") {
+		t.Fatalf("not the base64-JSON form: %s", u)
+	}
+	data, err := base64.RawURLEncoding.DecodeString(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func TestEncodeJSONForm(t *testing.T) {
+	_, keyPEM := testCertPEM(t)
+	u, err := Encode(&ClientConfig{
+		Tag:       "my-tunnel",
+		Transport: TransportConfig{Type: "vaydns", Domain: "t.example.com", PubKey: pubkey, RecordType: "txt", ClientIDSize: 2},
+		Backend:   BackendConfig{Type: "ssh", User: "tunnel", PK: keyPEM},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := decodeJSONForm(t, u)
+	if _, ok := m["v"]; ok {
+		t.Error(`the spec has no "v" field`)
+	}
+	tr, be := m["transport"].(map[string]any), m["backend"].(map[string]any)
+	if be["pk"] != keyPEM || be["key"] != nil {
+		t.Errorf(`backend = %v, want the PEM key as "pk"`, be)
+	}
+	if tr["record_type"] != "txt" || tr["clientid_size"] != 2.0 || tr["dnstt_compat"] != nil || tr["cert"] != nil {
+		t.Errorf("transport = %v: wrong or inapplicable fields", tr)
 	}
 
-	if decoded.Version != original.Version {
-		t.Errorf("version: got %d, want %d", decoded.Version, original.Version)
+	u, _ = Encode(&ClientConfig{Transport: TransportConfig{Type: "slipstream", Domain: "a.example.com"}, Backend: BackendConfig{Type: "socks"}})
+	if _, ok := decodeJSONForm(t, u)["tag"]; ok {
+		t.Error("an empty tag must be omitted")
 	}
-	if decoded.Tag != original.Tag {
-		t.Errorf("tag: got %q, want %q", decoded.Tag, original.Tag)
-	}
-	if decoded.Transport.Type != original.Transport.Type {
-		t.Errorf("transport.type: got %q, want %q", decoded.Transport.Type, original.Transport.Type)
-	}
-	if decoded.Transport.Domain != original.Transport.Domain {
-		t.Errorf("transport.domain: got %q, want %q", decoded.Transport.Domain, original.Transport.Domain)
-	}
-	if decoded.Transport.Cert != original.Transport.Cert {
-		t.Errorf("transport.cert mismatch")
-	}
-	if decoded.Backend.Type != original.Backend.Type {
-		t.Errorf("backend.type: got %q, want %q", decoded.Backend.Type, original.Backend.Type)
+	if _, err := Encode(nil); err == nil {
+		t.Error("Encode(nil) succeeded")
 	}
 }
 
-func TestRoundTrip_DNSTTSSH(t *testing.T) {
-	original := &ClientConfig{
-		Version: 1,
-		Tag:     "dnstt-ssh",
-		Transport: TransportConfig{
-			Type:   "dnstt",
-			Domain: "q.appai.my",
-			PubKey: "c6a85f970db1ad8afb1a1a910a4a2b276e68fa6c2e11c1ad1883e1c8f5c3a1b2",
-		},
-		Backend: BackendConfig{
-			Type:     "ssh",
-			User:     "root",
-			Password: "secret",
-		},
-	}
+func TestEncodeReadable(t *testing.T) {
+	certPEM, keyPEM := testCertPEM(t)
+	certBlock, _ := pem.Decode([]byte(certPEM))
+	keyBlock, _ := pem.Decode([]byte(keyPEM))
+	b64 := base64.RawURLEncoding.EncodeToString
 
-	url, err := Encode(original)
-	if err != nil {
-		t.Fatalf("Encode: %v", err)
+	tests := []struct {
+		name string
+		cfg  ClientConfig
+		want string
+	}{
+		{"dnstt socks", ClientConfig{Tag: "my-tunnel",
+			Transport: TransportConfig{Type: "dnstt", Domain: "t.example.com", PubKey: pubkey},
+			Backend:   BackendConfig{Type: "socks"}},
+			"dnst://t.example.com/dnstt/socks?pubkey=" + pubkey + "#my-tunnel"},
+		{"vaydns tuned, socks auth", ClientConfig{Tag: "my-tunnel",
+			Transport: TransportConfig{Type: "vaydns", Domain: "t.example.com", PubKey: pubkey, RecordType: "txt", ClientIDSize: 2, IdleTimeout: "60s", KeepAlive: "10s"},
+			Backend:   BackendConfig{Type: "socks", User: "foo", Password: "bar"}},
+			"dnst://t.example.com/vaydns/socks?pubkey=" + pubkey + "&record-type=txt&clientid-size=2&idle-timeout=60s&keepalive=10s&user=foo&password=bar#my-tunnel"},
+		{"vaydns dnstt-compat", ClientConfig{
+			Transport: TransportConfig{Type: "vaydns", Domain: "t.example.com", PubKey: pubkey, DnsttCompat: true, IdleTimeout: "2m", KeepAlive: "10s"},
+			Backend:   BackendConfig{Type: "socks"}},
+			"dnst://t.example.com/vaydns/socks?pubkey=" + pubkey + "&dnstt-compat=true&idle-timeout=2m&keepalive=10s"},
+		{"slipstream without cert", ClientConfig{Tag: "my-tunnel",
+			Transport: TransportConfig{Type: "slipstream", Domain: "a.example.com"},
+			Backend:   BackendConfig{Type: "socks"}},
+			"dnst://a.example.com/slipstream/socks#my-tunnel"},
+		{"slipstream shadowsocks with cert", ClientConfig{Tag: "my-tunnel",
+			Transport: TransportConfig{Type: "slipstream", Domain: "a.example.com", Cert: certPEM},
+			Backend:   BackendConfig{Type: "shadowsocks", Password: "secret", Method: "aes-256-gcm"}},
+			"dnst://a.example.com/slipstream/shadowsocks?cert=" + b64(certBlock.Bytes) + "&password=secret&method=aes-256-gcm#my-tunnel"},
+		{"ssh with key", ClientConfig{Tag: "my-tunnel",
+			Transport: TransportConfig{Type: "dnstt", Domain: "t.example.com", PubKey: pubkey},
+			Backend:   BackendConfig{Type: "ssh", User: "tunnel", PK: keyPEM}},
+			"dnst://t.example.com/dnstt/ssh?pubkey=" + pubkey + "&user=tunnel&pk=" + b64(keyBlock.Bytes) + "#my-tunnel"},
+		{"custom", ClientConfig{Transport: TransportConfig{Type: "slipstream", Domain: "a.example.com"}, Backend: BackendConfig{Type: "custom"}},
+			"dnst://a.example.com/slipstream/custom"},
 	}
-
-	decoded, err := Decode(url)
-	if err != nil {
-		t.Fatalf("Decode: %v", err)
-	}
-
-	if decoded.Transport.PubKey != original.Transport.PubKey {
-		t.Errorf("transport.pubkey: got %q, want %q", decoded.Transport.PubKey, original.Transport.PubKey)
-	}
-	if decoded.Backend.User != original.Backend.User {
-		t.Errorf("backend.user: got %q, want %q", decoded.Backend.User, original.Backend.User)
-	}
-	if decoded.Backend.Password != original.Backend.Password {
-		t.Errorf("backend.password: got %q, want %q", decoded.Backend.Password, original.Backend.Password)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := EncodeReadable(&tt.cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Errorf("got  %s\nwant %s", got, tt.want)
+			}
+		})
 	}
 }
 
-func TestRoundTrip_SlipstreamShadowsocks(t *testing.T) {
-	original := &ClientConfig{
-		Version: 1,
-		Tag:     "slip-ss",
-		Transport: TransportConfig{
-			Type:   "slipstream",
-			Domain: "z.appai.my",
-			Cert:   fakeCertPEM,
-		},
-		Backend: BackendConfig{
-			Type:     "shadowsocks",
-			Method:   "chacha20-ietf-poly1305",
-			Password: "newpass456",
-		},
-	}
-
-	url, err := Encode(original)
+// A spec client splits the URL with a standard parser and gets every value
+// back, whatever characters it has.
+func TestEncodeReadableParsesBack(t *testing.T) {
+	password := "p@ss w&rd+=#?/%é"
+	u, err := EncodeReadable(&ClientConfig{Tag: "my-tunnel",
+		Transport: TransportConfig{Type: "dnstt", Domain: "t.example.com", PubKey: pubkey},
+		Backend:   BackendConfig{Type: "ssh", User: "tunnel", Password: password}})
 	if err != nil {
-		t.Fatalf("Encode: %v", err)
+		t.Fatal(err)
 	}
-
-	decoded, err := Decode(url)
+	if strings.Contains(u, "+") {
+		t.Errorf("%s: a space must be %%20, and a plus %%2B", u)
+	}
+	p, err := url.Parse(u)
 	if err != nil {
-		t.Fatalf("Decode: %v", err)
+		t.Fatal(err)
 	}
-
-	if decoded.Backend.Method != original.Backend.Method {
-		t.Errorf("backend.method: got %q, want %q", decoded.Backend.Method, original.Backend.Method)
+	q := p.Query()
+	if p.Scheme != "dnst" || p.Host != "t.example.com" || p.Path != "/dnstt/ssh" || p.Fragment != "my-tunnel" ||
+		q.Get("password") != password || q.Get("user") != "tunnel" || q.Get("pubkey") != pubkey {
+		t.Errorf("parsed back as %s %s %s %s %v", p.Scheme, p.Host, p.Path, p.Fragment, q)
 	}
-	if decoded.Backend.Password != original.Backend.Password {
-		t.Errorf("backend.password: got %q, want %q", decoded.Backend.Password, original.Backend.Password)
+	if _, err := EncodeReadable(&ClientConfig{Transport: TransportConfig{Type: "slipstream", Domain: "a.example.com", Cert: "not pem"}}); err == nil {
+		t.Error("a certificate that is not PEM was accepted")
 	}
 }
 
-func TestRoundTrip_SSHWithKey(t *testing.T) {
-	original := &ClientConfig{
-		Version: 1,
-		Tag:     "dnstt-ssh-key",
-		Transport: TransportConfig{
-			Type:   "dnstt",
-			Domain: "q.appai.my",
-			PubKey: "abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234",
-		},
-		Backend: BackendConfig{
-			Type: "ssh",
-			User: "root",
-			Key:  fakeKeyPEM,
-		},
+// Generate embeds only the certificate from a file that also holds its key,
+// and only the private key from a key file.
+func TestGenerateEmbedsOnlyTheWantedBlock(t *testing.T) {
+	dir := t.TempDir()
+	certPEM, keyPEM := testCertPEM(t)
+	combined := filepath.Join(dir, "combined.pem")
+	if err := os.WriteFile(combined, []byte(keyPEM+certPEM), 0600); err != nil {
+		t.Fatal(err)
 	}
-
-	url, err := Encode(original)
+	tunnel := &config.TunnelConfig{Tag: "slip", Transport: config.TransportSlipstream, Domain: "a.example.com",
+		Slipstream: &config.SlipstreamConfig{Cert: combined}}
+	cfg, err := Generate(tunnel, &config.BackendConfig{Tag: "socks", Type: config.BackendSOCKS}, GenerateOptions{})
 	if err != nil {
-		t.Fatalf("Encode: %v", err)
+		t.Fatal(err)
+	}
+	if cfg.Transport.Cert != certPEM {
+		t.Errorf("cert = %q, want only the certificate", cfg.Transport.Cert)
 	}
 
-	decoded, err := Decode(url)
+	sshKey := filepath.Join(dir, "id")
+	if err := os.WriteFile(sshKey, []byte("comment line\n"+certPEM+keyPEM), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ssh := &config.BackendConfig{Tag: "ssh", Type: config.BackendSSH}
+	cfg, err = Generate(tunnel, ssh, GenerateOptions{NoCert: true, User: "tunnel", PrivateKey: sshKey})
 	if err != nil {
-		t.Fatalf("Decode: %v", err)
+		t.Fatal(err)
+	}
+	if cfg.Backend.PK != keyPEM || cfg.Transport.Cert != "" {
+		t.Errorf("pk = %q, cert = %q; want only the key, and no cert", cfg.Backend.PK, cfg.Transport.Cert)
 	}
 
-	if decoded.Backend.Key != original.Backend.Key {
-		t.Errorf("backend.key: got %q, want %q", decoded.Backend.Key, original.Backend.Key)
+	if err := os.WriteFile(sshKey, []byte(certPEM), 0600); err != nil {
+		t.Fatal(err)
 	}
-	if decoded.Backend.Password != "" {
-		t.Errorf("backend.password should be empty, got %q", decoded.Backend.Password)
+	if _, err := Generate(tunnel, ssh, GenerateOptions{NoCert: true, User: "tunnel", PrivateKey: sshKey}); err == nil {
+		t.Error("a key file without a private key was accepted")
 	}
 }
 
-func TestRoundTrip_VayDNS_Default(t *testing.T) {
-	original := &ClientConfig{
-		Version: 1,
-		Tag:     "vaydns-socks",
-		Transport: TransportConfig{
-			Type:         "vaydns",
-			Domain:       "v.example.com",
-			PubKey:       "abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234",
-			ClientIDSize: 2,
-			IdleTimeout:  "60s",
-			KeepAlive:    "10s",
-		},
-		Backend: BackendConfig{
-			Type: "socks",
-		},
+func TestGenerateVayDNS(t *testing.T) {
+	dir := t.TempDir()
+	old := config.TunnelsDir
+	config.TunnelsDir = dir
+	t.Cleanup(func() { config.TunnelsDir = old })
+	tunnel := &config.TunnelConfig{Tag: "vay", Transport: config.TransportVayDNS, Domain: "v.example.com",
+		VayDNS: &config.VayDNSConfig{RecordType: "txt"}}
+	if err := os.MkdirAll(tunnel.Dir(), 0700); err != nil {
+		t.Fatal(err)
 	}
-
-	url, err := Encode(original)
+	if _, err := keys.GenerateInDir(tunnel.Dir()); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Generate(tunnel, &config.BackendConfig{Tag: "socks", Type: config.BackendSOCKS}, GenerateOptions{})
 	if err != nil {
-		t.Fatalf("Encode: %v", err)
+		t.Fatal(err)
 	}
-
-	decoded, err := Decode(url)
+	u, err := EncodeReadable(cfg)
 	if err != nil {
-		t.Fatalf("Decode: %v", err)
+		t.Fatal(err)
 	}
-
-	if decoded.Transport.PubKey != original.Transport.PubKey {
-		t.Errorf("pubkey: got %q, want %q", decoded.Transport.PubKey, original.Transport.PubKey)
-	}
-	if decoded.Transport.DnsttCompat != false {
-		t.Errorf("dnstt_compat: got %v, want false", decoded.Transport.DnsttCompat)
-	}
-	if decoded.Transport.ClientIDSize != 2 {
-		t.Errorf("clientid_size: got %d, want 2", decoded.Transport.ClientIDSize)
-	}
-	if decoded.Transport.IdleTimeout != "60s" {
-		t.Errorf("idle_timeout: got %q, want '60s'", decoded.Transport.IdleTimeout)
-	}
-	if decoded.Transport.KeepAlive != "10s" {
-		t.Errorf("keepalive: got %q, want '10s'", decoded.Transport.KeepAlive)
-	}
-}
-
-func TestRoundTrip_VayDNS_DnsttCompat(t *testing.T) {
-	original := &ClientConfig{
-		Version: 1,
-		Tag:     "vaydns-compat",
-		Transport: TransportConfig{
-			Type:        "vaydns",
-			Domain:      "v.example.com",
-			PubKey:      "abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234",
-			DnsttCompat: true,
-			IdleTimeout: "2m",
-			KeepAlive:   "10s",
-		},
-		Backend: BackendConfig{
-			Type: "socks",
-		},
-	}
-
-	url, err := Encode(original)
-	if err != nil {
-		t.Fatalf("Encode: %v", err)
-	}
-
-	decoded, err := Decode(url)
-	if err != nil {
-		t.Fatalf("Decode: %v", err)
-	}
-
-	if decoded.Transport.DnsttCompat != true {
-		t.Errorf("dnstt_compat: got %v, want true", decoded.Transport.DnsttCompat)
-	}
-	if decoded.Transport.ClientIDSize != 0 {
-		t.Errorf("clientid_size: got %d, want 0 (omitted in compat mode)", decoded.Transport.ClientIDSize)
-	}
-	if decoded.Transport.IdleTimeout != "2m" {
-		t.Errorf("idle_timeout: got %q, want '2m'", decoded.Transport.IdleTimeout)
-	}
-}
-
-func TestDecode_InvalidPrefix(t *testing.T) {
-	_, err := Decode("https://example.com")
-	if err == nil {
-		t.Fatal("expected error for invalid prefix")
-	}
-}
-
-func TestDecode_EmptyPayload(t *testing.T) {
-	_, err := Decode("dnst://")
-	if err == nil {
-		t.Fatal("expected error for empty payload")
-	}
-}
-
-func TestDecode_InvalidBase64(t *testing.T) {
-	_, err := Decode("dnst://!!!invalid!!!")
-	if err == nil {
-		t.Fatal("expected error for invalid base64")
-	}
-}
-
-func TestDecode_InvalidJSON(t *testing.T) {
-	encoded := base64.RawURLEncoding.EncodeToString([]byte("not json"))
-	_, err := Decode("dnst://" + encoded)
-	if err == nil {
-		t.Fatal("expected error for invalid JSON")
-	}
-}
-
-func TestDecode_UnsupportedVersion(t *testing.T) {
-	encoded := base64.RawURLEncoding.EncodeToString([]byte(`{"v":0}`))
-	_, err := Decode("dnst://" + encoded)
-	if err == nil {
-		t.Fatal("expected error for unsupported version")
-	}
-}
-
-func TestEncode_NilConfig(t *testing.T) {
-	_, err := Encode(nil)
-	if err == nil {
-		t.Fatal("expected error for nil config")
+	want := "dnst://v.example.com/vaydns/socks?pubkey=" + cfg.Transport.PubKey + "&record-type=txt&clientid-size=" +
+		strconv.Itoa(cfg.Transport.ClientIDSize) + "&idle-timeout=" + cfg.Transport.IdleTimeout + "&keepalive=" + cfg.Transport.KeepAlive + "#vay"
+	if len(cfg.Transport.PubKey) != 64 || u != want {
+		t.Errorf("got  %s\nwant %s", u, want)
 	}
 }
