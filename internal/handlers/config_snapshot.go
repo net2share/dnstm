@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/net2share/dnstm/internal/config"
@@ -202,7 +203,7 @@ func (s *systemSnapshot) runningUnits() []string {
 	return names
 }
 
-// restoreOrder lists unit names with the DNS router last.
+// restoreOrder lists unit names sorted, with the DNS router last.
 func restoreOrder(units map[string]unitState) []string {
 	names := make([]string, 0, len(units))
 	for name := range units {
@@ -210,6 +211,7 @@ func restoreOrder(units map[string]unitState) []string {
 			names = append(names, name)
 		}
 	}
+	sort.Strings(names)
 	if _, ok := units[dnsrouter.ServiceName]; ok {
 		names = append(names, dnsrouter.ServiceName)
 	}

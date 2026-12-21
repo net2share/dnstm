@@ -70,9 +70,9 @@ func (r *Router) switchToSingleMode() error {
 	if err := r.stopDNSRouter(); err != nil {
 		return err
 	}
-	for tag, tunnel := range r.tunnels {
+	for _, tunnel := range r.tunnels {
 		if err := tunnel.Stop(); err != nil {
-			return fmt.Errorf("failed to stop tunnel %s: %w", tag, err)
+			return fmt.Errorf("failed to stop tunnel %s: %w", tunnel.Tag, err)
 		}
 	}
 	if err := waitForPort53(); err != nil {
@@ -96,7 +96,7 @@ func (r *Router) switchToSingleMode() error {
 	}
 
 	if active != "" {
-		if err := r.tunnels[active].Start(); err != nil {
+		if err := r.GetTunnel(active).Start(); err != nil {
 			return fmt.Errorf("failed to start tunnel %s: %w", active, err)
 		}
 	}
@@ -130,9 +130,9 @@ func (r *Router) switchToMultiMode() error {
 	if err := r.stopDNSRouter(); err != nil {
 		return err
 	}
-	for tag, tunnel := range r.tunnels {
+	for _, tunnel := range r.tunnels {
 		if err := tunnel.Stop(); err != nil {
-			return fmt.Errorf("failed to stop tunnel %s: %w", tag, err)
+			return fmt.Errorf("failed to stop tunnel %s: %w", tunnel.Tag, err)
 		}
 	}
 	if err := waitForPort53(); err != nil {
@@ -167,9 +167,9 @@ func (r *Router) switchToMultiMode() error {
 	}
 	// Tunnels first, then the DNS router that forwards to them.
 	var errs []error
-	for tag, tunnel := range r.tunnels {
+	for _, tunnel := range r.tunnels {
 		if err := tunnel.Start(); err != nil {
-			errs = append(errs, fmt.Errorf("failed to start tunnel %s: %w", tag, err))
+			errs = append(errs, fmt.Errorf("failed to start tunnel %s: %w", tunnel.Tag, err))
 		}
 	}
 	if err := r.dnsrouter.Start(); err != nil {
@@ -185,8 +185,8 @@ func (r *Router) SwitchActiveTunnel(tag string) error {
 		return notApplied(fmt.Errorf("switch is only available in single mode; use 'dnstm router mode single' first"))
 	}
 
-	newTunnel, ok := r.tunnels[tag]
-	if !ok {
+	newTunnel := r.GetTunnel(tag)
+	if newTunnel == nil {
 		return notApplied(fmt.Errorf("tunnel '%s' does not exist", tag))
 	}
 	current := r.config.Route.Active

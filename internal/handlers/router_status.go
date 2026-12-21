@@ -99,11 +99,12 @@ func HandleRouterStatus(ctx *actions.Context) error {
 			Title: "Tunnels",
 		}
 
-		tunnels := r.GetAllTunnels()
+		tunnels := r.Tunnels()
 		if len(tunnels) == 0 {
 			tunnelSection.Rows = []actions.InfoRow{{Value: "No tunnels configured"}}
 		} else {
-			for tag, tunnel := range tunnels {
+			for _, tunnel := range tunnels {
+				tag := tunnel.Tag
 				status := actions.SymbolStopped + " Stopped"
 				if tunnel.IsActive() {
 					status = actions.SymbolRunning + " Running"
@@ -180,11 +181,12 @@ func HandleRouterStatus(ctx *actions.Context) error {
 		lines = append(lines, "")
 		lines = append(lines, "Tunnels:")
 
-		tunnels := r.GetAllTunnels()
+		tunnels := r.Tunnels()
 		if len(tunnels) == 0 {
 			lines = append(lines, "  No tunnels configured")
 		} else {
-			for tag, tunnel := range tunnels {
+			for _, tunnel := range tunnels {
+				tag := tunnel.Tag
 				status := actions.SymbolStopped + " Stopped"
 				if tunnel.IsActive() {
 					status = actions.SymbolRunning + " Running"
