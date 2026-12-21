@@ -330,8 +330,9 @@ func (b *Builder) buildVayDNSTunnel(tunnel *config.TunnelConfig, backend *config
 func (b *Builder) RegenerateTunnelService(tunnel *config.TunnelConfig, backend *config.BackendConfig, opts *BuildOptions) error {
 	serviceName := fmt.Sprintf("dnstm-%s", tunnel.Tag)
 
-	// Stop the service if it's running
-	if service.IsServiceActive(serviceName) {
+	// Stop the service if it is running or about to (a crash loop), so it
+	// cannot restart on the old unit.
+	if service.IsServiceRunning(serviceName) {
 		if err := service.StopService(serviceName); err != nil {
 			return fmt.Errorf("failed to stop service: %w", err)
 		}

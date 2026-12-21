@@ -109,13 +109,11 @@ func (s *Service) IsServiceInstalled() bool {
 	return service.IsServiceInstalled(ServiceName)
 }
 
-// Remove removes the DNS router service.
+// Remove stops the DNS router and removes its unit (RemoveService also
+// disables it).
 func (s *Service) Remove() error {
-	if s.IsActive() {
+	if service.IsServiceRunning(ServiceName) {
 		_ = service.StopService(ServiceName)
-	}
-	if s.IsEnabled() {
-		_ = s.Disable()
 	}
 	return service.RemoveService(ServiceName)
 }

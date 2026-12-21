@@ -70,7 +70,8 @@ Manage the DNS tunnel router.
 
 ```bash
 dnstm router status                        # Show router status
-dnstm router start                         # Start all tunnels
+dnstm router start                         # Start (or restart) all tunnels
+dnstm router restart                       # Same as start
 dnstm router stop                          # Stop all tunnels
 dnstm router logs [-n lines]               # Show DNS router logs
 dnstm router mode [single|multi]           # Show or switch mode
@@ -256,6 +257,8 @@ dnstm router mode multi        # Switch to multi-tunnel mode
 - DNS router handles domain-based routing
 - Each domain routes to its designated tunnel
 
+A mode switch is all or nothing: if any step fails, or a service does not stay running for a few seconds, the previous config and services are restored. If another program holds port 53, the switch fails and names it; dnstm never kills it. Ctrl-C, SIGTERM or a dropped SSH session during a switch, start or restart take effect only once it has finished and reported its result; in the interactive menu, dnstm then exits without waiting for a key, leaving the result on the terminal.
+
 ## Switch Command
 
 Switch active tunnel in single-tunnel mode (subcommand of `router`).
@@ -265,6 +268,10 @@ dnstm router switch -t <tag>   # Switch to named tunnel
 ```
 
 In interactive mode (`sudo dnstm router`), the switch option shows a tunnel picker.
+
+Like a mode switch, a tunnel switch is restored to the previous state if it fails or the new tunnel does not stay running. Switching to the active tunnel restarts it if it is not running.
+
+`router start` starts every service it can, even if one tunnel fails, and then reports the services that are not running.
 
 ## SSH Users
 

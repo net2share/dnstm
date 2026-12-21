@@ -3,16 +3,16 @@ package system
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"os/user"
 	"strconv"
 	"syscall"
+
+	"github.com/net2share/dnstm/internal/syscmd"
 )
 
 const (
 	// DnstmUser is the shared system user for all dnstm services.
 	DnstmUser = "dnstm"
-
 )
 
 // CreateSystemUser creates a system user with no home directory and nologin shell.
@@ -21,7 +21,7 @@ func CreateSystemUser(username string) error {
 		return nil
 	}
 
-	cmd := exec.Command("useradd",
+	cmd := syscmd.Command("useradd",
 		"--system",
 		"--no-create-home",
 		"--shell", "/usr/sbin/nologin",
@@ -47,7 +47,7 @@ func RemoveSystemUser(username string) {
 		return
 	}
 
-	exec.Command("userdel", username).Run()
+	syscmd.Command("userdel", username).Run()
 }
 
 // CreateDnstmUser creates the shared dnstm system user.
@@ -113,14 +113,13 @@ func ChownDirToDnstm(path string) error {
 	}
 
 	// Use chown -R for recursive ownership change
-	cmd := exec.Command("chown", "-R", fmt.Sprintf("%d:%d", uid, gid), path)
+	cmd := syscmd.Command("chown", "-R", fmt.Sprintf("%d:%d", uid, gid), path)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("chown failed: %s: %w", string(output), err)
 	}
 
 	return nil
 }
-
 
 // CanDnstmUserReadFile checks if the dnstm user can read the specified file.
 // Returns true if the file exists and is readable by the dnstm user.

@@ -20,7 +20,8 @@ import (
 type unitState struct {
 	link    string // symlink target (a masked unit) instead of content
 	content []byte
-	active  bool
+	active  bool // running or about to (restarted on restore)
+	up      bool // running (expected to be running after restore)
 	enabled bool
 }
 
@@ -101,8 +102,10 @@ func takeSnapshot() (*systemSnapshot, error) {
 		return nil, fmt.Errorf("failed to list services: %w", err)
 	}
 	for _, name := range names {
+		state := service.ActiveState(name)
 		u := unitState{
-			active:  service.IsServiceRunning(name),
+			active:  service.IsRunningState(state),
+			up:      state == "active",
 			enabled: service.IsServiceEnabled(name),
 		}
 		path := service.GetServicePath(name)
@@ -208,6 +211,19 @@ func (s *systemSnapshot) restore() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// runningUnits returns the units that were running when the snapshot was
+// taken. A unit then in a crash loop is restarted on restore but not
+// expected to stay up.
+func (s *systemSnapshot) runningUnits() []string {
+	var names []string
+	for _, name := range restoreOrder(s.units) {
+		if s.units[name].up {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // restoreOrder lists unit names with the DNS router last.

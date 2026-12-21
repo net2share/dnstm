@@ -3,12 +3,12 @@ package router
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/notice"
 	"github.com/net2share/dnstm/internal/service"
+	"github.com/net2share/dnstm/internal/syscmd"
 	"github.com/net2share/dnstm/internal/system"
 )
 
@@ -46,6 +46,9 @@ func (t *Tunnel) Start() error {
 
 // Stop stops and disables the tunnel service.
 func (t *Tunnel) Stop() error {
+	if !service.IsServiceInstalled(t.ServiceName) {
+		return nil
+	}
 	if err := service.StopService(t.ServiceName); err != nil {
 		return err
 	}
@@ -88,10 +91,10 @@ func (t *Tunnel) IsInstalled() bool {
 	return service.IsServiceInstalled(t.ServiceName)
 }
 
-// RemoveService removes the systemd service for this tunnel.
+// RemoveService stops the tunnel and removes its unit (RemoveService also
+// disables it).
 func (t *Tunnel) RemoveService() error {
 	service.StopService(t.ServiceName)
-	service.DisableService(t.ServiceName)
 	return service.RemoveService(t.ServiceName)
 }
 
@@ -100,10 +103,10 @@ func (t *Tunnel) SetPermissions() error {
 	configDir := filepath.Join(ConfigDir, "tunnels", t.Tag)
 
 	// Set ownership of tunnel config directory
-	if err := exec.Command("chown", "-R", system.DnstmUser+":"+system.DnstmUser, configDir).Run(); err != nil {
+	if err := syscmd.Command("chown", "-R", system.DnstmUser+":"+system.DnstmUser, configDir).Run(); err != nil {
 		notice.Warnf("failed to set ownership on %s: %v", configDir, err)
 	}
-	if err := exec.Command("chmod", "750", configDir).Run(); err != nil {
+	if err := syscmd.Command("chmod", "750", configDir).Run(); err != nil {
 		notice.Warnf("failed to set permissions on %s: %v", configDir, err)
 	}
 

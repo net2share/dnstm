@@ -94,7 +94,11 @@ func switchMode(ctx *actions.Context, cfg *config.Config, newMode string) error 
 
 	ctx.Output.Info(fmt.Sprintf("Switching from %s to %s...", oldModeName, newModeName))
 
-	if err := r.SwitchMode(newMode); err != nil {
+	err = changeServices(ctx,
+		func() error { return r.SwitchMode(newMode) },
+		func() []string { return servicesToRun(cfg) },
+	)
+	if err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to switch mode: %w", err))
 	}
 

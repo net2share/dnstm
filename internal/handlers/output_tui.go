@@ -11,6 +11,14 @@ import (
 // TUIOutput implements OutputWriter using the tui package.
 type TUIOutput struct {
 	progressView *tui.ProgressView
+	// lines is what the open progress view shows, to print when it has to
+	// close without waiting for the user.
+	lines []progressLine
+}
+
+type progressLine struct {
+	kind tui.ProgressLineType
+	msg  string
 }
 
 // NewTUIOutput creates a new TUI output writer.
@@ -21,7 +29,7 @@ func NewTUIOutput() *TUIOutput {
 // Print outputs a line of text.
 func (t *TUIOutput) Print(msg string) {
 	if t.progressView != nil {
-		t.progressView.AddText(msg)
+		t.add(tui.ProgressLineText, msg)
 		return
 	}
 	fmt.Print(msg)
@@ -30,7 +38,7 @@ func (t *TUIOutput) Print(msg string) {
 // Printf outputs formatted text.
 func (t *TUIOutput) Printf(format string, args ...interface{}) {
 	if t.progressView != nil {
-		t.progressView.AddText(fmt.Sprintf(format, args...))
+		t.add(tui.ProgressLineText, fmt.Sprintf(format, args...))
 		return
 	}
 	fmt.Printf(format, args...)
@@ -40,9 +48,9 @@ func (t *TUIOutput) Printf(format string, args ...interface{}) {
 func (t *TUIOutput) Println(args ...interface{}) {
 	if t.progressView != nil {
 		if len(args) == 0 {
-			t.progressView.AddText("")
+			t.add(tui.ProgressLineText, "")
 		} else {
-			t.progressView.AddText(fmt.Sprint(args...))
+			t.add(tui.ProgressLineText, fmt.Sprint(args...))
 		}
 		return
 	}
@@ -52,7 +60,7 @@ func (t *TUIOutput) Println(args ...interface{}) {
 // Info outputs an informational message.
 func (t *TUIOutput) Info(msg string) {
 	if t.progressView != nil {
-		t.progressView.AddInfo(msg)
+		t.add(tui.ProgressLineInfo, msg)
 		return
 	}
 	tui.PrintInfo(msg)
@@ -61,7 +69,7 @@ func (t *TUIOutput) Info(msg string) {
 // Success outputs a success message.
 func (t *TUIOutput) Success(msg string) {
 	if t.progressView != nil {
-		t.progressView.AddSuccess(msg)
+		t.add(tui.ProgressLineSuccess, msg)
 		return
 	}
 	tui.PrintSuccess(msg)
@@ -70,7 +78,7 @@ func (t *TUIOutput) Success(msg string) {
 // Warning outputs a warning message.
 func (t *TUIOutput) Warning(msg string) {
 	if t.progressView != nil {
-		t.progressView.AddWarning(msg)
+		t.add(tui.ProgressLineWarning, msg)
 		return
 	}
 	tui.PrintWarning(msg)
@@ -79,7 +87,7 @@ func (t *TUIOutput) Warning(msg string) {
 // Error outputs an error message.
 func (t *TUIOutput) Error(msg string) {
 	if t.progressView != nil {
-		t.progressView.AddError(msg)
+		t.add(tui.ProgressLineError, msg)
 		return
 	}
 	tui.PrintError(msg)
@@ -88,7 +96,7 @@ func (t *TUIOutput) Error(msg string) {
 // Status outputs a status update.
 func (t *TUIOutput) Status(msg string) {
 	if t.progressView != nil {
-		t.progressView.AddStatus(msg)
+		t.add(tui.ProgressLineStatus, msg)
 		return
 	}
 	tui.PrintStatus(msg)
@@ -97,7 +105,7 @@ func (t *TUIOutput) Status(msg string) {
 // Step outputs a step progress message.
 func (t *TUIOutput) Step(current, total int, msg string) {
 	if t.progressView != nil {
-		t.progressView.AddInfo(fmt.Sprintf("[%d/%d] %s", current, total, msg))
+		t.add(tui.ProgressLineInfo, fmt.Sprintf("[%d/%d] %s", current, total, msg))
 		return
 	}
 	tui.PrintStep(current, total, msg)
@@ -107,10 +115,10 @@ func (t *TUIOutput) Step(current, total int, msg string) {
 func (t *TUIOutput) Box(title string, lines []string) {
 	if t.progressView != nil {
 		if title != "" {
-			t.progressView.AddText(title)
+			t.add(tui.ProgressLineText, title)
 		}
 		for _, line := range lines {
-			t.progressView.AddText("  " + line)
+			t.add(tui.ProgressLineText, "  "+line)
 		}
 		return
 	}
@@ -150,13 +158,13 @@ func (t *TUIOutput) Table(headers []string, rows [][]string) {
 		for i, h := range headers {
 			headerArgs[i] = h
 		}
-		t.progressView.AddText(fmt.Sprintf(format, headerArgs...))
+		t.add(tui.ProgressLineText, fmt.Sprintf(format, headerArgs...))
 		for _, row := range rows {
 			rowArgs := make([]interface{}, len(row))
 			for i, cell := range row {
 				rowArgs[i] = cell
 			}
-			t.progressView.AddText(fmt.Sprintf(format, rowArgs...))
+			t.add(tui.ProgressLineText, fmt.Sprintf(format, rowArgs...))
 		}
 		return
 	}
@@ -190,7 +198,7 @@ func (t *TUIOutput) Table(headers []string, rows [][]string) {
 // Separator outputs a horizontal separator line.
 func (t *TUIOutput) Separator(length int) {
 	if t.progressView != nil {
-		t.progressView.AddText(strings.Repeat("-", length))
+		t.add(tui.ProgressLineText, strings.Repeat("-", length))
 		return
 	}
 	fmt.Println(strings.Repeat("-", length))
@@ -220,16 +228,49 @@ func (t *TUIOutput) ShowInfo(cfg actions.InfoConfig) error {
 	return tui.ShowInfo(tuiCfg)
 }
 
+// add shows a line in the progress view.
+func (t *TUIOutput) add(lineType tui.ProgressLineType, msg string) {
+	t.lines = append(t.lines, progressLine{lineType, msg})
+	t.progressView.AddLine(lineType, msg)
+}
+
 // BeginProgress starts a progress view with the given title.
 func (t *TUIOutput) BeginProgress(title string) {
 	t.progressView = tui.NewProgressView(title)
+	t.lines = nil
 }
 
 // EndProgress signals progress is complete and waits for user dismissal.
+// After a signal held during a change (a dropped session or a kill), nobody
+// may be there to dismiss it: it closes at once, and so does the menu's
+// screen, leaving the lines on the terminal, so the signal can take effect.
 func (t *TUIOutput) EndProgress() {
-	if t.progressView != nil {
+	if t.progressView == nil {
+		return
+	}
+	if !signalHeld() {
 		t.progressView.Done()
-		t.progressView = nil
+		t.progressView, t.lines = nil, nil
+		return
+	}
+	lines := t.lines
+	t.DismissProgress()
+	tui.EndSession()
+	for _, l := range lines {
+		switch l.kind {
+		case tui.ProgressLineInfo:
+			tui.PrintInfo(l.msg)
+		case tui.ProgressLineStatus:
+			tui.PrintStatus(l.msg)
+		case tui.ProgressLineSuccess:
+			tui.PrintSuccess(l.msg)
+		case tui.ProgressLineWarning:
+			tui.PrintWarning(l.msg)
+		case tui.ProgressLineError:
+			tui.PrintError(l.msg)
+		default:
+			fmt.Println(l.msg)
+		}
 	}
 }
 
@@ -237,7 +278,7 @@ func (t *TUIOutput) EndProgress() {
 func (t *TUIOutput) DismissProgress() {
 	if t.progressView != nil {
 		t.progressView.Dismiss()
-		t.progressView = nil
+		t.progressView, t.lines = nil, nil
 	}
 }
 

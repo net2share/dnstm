@@ -2,11 +2,8 @@ package handlers
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/net2share/dnstm/internal/config"
@@ -164,19 +161,6 @@ func TestServicesToRun(t *testing.T) {
 	cfg.Route.Active = ""
 	if got := servicesToRun(cfg); len(got) != 0 {
 		t.Errorf("single without active: %v", got)
-	}
-}
-
-func TestIgnoreSignals(t *testing.T) {
-	ignoreSignals(syscall.SIGHUP)
-	// Ignored: the signal must not terminate the test process...
-	if err := syscall.Kill(os.Getpid(), syscall.SIGHUP); err != nil {
-		t.Fatal(err)
-	}
-	// ...nor a command it runs (the disposition is inherited).
-	out, err := exec.Command("sh", "-c", "kill -HUP $$; echo alive").Output()
-	if err != nil || strings.TrimSpace(string(out)) != "alive" {
-		t.Errorf("child killed by SIGHUP: %q, %v", out, err)
 	}
 }
 

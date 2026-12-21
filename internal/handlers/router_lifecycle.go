@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/net2share/dnstm/internal/actions"
@@ -9,6 +10,7 @@ import (
 
 func init() {
 	actions.SetRouterHandler(actions.ActionRouterStart, HandleRouterStart)
+	actions.SetRouterHandler(actions.ActionRouterRestart, HandleRouterStart)
 	actions.SetRouterHandler(actions.ActionRouterStop, HandleRouterStop)
 }
 
@@ -42,7 +44,15 @@ func HandleRouterStart(ctx *actions.Context) error {
 		ctx.Output.Info(fmt.Sprintf("Starting in %s mode...", modeName))
 	}
 
-	if err := r.Restart(); err != nil {
+	// Stopping and starting again must not be cut short: services are
+	// disabled on stop, so an interruption in between would leave nothing
+	// on port 53, also after a reboot.
+	release := holdSignals(heldSignals...)
+	// Restart keeps going past individual failures, so whatever can run
+	// does; then report everything that is not running.
+	err = errors.Join(r.Restart(), checkRunning(servicesToRun(cfg)))
+	release()
+	if err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to start: %w", err))
 	}
 

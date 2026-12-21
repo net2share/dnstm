@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	// Import handlers to register them with actions
-	_ "github.com/net2share/dnstm/internal/handlers"
+	"github.com/net2share/dnstm/internal/handlers"
 
 	"github.com/net2share/dnstm/internal/menu"
 	"github.com/net2share/dnstm/internal/transport"
@@ -47,7 +47,11 @@ func init() {
 
 // Execute runs the root command.
 func Execute() {
-	if err := rootCmd.Execute(); err != nil {
+	err := rootCmd.Execute()
+	// A signal held while services were changing takes effect now that the
+	// command has reported its result.
+	handlers.RaiseHeldSignal()
+	if err != nil {
 		os.Exit(1)
 	}
 }

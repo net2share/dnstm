@@ -1,6 +1,7 @@
 package router
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,7 +10,6 @@ import (
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/dnsrouter"
 	"github.com/net2share/dnstm/internal/keys"
-	"github.com/net2share/dnstm/internal/network"
 	"github.com/net2share/dnstm/internal/notice"
 	"github.com/net2share/dnstm/internal/system"
 )
@@ -46,32 +46,45 @@ func New(cfg *config.Config) (*Router, error) {
 // In single mode: starts the active tunnel (binds directly to EXTERNAL_IP:53).
 // In multi mode: starts the DNS router and all enabled tunnels.
 func (r *Router) Start() error {
-	// Ensure dnstm user exists
-	if err := system.CreateDnstmUser(); err != nil {
-		return fmt.Errorf("failed to create dnstm user: %w", err)
+	if err := r.preflight(); err != nil {
+		return err
 	}
-
 	if r.config.IsSingleMode() {
 		return r.startSingleMode()
 	}
 	return r.startMultiMode()
 }
 
+// preflight checks and prepares what Start needs, so Restart can fail
+// before it stops anything.
+func (r *Router) preflight() error {
+	if err := system.CreateDnstmUser(); err != nil {
+		return fmt.Errorf("failed to create dnstm user: %w", err)
+	}
+	if r.config.IsSingleMode() {
+		active := r.config.Route.Active
+		if active == "" {
+			return fmt.Errorf("no active tunnel configured; use 'dnstm tunnel add' first")
+		}
+		if r.tunnels[active] == nil {
+			return fmt.Errorf("active tunnel '%s' not found", active)
+		}
+	}
+	return nil
+}
+
 // startSingleMode starts the active tunnel which binds directly to EXTERNAL_IP:53.
 func (r *Router) startSingleMode() error {
 	active := r.config.Route.Active
-	if active == "" {
-		return fmt.Errorf("no active tunnel configured; use 'dnstm tunnel add' first")
-	}
-
 	tunnel := r.tunnels[active]
-	if tunnel == nil {
-		return fmt.Errorf("active tunnel '%s' not found", active)
+
+	// A DNS router left from multi mode would hold port 53 and come back
+	// at boot. If it cannot be stopped, the tunnel's start reports the port.
+	if err := r.stopDNSRouter(); err != nil {
+		notice.Warnf("%v", err)
 	}
 
-	if err := network.AllowPort53(); err != nil {
-		notice.Warnf("failed to open port 53 in the firewall: %v", err)
-	}
+	allowPort53()
 
 	// Start the tunnel
 	if err := tunnel.Start(); err != nil {
@@ -90,25 +103,22 @@ func (r *Router) startMultiMode() error {
 		}
 	}
 
-	if err := network.AllowPort53(); err != nil {
-		notice.Warnf("failed to open port 53 in the firewall: %v", err)
-	}
+	allowPort53()
 
-	// Start all enabled tunnels FIRST (before dnsrouter)
+	// Start all enabled tunnels first, then the DNS router. One broken tunnel
+	// must not keep the others or the router down.
+	var errs []error
 	for tag, tunnel := range r.tunnels {
 		if tunnel.Config.IsEnabled() {
 			if err := tunnel.Start(); err != nil {
-				return fmt.Errorf("failed to start tunnel %s: %w", tag, err)
+				errs = append(errs, fmt.Errorf("failed to start tunnel %s: %w", tag, err))
 			}
 		}
 	}
-
-	// Start DNS router AFTER tunnels are ready
 	if err := r.dnsrouter.Start(); err != nil {
-		return fmt.Errorf("failed to start DNS router: %w", err)
+		errs = append(errs, fmt.Errorf("failed to start DNS router: %w", err))
 	}
-
-	return nil
+	return errors.Join(errs...)
 }
 
 // Stop stops the router based on the current mode.
@@ -137,21 +147,18 @@ func (r *Router) stopSingleMode() error {
 
 // stopMultiMode stops all tunnels and the DNS router.
 func (r *Router) stopMultiMode() error {
-	var lastErr error
-
-	// Stop all tunnels
+	var errs []error
 	for tag, tunnel := range r.tunnels {
 		if err := tunnel.Stop(); err != nil {
-			lastErr = fmt.Errorf("failed to stop tunnel %s: %w", tag, err)
+			errs = append(errs, fmt.Errorf("failed to stop tunnel %s: %w", tag, err))
 		}
 	}
-
-	// Stop DNS router
-	if err := r.dnsrouter.Stop(); err != nil {
-		lastErr = fmt.Errorf("failed to stop DNS router: %w", err)
+	if r.dnsrouter.IsServiceInstalled() {
+		if err := r.dnsrouter.Stop(); err != nil {
+			errs = append(errs, fmt.Errorf("failed to stop DNS router: %w", err))
+		}
 	}
-
-	return lastErr
+	return errors.Join(errs...)
 }
 
 // IsRunning returns true if any router services are currently active.
@@ -177,12 +184,23 @@ func (r *Router) IsRunning() bool {
 	return false
 }
 
-// Restart restarts all services based on current mode.
+// Restart restarts all services based on current mode. A failure to stop
+// one service does not keep the others from starting.
 func (r *Router) Restart() error {
-	if err := r.Stop(); err != nil {
+	if err := r.preflight(); err != nil {
 		return err
 	}
-	return r.Start()
+	// A unit that could not be stopped may still hold the port: part of
+	// the error if the start fails, a warning otherwise (it kept running on
+	// its old state).
+	stopErr := r.Stop()
+	if err := r.Start(); err != nil {
+		return errors.Join(err, stopErr)
+	}
+	if stopErr != nil {
+		notice.Warnf("not every service restarted: %v", stopErr)
+	}
+	return nil
 }
 
 // AddTunnel adds a new tunnel.

@@ -3,9 +3,10 @@ package service
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/net2share/dnstm/internal/syscmd"
 )
 
 // ServiceConfig contains configuration for a systemd service.
@@ -121,7 +122,7 @@ func InstalledServices(prefix string) ([]string, error) {
 
 // runSystemctl executes a systemctl command and returns a formatted error on failure.
 func runSystemctl(action, serviceName string) error {
-	cmd := exec.Command("systemctl", action, serviceName)
+	cmd := syscmd.Command("systemctl", action, serviceName)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("failed to %s service: %s: %w", action, strings.TrimSpace(string(output)), err)
 	}
@@ -172,16 +173,24 @@ func RestartService(serviceName string) error {
 
 // IsServiceActive checks if a service is active.
 func IsServiceActive(serviceName string) bool {
-	cmd := exec.Command("systemctl", "is-active", serviceName)
-	output, _ := cmd.Output()
-	return strings.TrimSpace(string(output)) == "active"
+	return ActiveState(serviceName) == "active"
 }
 
 // IsServiceRunning reports whether a service is active or on its way there
 // (starting, reloading, or waiting to be restarted after a crash).
 func IsServiceRunning(serviceName string) bool {
-	output, _ := exec.Command("systemctl", "is-active", serviceName).Output()
-	switch strings.TrimSpace(string(output)) {
+	return IsRunningState(ActiveState(serviceName))
+}
+
+// ActiveState returns the service's state as 'systemctl is-active' gives it.
+func ActiveState(serviceName string) string {
+	output, _ := syscmd.Command("systemctl", "is-active", serviceName).Output()
+	return strings.TrimSpace(string(output))
+}
+
+// IsRunningState reports whether an ActiveState counts as running.
+func IsRunningState(state string) bool {
+	switch state {
 	case "active", "activating", "reloading":
 		return true
 	}
@@ -190,7 +199,7 @@ func IsServiceRunning(serviceName string) bool {
 
 // IsServiceEnabled checks if a service is enabled.
 func IsServiceEnabled(serviceName string) bool {
-	cmd := exec.Command("systemctl", "is-enabled", serviceName)
+	cmd := syscmd.Command("systemctl", "is-enabled", serviceName)
 	output, _ := cmd.Output()
 	return strings.TrimSpace(string(output)) == "enabled"
 }
@@ -203,14 +212,14 @@ func IsServiceInstalled(serviceName string) bool {
 
 // GetServiceStatus returns the systemctl status output for a service.
 func GetServiceStatus(serviceName string) (string, error) {
-	cmd := exec.Command("systemctl", "status", serviceName, "--no-pager", "-l")
+	cmd := syscmd.Command("systemctl", "status", serviceName, "--no-pager", "-l")
 	output, err := cmd.CombinedOutput()
 	return string(output), err
 }
 
 // GetServiceLogs returns recent logs for a service.
 func GetServiceLogs(serviceName string, lines int) (string, error) {
-	cmd := exec.Command("journalctl", "-u", serviceName, "-n", fmt.Sprintf("%d", lines), "--no-pager")
+	cmd := syscmd.Command("journalctl", "-u", serviceName, "-n", fmt.Sprintf("%d", lines), "--no-pager")
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("failed to get logs: %w", err)
@@ -218,8 +227,11 @@ func GetServiceLogs(serviceName string, lines int) (string, error) {
 	return string(output), nil
 }
 
-// RemoveService removes a systemd service unit file and reloads daemon.
+// RemoveService disables a service and deletes its unit file. Disabling
+// first removes the [Install] links too; otherwise a unit recreated under the
+// same name would come back enabled and start at boot.
 func RemoveService(serviceName string) error {
+	_ = runSystemctl("disable", serviceName)
 	servicePath := GetServicePath(serviceName)
 	if err := os.Remove(servicePath); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("failed to remove service file: %w", err)
@@ -232,23 +244,23 @@ func SetServicePermissions(user, group string, privateKeyFile, publicKeyFile, co
 	ownership := user + ":" + group
 
 	if privateKeyFile != "" {
-		if err := exec.Command("chown", ownership, privateKeyFile).Run(); err != nil {
+		if err := syscmd.Command("chown", ownership, privateKeyFile).Run(); err != nil {
 			return fmt.Errorf("failed to chown private key: %w", err)
 		}
-		if err := exec.Command("chmod", "600", privateKeyFile).Run(); err != nil {
+		if err := syscmd.Command("chmod", "600", privateKeyFile).Run(); err != nil {
 			return fmt.Errorf("failed to chmod private key: %w", err)
 		}
 	}
 	if publicKeyFile != "" {
-		if err := exec.Command("chown", ownership, publicKeyFile).Run(); err != nil {
+		if err := syscmd.Command("chown", ownership, publicKeyFile).Run(); err != nil {
 			return fmt.Errorf("failed to chown public key: %w", err)
 		}
-		if err := exec.Command("chmod", "644", publicKeyFile).Run(); err != nil {
+		if err := syscmd.Command("chmod", "644", publicKeyFile).Run(); err != nil {
 			return fmt.Errorf("failed to chmod public key: %w", err)
 		}
 	}
 
-	if err := exec.Command("chown", "-R", ownership, configDir).Run(); err != nil {
+	if err := syscmd.Command("chown", "-R", ownership, configDir).Run(); err != nil {
 		return fmt.Errorf("failed to chown config directory: %w", err)
 	}
 
@@ -257,5 +269,5 @@ func SetServicePermissions(user, group string, privateKeyFile, publicKeyFile, co
 
 // DaemonReload reloads systemd daemon.
 func DaemonReload() error {
-	return exec.Command("systemctl", "daemon-reload").Run()
+	return syscmd.Command("systemctl", "daemon-reload").Run()
 }

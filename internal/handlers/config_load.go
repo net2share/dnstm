@@ -5,13 +5,11 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/certs"
@@ -75,7 +73,7 @@ func HandleConfigLoad(ctx *actions.Context) error {
 	// carried by a tunnel being replaced): stopping halfway would leave
 	// services down. Writes to a closed stdout then fail instead of killing
 	// the process.
-	ignoreSignals(syscall.SIGHUP, syscall.SIGPIPE)
+	defer holdSignals(syscall.SIGHUP, syscall.SIGPIPE)()
 
 	ctx.Output.Println()
 	ctx.Output.Info(fmt.Sprintf("Loading configuration from %s...", filePath))
@@ -122,7 +120,11 @@ func HandleConfigLoad(ctx *actions.Context) error {
 	rollback := func(cause error) error {
 		ctx.Output.Warning(cause.Error())
 		ctx.Output.Info("Restoring the previous configuration...")
-		if err := snap.restore(); err != nil {
+		err := snap.restore()
+		if err == nil {
+			err = checkRunning(snap.runningUnits())
+		}
+		if err != nil {
 			ctx.Output.Warning(fmt.Sprintf("Restore was incomplete: %v", err))
 		} else {
 			ctx.Output.Status("Previous configuration restored")
@@ -132,8 +134,8 @@ func HandleConfigLoad(ctx *actions.Context) error {
 	}
 
 	// From here until the load succeeds or is rolled back, an interrupt would
-	// leave services stopped or half-applied, so it is ignored until then.
-	ignoreSignals(os.Interrupt, syscall.SIGTERM)
+	// leave services stopped or half-applied, so it is held until then.
+	defer holdSignals(heldSignals...)()
 
 	ctx.Output.Println()
 	ctx.Output.Info("Applying configuration...")
@@ -394,7 +396,6 @@ func applyLoadedConfig(ctx *actions.Context, newCfg *config.Config, plans map[st
 		tag := strings.TrimPrefix(name, router.ServicePrefix)
 		_ = service.StopService(name)
 		if newCfg.GetTunnelByTag(tag) == nil {
-			_ = service.DisableService(name)
 			if err := service.RemoveService(name); err != nil {
 				return fmt.Errorf("failed to remove service for %s: %w", tag, err)
 			}
@@ -449,10 +450,6 @@ func servicesToRun(cfg *config.Config) []string {
 	return append(names, dnsrouter.ServiceName)
 }
 
-// healthCheckDelay is how long services must stay up after starting before
-// the load counts as successful.
-var healthCheckDelay = 3 * time.Second
-
 // startLoadedConfig starts the router for cfg and checks that its services
 // are still running after healthCheckDelay. systemctl start returns as soon as
 // a Type=simple service forks, so this is what catches a service that crashes
@@ -472,19 +469,12 @@ func startLoadedConfig(ctx *actions.Context, cfg *config.Config, checkMicrosocks
 		return fmt.Errorf("failed to start router: %w", err)
 	}
 
-	time.Sleep(healthCheckDelay)
 	check := servicesToRun(cfg)
 	if checkMicrosocks {
 		check = append(check, proxy.MicrosocksServiceName)
 	}
-	var down []string
-	for _, name := range check {
-		if !service.IsServiceActive(name) {
-			down = append(down, name)
-		}
-	}
-	if len(down) > 0 {
-		return fmt.Errorf("services did not stay running: %s (see journalctl -u %s)", strings.Join(down, ", "), down[0])
+	if err := checkRunning(check); err != nil {
+		return err
 	}
 	ctx.Output.Status("Router started")
 	return nil
@@ -600,13 +590,4 @@ func printConnectionInfo(ctx *actions.Context, cfg *config.Config) {
 		}
 	}
 	ctx.Output.Println()
-}
-
-// ignoreSignals ignores sigs for the rest of the process. Unlike a handler,
-// an ignored disposition is inherited by the commands dnstm runs (systemctl,
-// iptables), so a Ctrl-C or hangup delivered to the whole process group cannot
-// kill them midway either. It is not undone: Go cannot restore SIGHUP/SIGINT
-// after Ignore, and config load is CLI-only, so the process exits right after.
-func ignoreSignals(sigs ...os.Signal) {
-	signal.Ignore(sigs...)
 }
