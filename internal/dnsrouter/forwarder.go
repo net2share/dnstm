@@ -84,7 +84,7 @@ type ForwarderConfig struct {
 type ForwarderType string
 
 const (
-	// ForwarderTypeNative is the built-in Go UDP forwarder with connection pooling.
+	// ForwarderTypeNative is the built-in Go UDP forwarder.
 	ForwarderTypeNative ForwarderType = "native"
 
 	// ForwarderTypeCoreDNS would be CoreDNS-based forwarding (future).

@@ -2,6 +2,7 @@ package dnsrouter
 
 import (
 	"errors"
+	"hash/fnv"
 	"strings"
 )
 
@@ -9,100 +10,94 @@ import (
 const dnsHeaderSize = 12
 
 var (
-	ErrPacketTooShort   = errors.New("packet too short")
-	ErrInvalidLabel     = errors.New("invalid DNS label")
-	ErrLabelTooLong     = errors.New("DNS label too long")
-	ErrNameTooLong      = errors.New("DNS name too long")
-	ErrPointerLoop      = errors.New("DNS pointer loop detected")
+	ErrPacketTooShort    = errors.New("packet too short")
+	ErrInvalidLabel      = errors.New("invalid DNS label")
+	ErrLabelTooLong      = errors.New("DNS label too long")
+	ErrNameTooLong       = errors.New("DNS name too long")
+	ErrPointerLoop       = errors.New("DNS pointer loop detected")
 	ErrNoQuestionSection = errors.New("no question section")
 )
 
-// ExtractQueryName extracts the query name from a raw DNS packet.
-// It performs minimal parsing - just reads the first question's QNAME.
-// This function does NOT modify the packet in any way.
-func ExtractQueryName(packet []byte) (string, error) {
-	if len(packet) < dnsHeaderSize+1 {
-		return "", ErrPacketTooShort
-	}
+const (
+	// maxNameLength is the longest name on the wire (RFC 1035 section
+	// 2.3.4); resolvers on the way to a tunnel refuse longer ones.
+	maxNameLength = 255
+	// maxPointers bounds compression pointers followed while reading a name.
+	maxPointers = 127
+)
 
-	// Check QDCOUNT (bytes 4-5) - must be at least 1
-	qdcount := int(packet[4])<<8 | int(packet[5])
-	if qdcount == 0 {
-		return "", ErrNoQuestionSection
-	}
-
-	// Parse the first question's QNAME starting at byte 12
-	name, _, err := parseName(packet, dnsHeaderSize)
-	if err != nil {
-		return "", err
-	}
-
-	return strings.ToLower(name), nil
-}
-
-// parseName parses a DNS name at the given offset.
-// Returns the name and the offset after the name.
+// parseName reads the name at offset, following compression pointers. It
+// returns the name and the offset just past it in the packet.
 func parseName(packet []byte, offset int) (string, int, error) {
 	var labels []string
-	visited := make(map[int]bool)
-	origOffset := offset
-	jumped := false
-
-	for {
+	end := -1 // offset after the name, once a pointer was followed
+	length := 1
+	for pointers := 0; ; {
 		if offset >= len(packet) {
 			return "", 0, ErrPacketTooShort
 		}
-
-		// Check for pointer loop
-		if visited[offset] {
-			return "", 0, ErrPointerLoop
-		}
-		visited[offset] = true
-
-		length := int(packet[offset])
-
-		// End of name
-		if length == 0 {
-			if !jumped {
-				origOffset = offset + 1
+		n := int(packet[offset])
+		switch {
+		case n == 0:
+			if end < 0 {
+				end = offset + 1
 			}
-			break
-		}
-
-		// Check for pointer (compression)
-		if length&0xC0 == 0xC0 {
+			return strings.Join(labels, "."), end, nil
+		case n&0xC0 == 0xC0:
 			if offset+1 >= len(packet) {
 				return "", 0, ErrPacketTooShort
 			}
-			pointer := int(packet[offset]&0x3F)<<8 | int(packet[offset+1])
-			if !jumped {
-				origOffset = offset + 2
+			if pointers++; pointers > maxPointers {
+				return "", 0, ErrPointerLoop
 			}
-			offset = pointer
-			jumped = true
-			continue
-		}
-
-		// Regular label
-		if length > 63 {
+			if end < 0 {
+				end = offset + 2
+			}
+			offset = int(packet[offset]&0x3F)<<8 | int(packet[offset+1])
+		case n > 63:
 			return "", 0, ErrLabelTooLong
+		default:
+			if length += n + 1; length > maxNameLength {
+				return "", 0, ErrNameTooLong
+			}
+			offset++
+			if offset+n > len(packet) {
+				return "", 0, ErrPacketTooShort
+			}
+			labels = append(labels, string(packet[offset:offset+n]))
+			offset += n
 		}
-
-		offset++
-		if offset+length > len(packet) {
-			return "", 0, ErrPacketTooShort
-		}
-
-		labels = append(labels, string(packet[offset:offset+length]))
-		offset += length
-
-		// Note: We don't enforce the 253-char limit here because:
-		// 1. DNS tunneling protocols (DNSTT, slipstream) encode data in long names
-		// 2. We only need to extract the domain suffix for routing
-		// 3. The packet bounds check ensures we don't read beyond the packet
 	}
+}
 
-	return strings.Join(labels, "."), origOffset, nil
+// questionKey returns the lowercased name of a packet's first question and
+// a key for the whole question (name, type and class). The key ignores case
+// and name compression, so a response's question matches its query's even if
+// the server re-encoded it. It is never 0.
+func questionKey(packet []byte) (string, uint64, error) {
+	if len(packet) < dnsHeaderSize+1 {
+		return "", 0, ErrPacketTooShort
+	}
+	if packet[4] == 0 && packet[5] == 0 {
+		return "", 0, ErrNoQuestionSection
+	}
+	name, end, err := parseName(packet, dnsHeaderSize)
+	if err != nil {
+		return "", 0, err
+	}
+	if end+4 > len(packet) {
+		return "", 0, ErrPacketTooShort
+	}
+	name = strings.ToLower(name)
+	h := fnv.New64a()
+	h.Write([]byte(name))
+	h.Write([]byte{0})
+	h.Write(packet[end : end+4])
+	key := h.Sum64()
+	if key == 0 {
+		key = 1
+	}
+	return name, key, nil
 }
 
 // MatchDomainSuffix checks if the query name matches a domain suffix.

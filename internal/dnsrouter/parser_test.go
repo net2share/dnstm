@@ -4,7 +4,7 @@ import (
 	"testing"
 )
 
-func TestExtractQueryName(t *testing.T) {
+func TestQuestionKeyName(t *testing.T) {
 	tests := []struct {
 		name     string
 		packet   []byte
@@ -77,13 +77,13 @@ func TestExtractQueryName(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := ExtractQueryName(tt.packet)
+			got, _, err := questionKey(tt.packet)
 			if (err != nil) != tt.wantErr {
-				t.Errorf("ExtractQueryName() error = %v, wantErr %v", err, tt.wantErr)
+				t.Errorf("questionKey() error = %v, wantErr %v", err, tt.wantErr)
 				return
 			}
 			if !tt.wantErr && got != tt.expected {
-				t.Errorf("ExtractQueryName() = %v, want %v", got, tt.expected)
+				t.Errorf("questionKey() = %v, want %v", got, tt.expected)
 			}
 		})
 	}
@@ -118,7 +118,7 @@ func TestMatchDomainSuffix(t *testing.T) {
 	}
 }
 
-func BenchmarkExtractQueryName(b *testing.B) {
+func BenchmarkQuestionKey(b *testing.B) {
 	packet := []byte{
 		0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 		0x04, 't', 'e', 's', 't',
@@ -130,7 +130,7 @@ func BenchmarkExtractQueryName(b *testing.B) {
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		ExtractQueryName(packet)
+		questionKey(packet)
 	}
 }
 
@@ -141,5 +141,42 @@ func BenchmarkMatchDomainSuffix(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		MatchDomainSuffix(query, suffix)
+	}
+}
+
+func TestParseNameLimits(t *testing.T) {
+	header := []byte{0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0}
+	// A pointer to itself, and two pointers to each other.
+	self := append(append([]byte{}, header...), 0xC0, 12, 0, 1, 0, 1)
+	pair := append(append([]byte{}, header...), 0xC0, 14, 0xC0, 12, 0, 1, 0, 1)
+	// 5 labels of 63 bytes: 320 bytes on the wire.
+	long := append([]byte{}, header...)
+	for i := 0; i < 5; i++ {
+		long = append(long, 63)
+		long = append(long, make([]byte, 63)...)
+	}
+	long = append(long, 0, 0, 1, 0, 1)
+	// 3 labels of 63 and one of 61: exactly 255 bytes.
+	max := append([]byte{}, header...)
+	for _, n := range []int{63, 63, 63, 61} {
+		max = append(max, byte(n))
+		max = append(max, make([]byte, n)...)
+	}
+	max = append(max, 0, 0, 1, 0, 1)
+
+	for name, c := range map[string]struct {
+		packet []byte
+		want   error
+	}{
+		"self pointer":    {self, ErrPointerLoop},
+		"pointer cycle":   {pair, ErrPointerLoop},
+		"over 255 bytes":  {long, ErrNameTooLong},
+		"exactly 255":     {max, nil},
+		"label over 63":   {append(append([]byte{}, header...), 64, 'a', 0, 0, 1, 0, 1), ErrLabelTooLong},
+		"truncated label": {append(append([]byte{}, header...), 5, 'a'), ErrPacketTooShort},
+	} {
+		if _, _, err := questionKey(c.packet); err != c.want {
+			t.Errorf("%s: err = %v, want %v", name, err, c.want)
+		}
 	}
 }
