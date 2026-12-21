@@ -2,6 +2,7 @@ package clientcfg
 
 import (
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
@@ -13,13 +14,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/keys"
+	"golang.org/x/crypto/ssh"
 )
 
 const pubkey = "ab3f00112233445566778899aabbccddeeff00112233445566778899aabbccc8"
@@ -190,51 +191,105 @@ func TestGenerateEmbedsOnlyTheWantedBlock(t *testing.T) {
 		t.Errorf("cert = %q, want only the certificate", cfg.Transport.Cert)
 	}
 
-	sshKey := filepath.Join(dir, "id")
-	if err := os.WriteFile(sshKey, []byte("comment line\n"+certPEM+keyPEM), 0600); err != nil {
-		t.Fatal(err)
-	}
-	ssh := &config.BackendConfig{Tag: "ssh", Type: config.BackendSSH}
-	cfg, err = Generate(tunnel, ssh, GenerateOptions{NoCert: true, User: "tunnel", PrivateKey: sshKey})
+	// An OpenSSH key, the usual kind, with text around it.
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Backend.PK != keyPEM || cfg.Transport.Cert != "" {
+	block, err := ssh.MarshalPrivateKey(priv, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opensshPEM := string(pem.EncodeToMemory(block))
+	sshKey := filepath.Join(dir, "id_ed25519")
+	if err := os.WriteFile(sshKey, []byte("comment line\n"+opensshPEM+"trailing\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	backend := &config.BackendConfig{Tag: "ssh", Type: config.BackendSSH}
+	cfg, err = Generate(tunnel, backend, GenerateOptions{NoCert: true, User: "tunnel", PrivateKey: sshKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Backend.PK != opensshPEM || cfg.Transport.Cert != "" {
 		t.Errorf("pk = %q, cert = %q; want only the key, and no cert", cfg.Backend.PK, cfg.Transport.Cert)
-	}
-
-	if err := os.WriteFile(sshKey, []byte(certPEM), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Generate(tunnel, ssh, GenerateOptions{NoCert: true, User: "tunnel", PrivateKey: sshKey}); err == nil {
-		t.Error("a key file without a private key was accepted")
-	}
-}
-
-func TestGenerateVayDNS(t *testing.T) {
-	dir := t.TempDir()
-	old := config.TunnelsDir
-	config.TunnelsDir = dir
-	t.Cleanup(func() { config.TunnelsDir = old })
-	tunnel := &config.TunnelConfig{Tag: "vay", Transport: config.TransportVayDNS, Domain: "v.example.com",
-		VayDNS: &config.VayDNSConfig{RecordType: "txt"}}
-	if err := os.MkdirAll(tunnel.Dir(), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := keys.GenerateInDir(tunnel.Dir()); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := Generate(tunnel, &config.BackendConfig{Tag: "socks", Type: config.BackendSOCKS}, GenerateOptions{})
-	if err != nil {
-		t.Fatal(err)
 	}
 	u, err := EncodeReadable(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "dnst://v.example.com/vaydns/socks?pubkey=" + cfg.Transport.PubKey + "&record-type=txt&clientid-size=" +
-		strconv.Itoa(cfg.Transport.ClientIDSize) + "&idle-timeout=" + cfg.Transport.IdleTimeout + "&keepalive=" + cfg.Transport.KeepAlive + "#vay"
-	if len(cfg.Transport.PubKey) != 64 || u != want {
-		t.Errorf("got  %s\nwant %s", u, want)
+	if !strings.Contains(u, "&pk="+base64.RawURLEncoding.EncodeToString(block.Bytes)+"#") {
+		t.Errorf("%s: pk is not base64url of the key body", u)
+	}
+	if _, err := ssh.ParseRawPrivateKey([]byte(cfg.Backend.PK)); err != nil {
+		t.Errorf("the shared key does not parse: %v", err)
+	}
+
+	if err := os.WriteFile(sshKey, []byte(certPEM), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Generate(tunnel, backend, GenerateOptions{NoCert: true, User: "tunnel", PrivateKey: sshKey}); err == nil {
+		t.Error("a key file without a private key was accepted")
+	}
+}
+
+// Generate leaves out what does not apply to the transport and backend
+// (spec §5), as each form shows it.
+func TestGenerateFields(t *testing.T) {
+	old := config.TunnelsDir
+	config.TunnelsDir = t.TempDir()
+	t.Cleanup(func() { config.TunnelsDir = old })
+	tunnel := func(tag string, tr config.TransportType, vay *config.VayDNSConfig) *config.TunnelConfig {
+		tc := &config.TunnelConfig{Tag: tag, Transport: tr, Domain: tag + ".example.com", VayDNS: vay}
+		if err := os.MkdirAll(tc.Dir(), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := keys.GenerateInDir(tc.Dir()); err != nil {
+			t.Fatal(err)
+		}
+		return tc
+	}
+	socks := &config.BackendConfig{Tag: "socks", Type: config.BackendSOCKS}
+	tests := []struct {
+		name    string
+		tunnel  *config.TunnelConfig
+		backend *config.BackendConfig
+		want    string // the readable form, with the public key as PK
+	}{
+		{"dnstt ignores a stray vaydns block", tunnel("d", config.TransportDNSTT, &config.VayDNSConfig{RecordType: "cname"}), socks,
+			"dnst://d.example.com/dnstt/socks?pubkey=PK#d"},
+		{"vaydns defaults, record type filled in", tunnel("v", config.TransportVayDNS, &config.VayDNSConfig{}), socks,
+			"dnst://v.example.com/vaydns/socks?pubkey=PK&record-type=txt&clientid-size=2&idle-timeout=10s&keepalive=2s#v"},
+		{"vaydns dnstt-compat has no clientid-size", tunnel("c", config.TransportVayDNS, &config.VayDNSConfig{DnsttCompat: true, RecordType: "txt"}), socks,
+			"dnst://c.example.com/vaydns/socks?pubkey=PK&record-type=txt&dnstt-compat=true&idle-timeout=2m&keepalive=10s#c"},
+		{"socks without auth has no user", tunnel("s", config.TransportDNSTT, nil),
+			&config.BackendConfig{Tag: "socks", Type: config.BackendSOCKS, Socks: &config.SocksConfig{User: "u"}},
+			"dnst://s.example.com/dnstt/socks?pubkey=PK#s"},
+		{"socks with auth", tunnel("a", config.TransportDNSTT, nil),
+			&config.BackendConfig{Tag: "socks", Type: config.BackendSOCKS, Socks: &config.SocksConfig{User: "u", Password: "p"}},
+			"dnst://a.example.com/dnstt/socks?pubkey=PK&user=u&password=p#a"},
+		{"shadowsocks", tunnel("ss", config.TransportDNSTT, nil),
+			&config.BackendConfig{Tag: "ss", Type: config.BackendShadowsocks, Shadowsocks: &config.ShadowsocksConfig{Method: "aes-256-gcm", Password: "p"}},
+			"dnst://ss.example.com/dnstt/shadowsocks?pubkey=PK&password=p&method=aes-256-gcm#ss"},
+		{"custom", tunnel("cu", config.TransportDNSTT, nil),
+			&config.BackendConfig{Tag: "fwd", Type: config.BackendCustom, Address: "127.0.0.1:9000"},
+			"dnst://cu.example.com/dnstt/custom?pubkey=PK#cu"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := Generate(tt.tunnel, tt.backend, GenerateOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(cfg.Transport.PubKey) != 64 {
+				t.Fatalf("pubkey = %q", cfg.Transport.PubKey)
+			}
+			u, err := EncodeReadable(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := strings.Replace(tt.want, "PK", cfg.Transport.PubKey, 1); u != want {
+				t.Errorf("got  %s\nwant %s", u, want)
+			}
+		})
 	}
 }

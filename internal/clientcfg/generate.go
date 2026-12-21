@@ -52,6 +52,9 @@ func Generate(tunnel *config.TunnelConfig, backend *config.BackendConfig, opts G
 			cfg.Transport.IdleTimeout = tunnel.VayDNS.ResolvedVayDNSIdleTimeout()
 			cfg.Transport.KeepAlive = tunnel.VayDNS.ResolvedVayDNSKeepAlive()
 			cfg.Transport.RecordType = tunnel.VayDNS.RecordType
+			if cfg.Transport.RecordType == "" {
+				cfg.Transport.RecordType = "txt" // vaydns-server's default
+			}
 		}
 	}
 

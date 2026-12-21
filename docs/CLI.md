@@ -105,7 +105,7 @@ dnstm tunnel add -t my-tunnel \
 
 ### Tunnel Share Flags
 
-Generate a `dnst://` URL containing all connection info needed by the client (dnstc), as defined by the [dnst:// URL specification](https://github.com/net2share/dnst-url-spec) v1.0. By default it prints the base64-JSON form, which hides the domain and settings; `--readable` prints the human-readable form (`dnst://<domain>/<transport>/<backend>?<params>#<tag>`). The menu shows both.
+Generate a `dnst://` URL containing all connection info needed by the client (dnstc), as defined by the [dnst:// URL specification](https://github.com/net2share/dnst-url-spec) v1.0. By default it prints the base64-JSON form, which keeps the domain and settings out of plain sight; `--readable` prints the human-readable form (`dnst://<domain>/<transport>/<backend>?<params>#<tag>`). The menu shows both.
 
 ```bash
 # Share a SOCKS/Shadowsocks tunnel

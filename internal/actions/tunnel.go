@@ -210,8 +210,7 @@ func init() {
 				Label:       "Readable URL",
 				Type:        InputTypeBool,
 				Description: "Print the human-readable URL form instead of the base64 one",
-				ShowIf:      func(ctx *Context) bool { return !ctx.IsInteractive }, // the menu shows both
-			},
+			}, // the menu shows both forms
 		},
 	})
 

@@ -2,7 +2,7 @@
 
 ## Quick Setup with dnstc
 
-The easiest way to connect is using [dnstc](https://github.com/net2share/dnstc) (DNS Tunnel Client). Generate a shareable URL on the server and import it on the client:
+The easiest way to connect is using [dnstc](https://github.com/net2share/dnstc) (DNS Tunnel Client). Generate a shareable URL on the server and import it on the client. URLs from this version follow the [dnst:// URL specification](https://github.com/net2share/dnst-url-spec), which dnstc reads once net2share/dnstc#12 is done; until then, use a dnstm v0.7.x URL or the manual setup below.
 
 ```bash
 # On the server — generate a shareable URL
