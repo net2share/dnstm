@@ -48,11 +48,12 @@ type BinaryDef struct {
 	archMappings map[string]binman.ArchMapping
 }
 
-// Static arch mappings for shadowsocks-rust.
+// Static arch mappings for shadowsocks-rust. On Linux, the musl builds:
+// they are static, while the gnu ones need a recent glibc (2.39 for v1.25.0).
 var shadowsocksArchMappings = map[string]binman.ArchMapping{
 	"ssarch": {
-		"linux/amd64":  "x86_64-unknown-linux-gnu",
-		"linux/arm64":  "aarch64-unknown-linux-gnu",
+		"linux/amd64":  "x86_64-unknown-linux-musl",
+		"linux/arm64":  "aarch64-unknown-linux-musl",
 		"darwin/amd64": "x86_64-apple-darwin",
 		"darwin/arm64": "aarch64-apple-darwin",
 	},
@@ -92,7 +93,7 @@ var DefaultBinaries = map[BinaryType]BinaryDef{
 		EnvVar:        "DNSTM_SLIPSTREAM_SERVER_PATH",
 		URLPattern:    "https://github.com/net2share/slipstream-rust-build/releases/download/{version}/slipstream-server-{os}-{arch}",
 		ChecksumURL:   "https://github.com/net2share/slipstream-rust-build/releases/download/{version}/SHA256SUMS",
-		PinnedVersion: "v2026.02.22.1",
+		PinnedVersion: "v2026.04.22.1",
 		Platforms: map[string][]string{
 			"linux": {"amd64", "arm64"},
 		},
@@ -102,7 +103,7 @@ var DefaultBinaries = map[BinaryType]BinaryDef{
 		EnvVar:        "DNSTM_SSSERVER_PATH",
 		URLPattern:    "https://github.com/shadowsocks/shadowsocks-rust/releases/download/{version}/shadowsocks-{version}.{ssarch}.tar.xz",
 		ChecksumURL:   "https://github.com/shadowsocks/shadowsocks-rust/releases/download/{version}/shadowsocks-{version}.{ssarch}.tar.xz.sha256",
-		PinnedVersion: "v1.24.0",
+		PinnedVersion: "v1.25.0",
 		Archive:       true,
 		Platforms: map[string][]string{
 			"linux":  {"amd64", "arm64"},
@@ -123,7 +124,7 @@ var DefaultBinaries = map[BinaryType]BinaryDef{
 		EnvVar:        "DNSTM_VAYDNS_SERVER_PATH",
 		URLPattern:    "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-server-{os}-{rarch}{ext}",
 		ChecksumURL:   "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-server-{os}-{rarch}.sha256",
-		PinnedVersion: "v0.2.7",
+		PinnedVersion: "v0.2.8",
 		Platforms: map[string][]string{
 			"linux":   {"amd64", "arm64", "386", "arm"},
 			"darwin":  {"amd64", "arm64"},
@@ -149,7 +150,7 @@ var DefaultBinaries = map[BinaryType]BinaryDef{
 		EnvVar:        "DNSTM_TEST_SLIPSTREAM_CLIENT_PATH",
 		URLPattern:    "https://github.com/net2share/slipstream-rust-build/releases/download/{version}/slipstream-client-{os}-{arch}",
 		ChecksumURL:   "https://github.com/net2share/slipstream-rust-build/releases/download/{version}/SHA256SUMS",
-		PinnedVersion: "v2026.02.05",
+		PinnedVersion: "v2026.04.22.1",
 		Platforms: map[string][]string{
 			"linux": {"amd64", "arm64"},
 		},
@@ -159,7 +160,7 @@ var DefaultBinaries = map[BinaryType]BinaryDef{
 		EnvVar:        "DNSTM_TEST_SSLOCAL_PATH",
 		URLPattern:    "https://github.com/shadowsocks/shadowsocks-rust/releases/download/{version}/shadowsocks-{version}.{ssarch}.tar.xz",
 		ChecksumURL:   "https://github.com/shadowsocks/shadowsocks-rust/releases/download/{version}/shadowsocks-{version}.{ssarch}.tar.xz.sha256",
-		PinnedVersion: "v1.23.0",
+		PinnedVersion: "v1.25.0",
 		Archive:       true,
 		Platforms: map[string][]string{
 			"linux":  {"amd64", "arm64"},
@@ -171,7 +172,7 @@ var DefaultBinaries = map[BinaryType]BinaryDef{
 		EnvVar:        "DNSTM_TEST_VAYDNS_CLIENT_PATH",
 		URLPattern:    "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-client-{os}-{rarch}{ext}",
 		ChecksumURL:   "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-client-{os}-{rarch}.sha256",
-		PinnedVersion: "v0.2.7",
+		PinnedVersion: "v0.2.8",
 		Platforms: map[string][]string{
 			"linux":   {"amd64", "arm64", "386", "arm"},
 			"darwin":  {"amd64", "arm64"},
