@@ -8,7 +8,6 @@ import (
 const (
 	ConfigDir  = config.ConfigDir
 	ConfigFile = config.ConfigFile
-	TunnelsDir = config.TunnelsDir
 )
 
 // Mode defines the operating mode of dnstm.

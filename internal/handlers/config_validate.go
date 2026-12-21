@@ -35,19 +35,20 @@ func HandleConfigValidate(ctx *actions.Context) error {
 	// Load the configuration from the file
 	cfg, err := config.LoadFromPath(filePath)
 	if err != nil {
-		ctx.Output.Error(fmt.Sprintf("Parse error: %s", err.Error()))
-		return nil
+		return fmt.Errorf("parse error: %w", err)
 	}
 
 	ctx.Output.Status("JSON syntax: OK")
 
-	// Add built-in backends before validation so users can reference them
-	cfg.EnsureBuiltinBackends()
-
-	// Validate the configuration
-	if err := cfg.Validate(); err != nil {
-		ctx.Output.Error(fmt.Sprintf("Validation error: %s", err.Error()))
-		return nil
+	// Run the same preparation and config-level checks as config load.
+	// (Load additionally checks the system: user-provided key files and
+	// listen addresses.)
+	prevCfg, err := config.Load()
+	if err != nil {
+		prevCfg = nil
+	}
+	if err := prepareLoadedConfig(cfg, prevCfg); err != nil {
+		return err
 	}
 
 	ctx.Output.Status("Configuration: Valid")

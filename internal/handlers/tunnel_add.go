@@ -746,29 +746,19 @@ func buildBackendOptions(cfg *config.Config, transportType config.TransportType)
 // createTunnelService creates the systemd service for a tunnel.
 // This is a placeholder that will be fully implemented when transport builder is updated.
 func createTunnelService(tunnelCfg *config.TunnelConfig, backend *config.BackendConfig, mode router.ServiceMode) error {
-	// TODO: This will be implemented properly in Phase 8 when transport builder is updated
-	// For now, create a basic service based on transport type
-
-	tunnel := router.NewTunnel(tunnelCfg)
-
-	// Get bind options based on mode
-	sg := router.NewServiceGenerator()
-	bindOpts, err := sg.GetBindOptions(tunnelCfg, mode)
+	bindOpts, err := router.NewServiceGenerator().GetBindOptions(tunnelCfg, mode)
 	if err != nil {
 		return err
 	}
+	return writeTunnelUnit(tunnelCfg, backend, bindOpts)
+}
 
-	// Build the service using the transport builder
-	builder := transport.NewBuilder()
-	result, err := builder.BuildTunnelService(tunnelCfg, backend, bindOpts)
+// writeTunnelUnit builds a tunnel's service with the given bind options and
+// writes its systemd unit, replacing any existing unit of the same name.
+func writeTunnelUnit(tunnelCfg *config.TunnelConfig, backend *config.BackendConfig, bindOpts *transport.BuildOptions) error {
+	result, err := transport.NewBuilder().BuildTunnelService(tunnelCfg, backend, bindOpts)
 	if err != nil {
 		return fmt.Errorf("failed to build service: %w", err)
 	}
-
-	// Create the systemd service
-	if err := result.CreateService(tunnel.ServiceName); err != nil {
-		return err
-	}
-
-	return nil
+	return result.CreateService(router.GetServiceName(tunnelCfg.Tag))
 }

@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"fmt"
-	"path/filepath"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/certs"
@@ -76,13 +75,8 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 	infoCfg.Sections = append(infoCfg.Sections, mainSection)
 
 	// Show certificate/key info based on transport type
-	tunnelDir := filepath.Join(config.TunnelsDir, tunnelCfg.Tag)
 	if tunnelCfg.Transport == config.TransportSlipstream {
-		certPath := filepath.Join(tunnelDir, "cert.pem")
-		if tunnelCfg.Slipstream != nil && tunnelCfg.Slipstream.Cert != "" {
-			certPath = tunnelCfg.Slipstream.Cert
-		}
-		fingerprint, err := certs.ReadCertificateFingerprint(certPath)
+		fingerprint, err := certs.ReadCertificateFingerprint(tunnelCfg.CertPath())
 		if err == nil {
 			certSection := actions.InfoSection{
 				Title: "Certificate Fingerprint",
@@ -93,8 +87,7 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 			infoCfg.Sections = append(infoCfg.Sections, certSection)
 		}
 	} else if tunnelCfg.Transport == config.TransportDNSTT || tunnelCfg.Transport == config.TransportVayDNS {
-		pubKeyPath := filepath.Join(tunnelDir, "server.pub")
-		pubKey, err := keys.ReadPublicKey(pubKeyPath)
+		pubKey, err := keys.PublicKeyForFile(tunnelCfg.PrivateKeyPath())
 		if err == nil {
 			keySection := actions.InfoSection{
 				Title: "Public Key",
@@ -148,19 +141,14 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 	ctx.Output.Println(tunnel.GetFormattedInfo())
 
 	if tunnelCfg.Transport == config.TransportSlipstream {
-		certPath := filepath.Join(tunnelDir, "cert.pem")
-		if tunnelCfg.Slipstream != nil && tunnelCfg.Slipstream.Cert != "" {
-			certPath = tunnelCfg.Slipstream.Cert
-		}
-		fingerprint, err := certs.ReadCertificateFingerprint(certPath)
+		fingerprint, err := certs.ReadCertificateFingerprint(tunnelCfg.CertPath())
 		if err == nil {
 			ctx.Output.Println("Certificate Fingerprint:")
 			ctx.Output.Println(certs.FormatFingerprint(fingerprint))
 			ctx.Output.Println()
 		}
 	} else if tunnelCfg.Transport == config.TransportDNSTT || tunnelCfg.Transport == config.TransportVayDNS {
-		pubKeyPath := filepath.Join(tunnelDir, "server.pub")
-		pubKey, err := keys.ReadPublicKey(pubKeyPath)
+		pubKey, err := keys.PublicKeyForFile(tunnelCfg.PrivateKeyPath())
 		if err == nil {
 			ctx.Output.Println("Public Key:")
 			ctx.Output.Println(pubKey)

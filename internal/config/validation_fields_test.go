@@ -92,3 +92,23 @@ func TestNormalize(t *testing.T) {
 		t.Errorf("not normalized: %q %q %q", c.Tunnels[0].Domain, c.Backends[0].Address, c.Tunnels[0].VayDNS.Fallback)
 	}
 }
+
+func TestValidateSlipstreamKeyPair(t *testing.T) {
+	for name, sc := range map[string]*SlipstreamConfig{
+		"cert only": {Cert: "/opt/c.pem"},
+		"key only":  {Key: "/opt/k.pem"},
+	} {
+		cfg := &Config{
+			Route:    RouteConfig{Mode: "single"},
+			Backends: []BackendConfig{{Tag: "socks", Type: BackendSOCKS, Address: "127.0.0.1:1080"}},
+			Tunnels:  []TunnelConfig{{Tag: "s1", Transport: TransportSlipstream, Backend: "socks", Domain: "s.example.com", Port: 5310, Slipstream: sc}},
+		}
+		if err := cfg.Validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+		cfg.Tunnels[0].Slipstream = &SlipstreamConfig{Cert: "/opt/c.pem", Key: "/opt/k.pem"}
+		if err := cfg.Validate(); err != nil {
+			t.Errorf("both set: %v", err)
+		}
+	}
+}

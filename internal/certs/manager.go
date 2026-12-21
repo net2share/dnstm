@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"math/big"
 	"os"
@@ -19,6 +20,12 @@ import (
 	"github.com/net2share/dnstm/internal/system"
 )
 
+// Default certificate file names inside a tunnel directory.
+const (
+	CertFile = "cert.pem"
+	KeyFile  = "key.pem"
+)
+
 // CertInfo holds certificate information.
 type CertInfo struct {
 	CertPath    string
@@ -27,10 +34,31 @@ type CertInfo struct {
 }
 
 // GetOrCreateInDir returns existing certificate info from dir, or generates a new one.
+//
+// An existing key.pem is never overwritten: if the certificate is missing or
+// unreadable, a new certificate is issued for the existing key. A key.pem that
+// cannot be parsed is an error rather than being replaced.
 func GetOrCreateInDir(dir, domain string) (*CertInfo, error) {
 	info := GetFromDir(dir)
 	if info != nil && info.Fingerprint != "" {
 		return info, nil
+	}
+
+	certPath := filepath.Join(dir, CertFile)
+	keyPath := filepath.Join(dir, KeyFile)
+	if _, err := os.Stat(keyPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("failed to check existing key: %w", err)
+	} else if err == nil {
+		key, err := readECPrivateKey(keyPath)
+		if err != nil {
+			return nil, fmt.Errorf("%w (refusing to overwrite the existing key)", err)
+		}
+		fingerprint, err := issueCertificate(certPath, key, domain)
+		if err != nil {
+			return nil, err
+		}
+		chownCertFiles(certPath, keyPath)
+		return &CertInfo{CertPath: certPath, KeyPath: keyPath, Fingerprint: fingerprint}, nil
 	}
 
 	return GenerateInDir(dir, domain)
@@ -38,8 +66,8 @@ func GetOrCreateInDir(dir, domain string) (*CertInfo, error) {
 
 // GetFromDir reads existing cert info from dir, returns nil if not found.
 func GetFromDir(dir string) *CertInfo {
-	certPath := filepath.Join(dir, "cert.pem")
-	keyPath := filepath.Join(dir, "key.pem")
+	certPath := filepath.Join(dir, CertFile)
+	keyPath := filepath.Join(dir, KeyFile)
 
 	if !CertsExist(certPath, keyPath) {
 		return nil
@@ -59,8 +87,8 @@ func GetFromDir(dir string) *CertInfo {
 
 // GenerateInDir generates a certificate into dir/cert.pem and dir/key.pem.
 func GenerateInDir(dir, domain string) (*CertInfo, error) {
-	certPath := filepath.Join(dir, "cert.pem")
-	keyPath := filepath.Join(dir, "key.pem")
+	certPath := filepath.Join(dir, CertFile)
+	keyPath := filepath.Join(dir, KeyFile)
 
 	fingerprint, err := GenerateCertificate(certPath, keyPath, domain)
 	if err != nil {
@@ -74,19 +102,37 @@ func GenerateInDir(dir, domain string) (*CertInfo, error) {
 	}, nil
 }
 
-// GenerateCertificate creates a self-signed ECDSA P-256 certificate.
+// GenerateCertificate creates a new ECDSA P-256 key and a self-signed
+// certificate for it.
 func GenerateCertificate(certPath, keyPath, domain string) (fingerprint string, err error) {
 	if err := os.MkdirAll(filepath.Dir(certPath), 0750); err != nil {
 		return "", fmt.Errorf("failed to create cert directory: %w", err)
 	}
 
-	// Generate ECDSA P-256 private key
 	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return "", fmt.Errorf("failed to generate private key: %w", err)
 	}
+	keyDER, err := x509.MarshalECPrivateKey(privateKey)
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal private key: %w", err)
+	}
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+	if err := os.WriteFile(keyPath, keyPEM, 0600); err != nil {
+		return "", fmt.Errorf("failed to write private key: %w", err)
+	}
 
-	// Create certificate template
+	fingerprint, err = issueCertificate(certPath, privateKey, domain)
+	if err != nil {
+		return "", err
+	}
+	chownCertFiles(certPath, keyPath)
+	return fingerprint, nil
+}
+
+// issueCertificate writes a self-signed certificate for key to certPath and
+// returns its SHA-256 fingerprint.
+func issueCertificate(certPath string, key *ecdsa.PrivateKey, domain string) (string, error) {
 	serialNumber, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
 	if err != nil {
 		return "", fmt.Errorf("failed to generate serial number: %w", err)
@@ -106,57 +152,51 @@ func GenerateCertificate(certPath, keyPath, domain string) (fingerprint string, 
 		DNSNames:              []string{domain},
 	}
 
-	// Create self-signed certificate
-	certDER, err := x509.CreateCertificate(rand.Reader, &template, &template, &privateKey.PublicKey, privateKey)
+	certDER, err := x509.CreateCertificate(rand.Reader, &template, &template, &key.PublicKey, key)
 	if err != nil {
 		return "", fmt.Errorf("failed to create certificate: %w", err)
 	}
 
-	// Calculate SHA256 fingerprint
-	hash := sha256.Sum256(certDER)
-	fingerprint = hex.EncodeToString(hash[:])
-
-	// Encode certificate to PEM
-	certPEM := pem.EncodeToMemory(&pem.Block{
-		Type:  "CERTIFICATE",
-		Bytes: certDER,
-	})
-
-	// Encode private key to PEM
-	keyDER, err := x509.MarshalECPrivateKey(privateKey)
-	if err != nil {
-		return "", fmt.Errorf("failed to marshal private key: %w", err)
-	}
-
-	keyPEM := pem.EncodeToMemory(&pem.Block{
-		Type:  "EC PRIVATE KEY",
-		Bytes: keyDER,
-	})
-
-	// Write certificate file
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER})
 	if err := os.WriteFile(certPath, certPEM, 0644); err != nil {
 		return "", fmt.Errorf("failed to write certificate: %w", err)
 	}
 
-	// Write key file
-	if err := os.WriteFile(keyPath, keyPEM, 0600); err != nil {
-		return "", fmt.Errorf("failed to write private key: %w", err)
-	}
+	hash := sha256.Sum256(certDER)
+	return hex.EncodeToString(hash[:]), nil
+}
 
-	// Set ownership to dnstm user so the service can read the certs
-	if err := system.ChownToDnstm(certPath); err != nil {
-		// Non-fatal: log but continue (user might not exist yet)
-		_ = err
+// readECPrivateKey reads a PEM-encoded ECDSA private key (SEC 1 or PKCS #8).
+func readECPrivateKey(path string) (*ecdsa.PrivateKey, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
 	}
-	if err := system.ChownToDnstm(keyPath); err != nil {
-		_ = err
+	block, _ := pem.Decode(data)
+	if block == nil {
+		return nil, fmt.Errorf("invalid private key in %s: no PEM block", path)
 	}
-	// Also chown the directory
-	if err := system.ChownToDnstm(filepath.Dir(certPath)); err != nil {
-		_ = err
+	if key, err := x509.ParseECPrivateKey(block.Bytes); err == nil {
+		return key, nil
 	}
+	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("invalid private key in %s: %w", path, err)
+	}
+	key, ok := parsed.(*ecdsa.PrivateKey)
+	if !ok {
+		return nil, fmt.Errorf("invalid private key in %s: not an ECDSA key", path)
+	}
+	return key, nil
+}
 
-	return fingerprint, nil
+// chownCertFiles hands the certificate, key and their directory to the dnstm
+// user so the service can read them. Failure is tolerated: the user may not
+// exist yet (for example in tests).
+func chownCertFiles(certPath, keyPath string) {
+	for _, p := range []string{certPath, keyPath, filepath.Dir(certPath)} {
+		_ = system.ChownToDnstm(p)
+	}
 }
 
 // ReadCertificateFingerprint reads a certificate and returns its SHA256 fingerprint.

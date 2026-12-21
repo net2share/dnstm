@@ -3,7 +3,6 @@ package clientcfg
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/keys"
@@ -31,39 +30,24 @@ func Generate(tunnel *config.TunnelConfig, backend *config.BackendConfig, opts G
 	cfg.Transport.Type = string(tunnel.Transport)
 	cfg.Transport.Domain = tunnel.Domain
 
-	tunnelDir := filepath.Join(config.TunnelsDir, tunnel.Tag)
-
 	switch tunnel.Transport {
 	case config.TransportSlipstream:
 		if !opts.NoCert {
-			certPath := filepath.Join(tunnelDir, "cert.pem")
-			if tunnel.Slipstream != nil && tunnel.Slipstream.Cert != "" {
-				certPath = tunnel.Slipstream.Cert
-			}
-			certPEM, err := os.ReadFile(certPath)
+			certPEM, err := os.ReadFile(tunnel.CertPath())
 			if err != nil {
 				return nil, fmt.Errorf("failed to read certificate: %w", err)
 			}
 			cfg.Transport.Cert = string(certPEM)
 		}
 
-	case config.TransportDNSTT:
-		pubKeyPath := filepath.Join(tunnelDir, "server.pub")
-		pubKey, err := keys.ReadPublicKey(pubKeyPath)
+	case config.TransportDNSTT, config.TransportVayDNS:
+		pubKey, err := keys.PublicKeyForFile(tunnel.PrivateKeyPath())
 		if err != nil {
 			return nil, fmt.Errorf("failed to read public key: %w", err)
 		}
 		cfg.Transport.PubKey = pubKey
 
-	case config.TransportVayDNS:
-		pubKeyPath := filepath.Join(tunnelDir, "server.pub")
-		pubKey, err := keys.ReadPublicKey(pubKeyPath)
-		if err != nil {
-			return nil, fmt.Errorf("failed to read public key: %w", err)
-		}
-		cfg.Transport.PubKey = pubKey
-
-		if tunnel.VayDNS != nil {
+		if tunnel.Transport == config.TransportVayDNS && tunnel.VayDNS != nil {
 			cfg.Transport.DnsttCompat = tunnel.VayDNS.DnsttCompat
 			cfg.Transport.ClientIDSize = tunnel.VayDNS.VayDNSClientIDSizeForFlag()
 			cfg.Transport.IdleTimeout = tunnel.VayDNS.ResolvedVayDNSIdleTimeout()

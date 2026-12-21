@@ -395,6 +395,9 @@ sudo dnstm config export -o backup.json
 # Validate before deploying
 dnstm config validate backup.json
 
-# Load on another server
+# Restore on this server (existing keys are reused)
+sudo dnstm config load backup.json
+
+# Load on another server (keys are generated there; re-share client configs)
 sudo dnstm config load backup.json
 ```

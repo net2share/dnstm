@@ -389,13 +389,19 @@ The `config load` command provides a quick way to deploy a complete configuratio
 
 ### Behavior
 
-1. **Cleanup**: Existing tunnel services are stopped and removed
-2. **Validation**: Config file is validated before applying
-3. **Crypto Material**:
-   - If cert/key paths are provided, they are validated (must exist and be readable by dnstm user)
-   - If no paths provided, certificates (Slipstream) or keys (DNSTT) are auto-generated
-4. **Services**: Tunnel services are created and the router is started automatically
-5. **Output**: Displays connection info (fingerprints/public keys) and file paths
+Loading replaces the running setup with the file's configuration:
+
+1. **Validation**: Defaults are applied and the config is validated. User-provided key files must exist and be readable by the dnstm user. Nothing on the system changes if this fails.
+2. **Crypto material**: dnstm manages `server.key` (DNSTT/VayDNS) or `cert.pem` and `key.pem` (Slipstream) in `/etc/dnstm/tunnels/<tag>/`.
+   - Existing keys there are reused, so clients of tunnels that keep their tag keep working. An existing private key is never overwritten.
+   - Missing keys are generated (for example, when loading on another server).
+   - Any other path is user-provided: it is used as-is and never created or replaced. It is deleted only if it lies inside the key directory of a tunnel removed from the config (see Cleanup).
+3. **Services**: Units of tunnels not in the file are removed, the config and units are written, and the router is started.
+4. **Rollback**: If applying fails, or a service (including microsocks, if it was running before) does not stay running for a few seconds after starting, the previous config file, unit files, generated tunnel files and service states are restored. Interrupts (Ctrl-C) and a dropped terminal are ignored during this phase.
+5. **Cleanup**: After a successful load, key directories of tunnels removed from the config are deleted, unless a configured tunnel still uses a file in them.
+6. **Output**: Displays connection info (fingerprints/public keys) and file paths
+
+To rotate a tunnel's keys, remove the tunnel and add it again.
 
 ### Example Workflow
 

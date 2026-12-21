@@ -118,9 +118,12 @@ func SuggestSimilarTags(baseTag string, cfg *config.Config, count int) []string 
 	return suggestions
 }
 
+// ServicePrefix is the prefix of every dnstm systemd unit name.
+const ServicePrefix = "dnstm-"
+
 // GetServiceName returns the systemd service name for a tunnel.
 func GetServiceName(tag string) string {
-	return "dnstm-" + tag
+	return ServicePrefix + tag
 }
 
 // GenerateUniqueTunnelTag generates a unique tag that doesn't conflict with existing tunnels.

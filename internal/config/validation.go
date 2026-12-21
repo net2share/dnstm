@@ -408,6 +408,9 @@ func validateKeyPaths(t *TunnelConfig) error {
 	switch t.Transport {
 	case TransportSlipstream:
 		if t.Slipstream != nil {
+			if (t.Slipstream.Cert == "") != (t.Slipstream.Key == "") {
+				return fmt.Errorf("set both slipstream.cert and slipstream.key, or neither")
+			}
 			paths = map[string]string{"slipstream.cert": t.Slipstream.Cert, "slipstream.key": t.Slipstream.Key}
 		}
 	case TransportDNSTT:
