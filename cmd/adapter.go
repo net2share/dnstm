@@ -79,9 +79,61 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 		cmd.Flags().BoolP(action.Confirm.ForceFlag, "f", false, "Skip confirmation")
 	}
 
-	// Submenus have no RunE — Cobra shows help/usage automatically
+	// A submenu shows its help, or with "help <command>" that command's;
+	// anything else after it must be one of its commands. (Cobra would show
+	// the help and exit 0 for a typo.)
 	if action.IsSubmenu {
+		cmd.DisableFlagsInUseLine = true
+		cmd.ValidArgsFunction = func(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+			if len(args) == 1 && args[0] == "help" {
+				var names []cobra.Completion
+				for _, c := range cmd.Commands() {
+					if c.IsAvailableCommand() {
+						names = append(names, c.Name())
+					}
+				}
+				return names, cobra.ShellCompDirectiveNoFileComp
+			}
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		cmd.Args = func(cmd *cobra.Command, args []string) error {
+			_, err := submenuHelpTarget(cmd, args)
+			return err
+		}
+		cmd.RunE = func(cmd *cobra.Command, args []string) error {
+			target, err := submenuHelpTarget(cmd, args)
+			if err != nil {
+				return err
+			}
+			target.InitDefaultHelpFlag() // cobra adds -h only to a command it runs
+			return target.Help()
+		}
 		return cmd
+	}
+
+	// Positional arguments are only those the usage line names; anything
+	// else (such as a tag without --tag) is an error rather than ignored.
+	_, maxArgs := positionalArgs(action.Use)
+	choices := argChoices(action.Use)
+	cmd.ValidArgsFunction = func(_ *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+		switch {
+		case len(args) >= maxArgs:
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		case len(choices) > 0:
+			return choices, cobra.ShellCompDirectiveNoFileComp
+		default:
+			return nil, cobra.ShellCompDirectiveDefault // a file
+		}
+	}
+	cmd.Args = func(cmd *cobra.Command, args []string) error {
+		if len(args) <= maxArgs {
+			return nil // a missing required one is reported by the handler
+		}
+		hint := ""
+		if cmd.Flags().Lookup("tag") != nil {
+			hint = " (name the tunnel or backend with --tag/-t)"
+		}
+		return fmt.Errorf("unexpected argument %q for %q%s", args[maxArgs], cmd.CommandPath(), hint)
 	}
 
 	// Set up the run function
@@ -246,4 +298,70 @@ func checkFlagValue(ctx *actions.Context, input actions.InputField) error {
 		}
 	}
 	return nil
+}
+
+// positionalArgs counts the positional arguments a command's usage line
+// names: "<name>" is required, "[name]" optional.
+func positionalArgs(use string) (required, total int) {
+	fields := strings.Fields(use)
+	for _, f := range fields[min(1, len(fields)):] {
+		switch {
+		case strings.HasPrefix(f, "<"):
+			required++
+			total++
+		case strings.HasPrefix(f, "["):
+			total++
+		}
+	}
+	return required, total
+}
+
+// submenuHelpTarget returns the command whose help a submenu invoked with
+// args shows: the submenu itself, or with "help <command>" that command.
+func submenuHelpTarget(cmd *cobra.Command, args []string) (*cobra.Command, error) {
+	if len(args) == 0 {
+		return cmd, nil
+	}
+	name, rest := args[0], args[1:]
+	if name == "help" {
+		if len(rest) == 0 || (len(rest) == 1 && rest[0] == "help") {
+			return cmd, nil
+		}
+		name, rest = rest[0], rest[1:]
+		for _, c := range cmd.Commands() {
+			if c.Name() == name || c.HasAlias(name) {
+				if len(rest) > 0 {
+					return nil, fmt.Errorf("unexpected argument %q for %q", rest[0], cmd.CommandPath()+" help")
+				}
+				return c, nil
+			}
+		}
+	}
+	return nil, fmt.Errorf("unknown command %q for %q%s", name, cmd.CommandPath(), suggestionsFor(cmd, name))
+}
+
+// argChoices returns the values a usage line lists for its argument, as in
+// "mode [single|multi]".
+func argChoices(use string) []cobra.Completion {
+	fields := strings.Fields(use)
+	if len(fields) < 2 {
+		return nil
+	}
+	arg := strings.Trim(fields[1], "[]<>")
+	if !strings.Contains(arg, "|") {
+		return nil
+	}
+	return strings.Split(arg, "|")
+}
+
+// suggestionsFor formats cobra's suggestions for a mistyped subcommand.
+func suggestionsFor(cmd *cobra.Command, typed string) string {
+	if cmd.SuggestionsMinimumDistance <= 0 {
+		cmd.SuggestionsMinimumDistance = 2 // cobra's default for its own suggestions
+	}
+	s := cmd.SuggestionsFor(typed)
+	if len(s) == 0 {
+		return ""
+	}
+	return "\n\nDid you mean this?\n\t" + strings.Join(s, "\n\t")
 }

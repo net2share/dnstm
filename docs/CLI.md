@@ -10,7 +10,7 @@ Run without arguments for the interactive menu:
 sudo dnstm
 ```
 
-Every other command runs without prompts, except `ssh-users`, which opens the interactive SSH user manager. Group commands (`dnstm tunnel`, `dnstm backend`, `dnstm router`, `dnstm config`) list their subcommands. Commands that remove things (`tunnel remove`, `backend remove`, `uninstall`) need `--force`. `update` without `--force` only lists the available updates.
+Every other command runs without prompts, except `ssh-users`, which opens the interactive SSH user manager. Group commands (`dnstm tunnel`, `dnstm backend`, `dnstm router`, `dnstm config`) list their subcommands. A mistyped subcommand, or an argument a command does not take (such as a tag without `--tag`), is an error. Boolean flags take no separate value: `--force` or `--force=true`, not `--force true`. Commands that remove things (`tunnel remove`, `backend remove`, `uninstall`) need `--force`. `update` without `--force` only lists the available updates.
 
 A missing required flag or argument is an error.
 
