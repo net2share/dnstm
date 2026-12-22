@@ -67,7 +67,7 @@ func HandleUpdate(ctx *actions.Context) error {
 	if !report.HasUpdates() {
 		// Not "up to date": scripts must be able to tell the two apart.
 		if checkFailed {
-			return failProgress(ctx, errors.New("could not check for updates"))
+			return failProgress(ctx, errors.New("could not check for a new dnstm release"))
 		}
 		ctx.Output.Status("Everything is up to date")
 		if ctx.IsInteractive {
