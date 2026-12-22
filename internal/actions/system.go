@@ -75,12 +75,12 @@ func init() {
 			},
 			{
 				Name:  "self",
-				Label: "Only update dnstm",
+				Label: "Only update dnstm (not with --binaries)",
 				Type:  InputTypeBool,
 			},
 			{
 				Name:  "binaries",
-				Label: "Only update transport binaries",
+				Label: "Only update transport binaries (not with --self)",
 				Type:  InputTypeBool,
 			},
 			{

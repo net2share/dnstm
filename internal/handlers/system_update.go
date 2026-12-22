@@ -169,6 +169,9 @@ func HandleUpdate(ctx *actions.Context) error {
 	release()
 
 	if err := errors.Join(errs...); err != nil {
+		if checkFailed {
+			ctx.Output.Warning("The check was incomplete too: " + incompleteCheck(report))
+		}
 		if selfUpdated {
 			ctx.Output.Info(fmt.Sprintf("dnstm itself was updated to %s; restart it to use the new version", report.DnstmUpdate.Latest))
 		}
@@ -180,7 +183,7 @@ func HandleUpdate(ctx *actions.Context) error {
 
 	if checkFailed {
 		ctx.Output.Warning("The updates found were installed, but the check was incomplete: " +
-			strings.Join(report.Warnings, "; ") + ". Run 'dnstm update' again later")
+			incompleteCheck(report) + ". Run 'dnstm update' again later")
 	} else {
 		ctx.Output.Success("Update completed successfully")
 	}
@@ -200,6 +203,15 @@ func HandleUpdate(ctx *actions.Context) error {
 		ctx.Output.EndProgress()
 	}
 	return nil
+}
+
+// incompleteCheck joins the report's warnings into one clause.
+func incompleteCheck(report *updater.UpdateReport) string {
+	s := strings.Join(report.Warnings, "; ")
+	if s != "" {
+		s = strings.ToLower(s[:1]) + s[1:]
+	}
+	return s
 }
 
 // newPinsNote says that the binary versions listed are this version's pins.
