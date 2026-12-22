@@ -152,6 +152,9 @@ var (
 	// errSSHTimeout means the SSH server answered but did not finish the
 	// login in time.
 	errSSHTimeout = errors.New("the SSH server did not finish the login in time")
+	// errSSHPartial means the SSH server accepted the credential but wants
+	// another login method as well.
+	errSSHPartial = errors.New("the SSH server wants another login method as well")
 )
 
 // sshProbeTimeout bounds the whole credential check: connecting, the SSH
@@ -209,6 +212,19 @@ func validateSSHAuth(addr, user string, cred sshCredential) error {
 	c, chans, reqs, err := ssh.NewClientConn(conn, addr, &ssh.ClientConfig{
 		User: user,
 		Auth: cred(func() { tried.Store(true) }),
+		// One refused attempt is the answer: a password refused as a
+		// password is not sent again through keyboard-interactive.
+		AuthCallback: func(ac *ssh.ClientAuthContext) (ssh.AuthMethod, error) {
+			if len(ac.PartialSuccessMethods) > 0 {
+				return nil, errSSHPartial
+			}
+			for _, m := range ac.TriedMethods {
+				if m != "none" {
+					return nil, errSSHAuth
+				}
+			}
+			return nil, nil
+		},
 		HostKeyCallback: func(string, net.Addr, ssh.PublicKey) error {
 			answered.Store(true)
 			return nil
@@ -220,6 +236,10 @@ func validateSSHAuth(addr, user string, cred sshCredential) error {
 			return fmt.Errorf("%w: %v", errSSHConnect, err)
 		case errors.Is(err, os.ErrDeadlineExceeded):
 			return errSSHTimeout
+		case errors.Is(err, errSSHPartial):
+			return errSSHPartial
+		case errors.Is(err, errSSHAuth):
+			return errSSHAuth
 		case !tried.Load():
 			return errSSHMethod
 		case strings.Contains(err.Error(), "unable to authenticate"):
@@ -241,6 +261,11 @@ func sshCheckError(addr, user, kind string, otherGiven bool, err error, refusedH
 		return actions.NewActionError(
 			fmt.Sprintf("could not check the SSH credentials: %v", err),
 			fmt.Sprintf("Check that an SSH server is running at %s (the ssh backend's address)", addr),
+		)
+	case errors.Is(err, errSSHPartial):
+		return actions.NewActionError(
+			fmt.Sprintf("the SSH server accepted the %s for '%s' but wants another login method as well", kind, user),
+			"dnstm checks one login method at a time, so it cannot check this user",
 		)
 	case errors.Is(err, errSSHTimeout):
 		return actions.NewActionError(

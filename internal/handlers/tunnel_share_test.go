@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -157,6 +158,7 @@ func TestSSHCheckError(t *testing.T) {
 		{errSSHMethod, "does not accept password login for 'u'"},
 		{fmt.Errorf("%w: refused", errSSHConnect), "could not check the SSH credentials: no SSH session could be set up: refused"},
 		{errSSHTimeout, "did not finish the login in time"},
+		{errSSHPartial, "wants another login method as well"},
 	} {
 		if got := sshCheckError("a:22", "u", "password", false, c.err, "hint").Error(); !strings.Contains(got, c.want) {
 			t.Errorf("%v: got %q, want %q", c.err, got, c.want)
@@ -197,7 +199,27 @@ func TestValidateSSHAuth_KeyboardInteractiveAndPartial(t *testing.T) {
 			}}
 		}
 	})
-	if err := validateSSHPassword(both, "u", "good"); errors.Is(err, errSSHMethod) || err == nil {
-		t.Errorf("password then key: %v, want a failed login", err)
+	if err := validateSSHPassword(both, "u", "good"); !errors.Is(err, errSSHPartial) {
+		t.Errorf("password then key: %v, want errSSHPartial", err)
+	}
+
+	// A server that offers password and keyboard-interactive: a wrong
+	// password is one failed login, not two.
+	var attempts atomic.Int32
+	pwAndKI := sshTestServerCfg(t, func(cfg *ssh.ServerConfig) {
+		cfg.PasswordCallback = func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) {
+			attempts.Add(1)
+			return nil, errors.New("no")
+		}
+		cfg.KeyboardInteractiveCallback = func(_ ssh.ConnMetadata, c ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+			attempts.Add(1)
+			return nil, errors.New("no")
+		}
+	})
+	if err := validateSSHPassword(pwAndKI, "u", "bad"); !errors.Is(err, errSSHAuth) {
+		t.Errorf("password and keyboard-interactive, bad password: %v, want errSSHAuth", err)
+	}
+	if n := attempts.Load(); n != 1 {
+		t.Errorf("a wrong password was tried %d times, want 1", n)
 	}
 }
