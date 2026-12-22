@@ -53,10 +53,12 @@ func init() {
 
 	// Register all action-based commands
 	RegisterActionsWithRoot(rootCmd)
+	rootCmd.SetHelpCommand(newHelpCommand())
 }
 
 // Execute runs the root command.
 func Execute() {
+	rootCmd.SetArgs(joinBoolValues(rootCmd, os.Args[1:]))
 	err := rootCmd.Execute()
 	// A signal held while services were changing takes effect now that the
 	// command has reported its result.

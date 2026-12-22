@@ -27,9 +27,10 @@ func init() {
 		RequiresRoot: true,
 		Inputs: []InputField{
 			{
-				Name:  "force",
-				Label: "Force reinstall if already installed",
-				Type:  InputTypeBool,
+				Name:      "force",
+				Label:     "Force reinstall if already installed",
+				Type:      InputTypeBool,
+				ShortFlag: 'f',
 			},
 			{
 				Name:      "mode",
@@ -67,9 +68,10 @@ func init() {
 		RequiresInstalled: true,
 		Inputs: []InputField{
 			{
-				Name:  "force",
-				Label: "Install the updates (without it, only list them)",
-				Type:  InputTypeBool,
+				Name:      "force",
+				Label:     "Install the updates (without it, only list them)",
+				Type:      InputTypeBool,
+				ShortFlag: 'f',
 			},
 			{
 				Name:  "self",

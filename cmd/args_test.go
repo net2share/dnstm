@@ -13,6 +13,7 @@ import (
 func testRoot() (*cobra.Command, *string) {
 	root := &cobra.Command{Use: "dnstm", SilenceErrors: true, SilenceUsage: true}
 	RegisterActionsWithRoot(root)
+	root.SetHelpCommand(newHelpCommand())
 	ran := new(string)
 	var stub func(*cobra.Command)
 	stub = func(c *cobra.Command) {
@@ -48,6 +49,11 @@ func TestCommandArgs(t *testing.T) {
 		{[]string{"tunnel", "lst"}, "", "Did you mean this?\n\tlist"},
 		{[]string{"tunnel", "help", "lst"}, "", `unknown command "lst" for "dnstm tunnel"`},
 		{[]string{"tunnel", "help", "list", "x"}, "", `unexpected argument "x"`},
+		{[]string{"tunnel", "help", "status", "-t", "x"}, "", ""},
+		{[]string{"tunnel", "help", "status", "--bogus"}, "", "unknown flag: --bogus"},
+		{[]string{"tunnel", "help", "help", "list"}, "", `unexpected argument "help" for "dnstm tunnel help"`},
+		{[]string{"tunnel", "--bogus"}, "", "unknown flag: --bogus"},
+		{[]string{"tunnel", "-h"}, "", ""},
 		{[]string{"tunnel", "lst", "--help"}, "", ""},
 		{[]string{"tunnel", "list"}, "dnstm tunnel list", ""},
 		{[]string{"tunnel", "list", "extra"}, "", `unexpected argument "extra"`},
@@ -61,13 +67,22 @@ func TestCommandArgs(t *testing.T) {
 		{[]string{"router", "mode", "multi"}, "dnstm router mode", ""},
 		{[]string{"router", "mode", "multi", "x"}, "", `unexpected argument "x"`},
 		{[]string{"install", "now"}, "", `unexpected argument "now"`},
-		{[]string{"update", "--force", "true"}, "", `unexpected argument "true"`},
+		{[]string{"update", "--force", "true"}, "dnstm update", ""},
+		{[]string{"update", "--force", "yes"}, "", `unexpected argument "yes"`},
+		{[]string{"update", "--", "--force", "true"}, "", `unexpected argument "--force"`},
+		{[]string{"help", "tunnel", "status"}, "", ""},
+		{[]string{"help", "tunnel", "status", "-t", "x"}, "", ""},
+		{[]string{"help", "tunnel", "status", "--bogus"}, "", "unknown flag: --bogus"},
+		{[]string{"help", "bogus"}, "", `unknown command "bogus" for "dnstm"`},
+		{[]string{"help", "tunnel", "lst"}, "", "Did you mean this?\n\tlist"},
+		{[]string{"help", "tunnel", "help", "list"}, "", `unexpected argument "help"`},
+		{[]string{"help", "tunnel", "list", "x"}, "", `unexpected argument "x"`},
 		{[]string{"ssh-users", "x"}, "", `unexpected argument "x"`},
 	}
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
 			root, ran := testRoot()
-			root.SetArgs(tt.args)
+			root.SetArgs(joinBoolValues(root, tt.args))
 			err := root.Execute()
 			switch {
 			case tt.wantErr == "" && err != nil:
@@ -157,6 +172,46 @@ func TestPositionalArgs(t *testing.T) {
 		r, n := positionalArgs(use)
 		if r != want[0] || n != want[1] {
 			t.Errorf("positionalArgs(%q) = %d, %d, want %d, %d", use, r, n, want[0], want[1])
+		}
+	}
+}
+
+// A boolean flag takes "true" or "false" as its own word; nothing else
+// changes, including another flag's value that looks like one.
+func TestJoinBoolValues(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"update --force true", "update --force=true"},
+		{"update --force FALSE --binaries", "update --force=false --binaries"},
+		{"update -f false", "update -f=false"},
+		{"update --force", "update --force"},
+		{"update --force yes", "update --force yes"},
+		{"update --force=true", "update --force=true"},
+		{"update -- --force true", "update -- --force true"},
+		{"tunnel remove -t true -f false", "tunnel remove -t true -f=false"},
+		{"tunnel remove -t --force true", "tunnel remove -t --force true"},
+		{"tunnel remove -ft x", "tunnel remove -ft x"},
+		{"tunnel share -t x --no-cert TRUE --readable false", "tunnel share -t x --no-cert=true --readable=false"},
+		{"tunnel status -t x true", "tunnel status -t x true"},
+		{"install --force false --mode multi", "install --force=false --mode multi"},
+		{"__complete update --force true", "__complete update --force true"},
+		{"bogus --force true", "bogus --force true"},
+	}
+	for _, tt := range tests {
+		root, _ := testRoot()
+		if got := strings.Join(joinBoolValues(root, strings.Fields(tt.in)), " "); got != tt.want {
+			t.Errorf("%s: got %q, want %q", tt.in, got, tt.want)
+		}
+	}
+
+	// The joined value is what the command sees.
+	for in, want := range map[string]bool{"update --force true": true, "update --force false": false, "update -f false": false, "update -f": true} {
+		root, _ := testRoot()
+		var got bool
+		upd, _, _ := root.Find([]string{"update"})
+		upd.RunE = func(c *cobra.Command, _ []string) error { got, _ = c.Flags().GetBool("force"); return nil }
+		root.SetArgs(joinBoolValues(root, strings.Fields(in)))
+		if err := root.Execute(); err != nil || got != want {
+			t.Errorf("%s: force=%v, err=%v; want %v", in, got, err, want)
 		}
 	}
 }
