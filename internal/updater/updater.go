@@ -3,13 +3,16 @@ package updater
 import (
 	"errors"
 	"fmt"
+	"os"
 	"runtime"
 	"slices"
+	"strings"
 
 	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/dnsrouter"
 	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/service"
+	"github.com/net2share/dnstm/internal/syscmd"
 	"github.com/net2share/go-corelib/binman"
 )
 
@@ -168,6 +171,11 @@ func InstallBinaryUpdates(updates []BinaryUpdate, statusFn StatusFunc) (affected
 		if err := manifest.Save(); err != nil && saveErr == nil {
 			saveErr = fmt.Errorf("failed to save the version manifest: %w", err)
 		}
+		if update.Binary == binary.BinarySSHTunUser {
+			if err := RefreshSSHTunUser(statusFn); err != nil {
+				errs = append(errs, err)
+			}
+		}
 		for _, name := range update.AffectedServices {
 			if !slices.Contains(affected, name) {
 				affected = append(affected, name)
@@ -175,6 +183,36 @@ func InstallBinaryUpdates(updates []BinaryUpdate, statusFn StatusFunc) (affected
 		}
 	}
 	return affected, errors.Join(append(errs, saveErr)...)
+}
+
+// RefreshSSHTunUser has the sshtun-user dnstm just installed bring the sshd
+// configuration and users it set up to its own version, as its installer
+// does after an update. On a server where sshtun-user never configured sshd
+// it changes nothing.
+func RefreshSSHTunUser(statusFn StatusFunc) error {
+	path := binary.NewDefaultManager().InstalledPath(binary.BinarySSHTunUser)
+	// Its output goes to a file, not a pipe, and it runs in its own process
+	// group: if dnstm is interrupted, it still reloads sshd and repairs the
+	// users. Writing to a pipe dnstm no longer reads would kill it.
+	out, err := os.CreateTemp("", "dnstm-sshtun-user-*.log")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(out.Name())
+	defer out.Close()
+	cmd := syscmd.Command(path, "configure", "--refresh")
+	cmd.Stdout, cmd.Stderr = out, out
+	runErr := cmd.Run()
+	output, _ := os.ReadFile(out.Name())
+	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
+		if line != "" {
+			status(statusFn, "sshtun-user: %s", line)
+		}
+	}
+	if runErr != nil {
+		return fmt.Errorf("sshtun-user was updated, but could not bring its sshd configuration up to date (%v); fix the cause, then run 'sshtun-user configure --refresh'", runErr)
+	}
+	return nil
 }
 
 func status(statusFn StatusFunc, format string, args ...any) {

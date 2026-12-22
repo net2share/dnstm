@@ -310,7 +310,7 @@ func runNewBinaryUpdate(ctx *actions.Context) error {
 		}
 	})
 	if err := cmd.Wait(); err != nil {
-		return fmt.Errorf("the new version's binary update failed (%v): see its output above, then run 'dnstm update' again", err)
+		return fmt.Errorf("the new version's binary update failed (%v): do what its output above says; for a failed download, run 'dnstm update' again", err)
 	}
 	return nil
 }

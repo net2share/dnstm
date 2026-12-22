@@ -301,9 +301,10 @@ dnstm update --binaries                # Only transport binaries (add --force to
 The update process:
 
 - Checks GitHub for a newer dnstm release, verifies it against the release's SHA-256 checksum and replaces `/usr/local/bin/dnstm`; a running DNS router and SOCKS proxy are restarted on the new binary
-- Compares installed transport binaries with the versions dnstm pins and installs newer ones the same way, verified where the project publishes checksums. After updating itself, dnstm has the new version do this, so the new release's pins apply; a binary missing from disk is installed too
+- Compares installed transport binaries with the versions dnstm pins and installs newer ones the same way, each verified against its release's checksums. After updating itself, dnstm has the new version do this, so the new release's pins apply; a binary missing from disk is installed too
 - Services keep running while files download; each new file replaces the old one in a single step, and only running services that use an updated binary are restarted
 - A failed download or checksum leaves the installed binary and its services untouched
+- After installing a new sshtun-user, update (and install) runs `sshtun-user configure --refresh`. On a server where sshtun-user configured sshd, this applies its new sshd rules, reloads sshd and repairs users left in both tunnel groups; if it fails, update keeps the new binary, reports the error and exits non-zero
 
 ## Uninstall
 
