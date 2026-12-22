@@ -65,11 +65,11 @@ func HandleUpdate(ctx *actions.Context) error {
 	checkFailed := len(report.Warnings) > 0
 
 	if !report.HasUpdates() {
+		// Not "up to date": scripts must be able to tell the two apart.
 		if checkFailed {
-			ctx.Output.Warning("Could not check for updates")
-		} else {
-			ctx.Output.Status("Everything is up to date")
+			return failProgress(ctx, errors.New("could not check for updates"))
 		}
+		ctx.Output.Status("Everything is up to date")
 		if ctx.IsInteractive {
 			ctx.Output.EndProgress()
 		}
