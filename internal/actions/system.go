@@ -47,14 +47,15 @@ func init() {
 
 	// Register ssh-users action (TUI-only, hidden from CLI help)
 	Register(&Action{
-		ID:                ActionSSHUsers,
-		Use:               "ssh-users",
-		Short:             "Manage SSH tunnel users",
-		Long:              "Launch sshtun-user for managing SSH tunnel users and hardening",
-		MenuLabel:         "SSH Users",
-		Hidden:            true,
-		RequiresRoot:      true,
-		RequiresInstalled: true,
+		ID:           ActionSSHUsers,
+		Use:          "ssh-users",
+		Short:        "Manage SSH tunnel users",
+		Long:         "Launch sshtun-user for managing SSH tunnel users and hardening",
+		MenuLabel:    "SSH Users",
+		Hidden:       true,
+		RequiresRoot: true,
+		// It needs only sshtun-user, which its handler checks.
+		RequiresInstalled: false,
 	})
 
 	// Register update action
