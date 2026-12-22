@@ -107,3 +107,27 @@ func TestRegroup(t *testing.T) {
 		t.Errorf("files of another owner were regrouped: %v, %v", got, err)
 	}
 }
+
+func TestRegroupSymlinkedRootAndVanishedFiles(t *testing.T) {
+	real := t.TempDir()
+	os.WriteFile(filepath.Join(real, "a"), nil, 0600)
+	os.WriteFile(filepath.Join(real, "b"), nil, 0600)
+	link := filepath.Join(t.TempDir(), "dnstm")
+	os.Symlink(real, link)
+
+	var got []string
+	chown := func(p string, _, _ int) error {
+		got = append(got, filepath.Base(p))
+		if filepath.Base(p) == "a" {
+			os.Remove(filepath.Join(real, "b")) // removed while the walk runs
+		}
+		return nil
+	}
+	if err := regroup(link, os.Getuid(), os.Getgid(), 4242, chown); err != nil {
+		t.Fatalf("a file removed meanwhile failed the walk: %v", err)
+	}
+	// The walk follows the symlinked root, and skips the file removed meanwhile.
+	if want := []string{filepath.Base(real), "a"}; !slices.Equal(got, want) {
+		t.Errorf("regrouped %v, want %v", got, want)
+	}
+}
