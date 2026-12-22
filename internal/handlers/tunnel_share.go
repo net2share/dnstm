@@ -83,18 +83,8 @@ func HandleTunnelShare(ctx *actions.Context) error {
 			addr = GetDefaultSSHAddress()
 		}
 
-		if opts.Password != "" {
-			if err := validateSSHPassword(addr, opts.User, opts.Password); err != nil {
-				return sshCheckError(addr, opts.User, "password", opts.PrivateKey != "", err,
-					"Check the password and try again")
-			}
-		}
-
-		if opts.PrivateKey != "" {
-			if err := validateSSHKey(addr, opts.User, opts.PrivateKey); err != nil {
-				return sshCheckError(addr, opts.User, "key", opts.Password != "", err,
-					"Check the private key path and ensure its public key is in authorized_keys")
-			}
+		if err := checkSSHCredentials(addr, opts.User, opts.Password, opts.PrivateKey); err != nil {
+			return err
 		}
 	}
 
@@ -197,13 +187,79 @@ func keyCredential(signer ssh.Signer) sshCredential {
 	}
 }
 
+const (
+	passwordRefusedHint = "Check the password and try again"
+	keyRefusedHint      = "Check the private key path and ensure its public key is in authorized_keys"
+)
+
+// checkSSHCredentials logs in to the SSH server at addr as user, to check
+// the password and key (either may be empty) that share puts in the client
+// config.
+func checkSSHCredentials(addr, user, password, keyPath string) error {
+	if password != "" && keyPath != "" {
+		// An unreadable key is reported by its own check below.
+		if signer, err := loadSSHSigner(keyPath); err == nil {
+			if done, err := checkSSHPair(addr, user, password, signer); done {
+				return err
+			}
+		}
+	}
+	if password != "" {
+		if err := validateSSHPassword(addr, user, password); err != nil {
+			return sshCheckError(addr, user, "password", keyPath != "", err, passwordRefusedHint)
+		}
+	}
+	if keyPath != "" {
+		if err := validateSSHKey(addr, user, keyPath); err != nil {
+			return sshCheckError(addr, user, "key", password != "", err, keyRefusedHint)
+		}
+	}
+	return nil
+}
+
+// checkSSHPair logs in with the key and the password together, as a client
+// given both does, for a server that wants both (such as with
+// AuthenticationMethods publickey,password): each alone is then refused or
+// only partly accepted. done says the result settles the check: the server
+// accepted both, refused one, or could not be reached. Otherwise, such as
+// when the server accepted one alone, each is checked on its own.
+func checkSSHPair(addr, user, password string, signer ssh.Signer) (done bool, err error) {
+	both := func(tried func()) []ssh.AuthMethod {
+		return append(keyCredential(signer)(tried), passwordCredential(password)(tried)...)
+	}
+	partial, refused, err := sshLogin(addr, user, both, true)
+	switch {
+	case err == nil:
+		return partial, nil
+	case errors.Is(err, errSSHConnect), errors.Is(err, errSSHTimeout):
+		return true, sshCheckError(addr, user, "password", true, err, "")
+	case errors.Is(err, errSSHAuth) && refused != "":
+		if refused == "publickey" {
+			return true, sshCheckError(addr, user, "key", true, errSSHAuth, keyRefusedHint)
+		}
+		return true, sshCheckError(addr, user, "password", true, errSSHAuth, passwordRefusedHint)
+	}
+	return false, nil
+}
+
 // validateSSHAuth logs in at addr as user with cred and closes the session.
-// Its errors wrap errSSHAuth, errSSHMethod, errSSHTimeout or errSSHConnect.
+// Its errors wrap errSSHAuth, errSSHMethod, errSSHTimeout, errSSHPartial or
+// errSSHConnect.
 func validateSSHAuth(addr, user string, cred sshCredential) error {
+	_, _, err := sshLogin(addr, user, cred, false)
+	return err
+}
+
+// sshLogin logs in at addr as user with cred and closes the session. With
+// partialOK, a method the server accepts while wanting another as well is
+// not an error, and the login goes on with the rest of cred. It reports
+// whether the server accepted a method that way, and the method it refused
+// if the login failed on one.
+func sshLogin(addr, user string, cred sshCredential, partialOK bool) (partial bool, refused string, err error) {
 	deadline := time.Now().Add(sshProbeTimeout)
 	conn, err := (&net.Dialer{Deadline: deadline}).Dial("tcp", addr)
 	if err != nil {
-		return fmt.Errorf("%w: %v", errSSHConnect, err)
+		return false, "", fmt.Errorf("%w: %v", errSSHConnect, err)
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(deadline)
@@ -216,10 +272,14 @@ func validateSSHAuth(addr, user string, cred sshCredential) error {
 		// password is not sent again through keyboard-interactive.
 		AuthCallback: func(ac *ssh.ClientAuthContext) (ssh.AuthMethod, error) {
 			if len(ac.PartialSuccessMethods) > 0 {
-				return nil, errSSHPartial
+				partial = true
+				if !partialOK {
+					return nil, errSSHPartial
+				}
 			}
 			for _, m := range ac.TriedMethods {
 				if m != "none" {
+					refused = m
 					return nil, errSSHAuth
 				}
 			}
@@ -233,23 +293,23 @@ func validateSSHAuth(addr, user string, cred sshCredential) error {
 	if err != nil {
 		switch {
 		case !answered.Load():
-			return fmt.Errorf("%w: %v", errSSHConnect, err)
+			return partial, refused, fmt.Errorf("%w: %v", errSSHConnect, err)
 		case errors.Is(err, os.ErrDeadlineExceeded):
-			return errSSHTimeout
+			return partial, refused, errSSHTimeout
 		case errors.Is(err, errSSHPartial):
-			return errSSHPartial
+			return partial, refused, errSSHPartial
 		case errors.Is(err, errSSHAuth):
-			return errSSHAuth
+			return partial, refused, errSSHAuth
 		case !tried.Load():
-			return errSSHMethod
+			return partial, refused, errSSHMethod
 		case strings.Contains(err.Error(), "unable to authenticate"):
-			return errSSHAuth
+			return partial, refused, errSSHAuth
 		default: // a disconnect, such as after too many failures
-			return fmt.Errorf("%w: %v", errSSHAuth, err)
+			return partial, refused, fmt.Errorf("%w: %v", errSSHAuth, err)
 		}
 	}
 	ssh.NewClient(c, chans, reqs).Close()
-	return nil
+	return partial, "", nil
 }
 
 // sshCheckError reports a failed credential check for kind ("password" or
@@ -263,9 +323,13 @@ func sshCheckError(addr, user, kind string, otherGiven bool, err error, refusedH
 			fmt.Sprintf("Check that an SSH server is running at %s (the ssh backend's address)", addr),
 		)
 	case errors.Is(err, errSSHPartial):
+		hint := "Give both a password and a key, if the server wants both"
+		if otherGiven {
+			hint = "The server wants a login method that was not given"
+		}
 		return actions.NewActionError(
 			fmt.Sprintf("the SSH server accepted the %s for '%s' but wants another login method as well", kind, user),
-			"dnstm checks one login method at a time, so it cannot check this user",
+			hint,
 		)
 	case errors.Is(err, errSSHTimeout):
 		return actions.NewActionError(
@@ -303,15 +367,22 @@ func validateSSHPassword(addr, user, password string) error {
 
 // validateSSHKey attempts an SSH connection with private key auth.
 func validateSSHKey(addr, user, keyPath string) error {
+	signer, err := loadSSHSigner(keyPath)
+	if err != nil {
+		return err
+	}
+	return validateSSHAuth(addr, user, keyCredential(signer))
+}
+
+// loadSSHSigner reads the private key at keyPath.
+func loadSSHSigner(keyPath string) (ssh.Signer, error) {
 	keyData, err := fsutil.ReadRegularFile(keyPath)
 	if err != nil {
-		return fmt.Errorf("cannot read key file: %w", err)
+		return nil, fmt.Errorf("cannot read key file: %w", err)
 	}
-
 	signer, err := ssh.ParsePrivateKey(keyData)
 	if err != nil {
-		return fmt.Errorf("invalid private key: %w", err)
+		return nil, fmt.Errorf("invalid private key: %w", err)
 	}
-
-	return validateSSHAuth(addr, user, keyCredential(signer))
+	return signer, nil
 }
