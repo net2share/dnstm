@@ -164,6 +164,9 @@ func getBackendCategory(b *config.BackendConfig) string {
 	}
 	switch info.Category {
 	case config.CategoryBuiltIn:
+		if !b.IsManaged() { // a SOCKS proxy of the user's own
+			return "External"
+		}
 		return "Built-in (managed)"
 	case config.CategorySystem:
 		return "System (external)"

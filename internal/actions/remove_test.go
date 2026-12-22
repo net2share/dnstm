@@ -11,6 +11,8 @@ func TestRemoveChecks(t *testing.T) {
 	cfg := &config.Config{
 		Backends: []config.BackendConfig{
 			{Tag: "socks", Type: config.BackendSOCKS},
+			{Tag: "ssh", Type: config.BackendSSH},
+			{Tag: "socks2", Type: config.BackendSOCKS, Address: "127.0.0.1:1081"},
 			{Tag: "web", Type: config.BackendCustom, Address: "127.0.0.1:8080"},
 			{Tag: "spare", Type: config.BackendCustom, Address: "127.0.0.1:8081"},
 		},
@@ -23,6 +25,8 @@ func TestRemoveChecks(t *testing.T) {
 	}{
 		{"unknown backend", CheckBackendRemovable(cfg, "nope"), "not found"},
 		{"built-in backend", CheckBackendRemovable(cfg, "socks"), "built-in"},
+		{"built-in ssh backend", CheckBackendRemovable(cfg, "ssh"), "built-in"},
+		{"socks-type backend of the user's", CheckBackendRemovable(cfg, "socks2"), ""},
 		{"backend in use", CheckBackendRemovable(cfg, "web"), "t1"},
 		{"removable backend", CheckBackendRemovable(cfg, "spare"), ""},
 		{"unknown tunnel", CheckTunnelExists(cfg, "nope"), "not found"},
