@@ -59,6 +59,7 @@ func init() {
 			Description: "Backend tag",
 			Required:    true,
 			PickerFunc:  BackendPicker,
+			Resolve:     (*config.Config).ResolveBackendTag,
 		},
 	})
 
@@ -147,6 +148,7 @@ func init() {
 			Description: "Backend tag",
 			Required:    true,
 			PickerFunc:  SocksBackendPicker,
+			Resolve:     (*config.Config).ResolveBackendTag,
 		},
 		Inputs: []InputField{
 			{
@@ -193,6 +195,7 @@ func init() {
 			Description: "Backend tag",
 			Required:    true,
 			PickerFunc:  BackendPicker,
+			Resolve:     (*config.Config).ResolveBackendTag,
 		},
 		Confirm: &ConfirmConfig{
 			Message:   "Remove backend?",

@@ -113,8 +113,8 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 		return fmt.Errorf("invalid tag: %w", err)
 	}
 
-	if cfg.GetTunnelByTag(tag) != nil {
-		return actions.TunnelExistsError(tag)
+	if taken := cfg.TunnelTagTaken(tag); taken != "" {
+		return actions.TunnelExistsError(taken)
 	}
 
 	// Get domain
@@ -269,6 +269,10 @@ func addTunnelNonInteractive(ctx *actions.Context, cfg *config.Config) error {
 	if transportStr == "" || backendTag == "" || domain == "" {
 		return fmt.Errorf("--transport, --backend, and --domain flags are required\n\nUsage: dnstm tunnel add --transport TYPE -b BACKEND -d DOMAIN [-t TAG]")
 	}
+	backendTag, err := cfg.ResolveBackendTag(backendTag)
+	if err != nil {
+		return err
+	}
 
 	transportType := config.TransportType(transportStr)
 
@@ -301,8 +305,8 @@ func addTunnelNonInteractive(ctx *actions.Context, cfg *config.Config) error {
 		return fmt.Errorf("invalid tag: %w", err)
 	}
 
-	if cfg.GetTunnelByTag(tag) != nil {
-		return actions.TunnelExistsError(tag)
+	if taken := cfg.TunnelTagTaken(tag); taken != "" {
+		return actions.TunnelExistsError(taken)
 	}
 
 	// Build config

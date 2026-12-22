@@ -322,3 +322,26 @@ func TestBuiltinSocksCredentials(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveTunnelTag(t *testing.T) {
+	cfg := &Config{Tunnels: []TunnelConfig{{Tag: "MyTunnel"}, {Tag: "other"}, {Tag: "Dup"}, {Tag: "dup"}}}
+	for _, c := range []struct{ in, want, err string }{
+		{"MyTunnel", "MyTunnel", ""},
+		{"mytunnel", "MyTunnel", ""},
+		{"OTHER", "other", ""},
+		{"dup", "dup", ""}, // an exact match wins
+		{"DUP", "", "tunnel tag 'DUP' matches 'Dup' and 'dup'; use the exact tag"},
+		{"missing", "missing", ""}, // left for the caller to report
+	} {
+		got, err := cfg.ResolveTunnelTag(c.in)
+		if got != c.want || (err == nil) != (c.err == "") || (err != nil && err.Error() != c.err) {
+			t.Errorf("ResolveTunnelTag(%q) = %q, %v; want %q, %q", c.in, got, err, c.want, c.err)
+		}
+	}
+	if got := cfg.TunnelTagTaken("mytunnel"); got != "MyTunnel" {
+		t.Errorf("TunnelTagTaken(mytunnel) = %q", got)
+	}
+	if got := cfg.TunnelTagTaken("new"); got != "" {
+		t.Errorf("TunnelTagTaken(new) = %q", got)
+	}
+}

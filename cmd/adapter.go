@@ -183,6 +183,13 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 		// Collect tag from --tag/-t flag (not from positional args)
 		if action.Args != nil && action.Args.Name == "tag" {
 			tagVal, _ := cmd.Flags().GetString("tag")
+			if tagVal != "" && action.Args.Resolve != nil && ctx.Config != nil {
+				resolved, err := action.Args.Resolve(ctx.Config, tagVal)
+				if err != nil {
+					return err
+				}
+				tagVal = resolved
+			}
 			ctx.Values["tag"] = tagVal
 			if action.Args.Required && tagVal == "" {
 				return fmt.Errorf("--tag/-t is required\n\nUsage: %s", cmd.UseLine())

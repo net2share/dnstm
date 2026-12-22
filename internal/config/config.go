@@ -215,6 +215,67 @@ func (c *Config) GetBackendByTag(tag string) *BackendConfig {
 	return nil
 }
 
+// ResolveTunnelTag returns the tag of the tunnel a user's tag names: the
+// tunnel with exactly that tag, or else the one whose tag differs only in
+// case. A tag that names no tunnel comes back unchanged, for the caller to
+// report; one that matches several tunnels only in case is an error.
+func (c *Config) ResolveTunnelTag(tag string) (string, error) {
+	tags := make([]string, len(c.Tunnels))
+	for i, t := range c.Tunnels {
+		tags[i] = t.Tag
+	}
+	return resolveTag("tunnel", tag, tags)
+}
+
+// ResolveBackendTag is ResolveTunnelTag for backends.
+func (c *Config) ResolveBackendTag(tag string) (string, error) {
+	tags := make([]string, len(c.Backends))
+	for i, b := range c.Backends {
+		tags[i] = b.Tag
+	}
+	return resolveTag("backend", tag, tags)
+}
+
+// TunnelTagTaken returns the tag of a tunnel whose tag equals tag ignoring
+// case, or "" if there is none.
+func (c *Config) TunnelTagTaken(tag string) string {
+	for _, t := range c.Tunnels {
+		if strings.EqualFold(t.Tag, tag) {
+			return t.Tag
+		}
+	}
+	return ""
+}
+
+// BackendTagTaken is TunnelTagTaken for backends.
+func (c *Config) BackendTagTaken(tag string) string {
+	for _, b := range c.Backends {
+		if strings.EqualFold(b.Tag, tag) {
+			return b.Tag
+		}
+	}
+	return ""
+}
+
+func resolveTag(kind, tag string, tags []string) (string, error) {
+	var folded []string
+	for _, t := range tags {
+		if t == tag {
+			return t, nil
+		}
+		if strings.EqualFold(t, tag) {
+			folded = append(folded, "'"+t+"'")
+		}
+	}
+	switch len(folded) {
+	case 0:
+		return tag, nil
+	case 1:
+		return strings.Trim(folded[0], "'"), nil
+	}
+	return "", fmt.Errorf("%s tag '%s' matches %s; use the exact tag", kind, tag, strings.Join(folded, " and "))
+}
+
 // GetTunnelByTag returns a tunnel by its tag.
 func (c *Config) GetTunnelByTag(tag string) *TunnelConfig {
 	for i := range c.Tunnels {

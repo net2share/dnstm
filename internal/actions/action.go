@@ -93,6 +93,9 @@ type ArgsSpec struct {
 	Required bool
 	// PickerFunc provides interactive selection when arg is not provided.
 	PickerFunc func(ctx *Context) (string, error)
+	// Resolve maps a tag given on the command line to the tag it names in
+	// the config (tags match ignoring case).
+	Resolve func(cfg *config.Config, tag string) (string, error)
 }
 
 // Handler is the function signature for action handlers.

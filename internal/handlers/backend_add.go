@@ -43,8 +43,8 @@ func HandleBackendAdd(ctx *actions.Context) error {
 	}
 
 	// Check if tag already exists
-	if cfg.GetBackendByTag(tag) != nil {
-		return actions.BackendExistsError(tag)
+	if taken := cfg.BackendTagTaken(tag); taken != "" {
+		return actions.BackendExistsError(taken)
 	}
 
 	// Create backend config

@@ -1,5 +1,7 @@
 package actions
 
+import "github.com/net2share/dnstm/internal/config"
+
 func init() {
 	// Register router parent action (submenu)
 	Register(&Action{
@@ -118,6 +120,7 @@ func init() {
 			Description: "Tunnel tag to switch to",
 			Required:    false,
 			PickerFunc:  TunnelPicker,
+			Resolve:     (*config.Config).ResolveTunnelTag,
 		},
 		ShowInMenu: func(ctx *Context) bool {
 			// Only show in single mode

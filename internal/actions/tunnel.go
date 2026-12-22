@@ -49,6 +49,7 @@ func init() {
 			Description: "Tunnel tag",
 			Required:    true,
 			PickerFunc:  TunnelPicker,
+			Resolve:     (*config.Config).ResolveTunnelTag,
 		},
 	})
 
@@ -67,6 +68,7 @@ func init() {
 			Description: "Tunnel tag",
 			Required:    true,
 			PickerFunc:  TunnelPicker,
+			Resolve:     (*config.Config).ResolveTunnelTag,
 		},
 		Inputs: []InputField{
 			{
@@ -94,6 +96,7 @@ func init() {
 			Description: "Tunnel tag",
 			Required:    true,
 			PickerFunc:  TunnelPicker,
+			Resolve:     (*config.Config).ResolveTunnelTag,
 		},
 	})
 
@@ -112,6 +115,7 @@ func init() {
 			Description: "Tunnel tag",
 			Required:    true,
 			PickerFunc:  TunnelPicker,
+			Resolve:     (*config.Config).ResolveTunnelTag,
 		},
 	})
 
@@ -130,6 +134,7 @@ func init() {
 			Description: "Tunnel tag",
 			Required:    true,
 			PickerFunc:  TunnelPicker,
+			Resolve:     (*config.Config).ResolveTunnelTag,
 		},
 	})
 
@@ -148,6 +153,7 @@ func init() {
 			Description: "Tunnel tag",
 			Required:    true,
 			PickerFunc:  TunnelPicker,
+			Resolve:     (*config.Config).ResolveTunnelTag,
 		},
 		Confirm: &ConfirmConfig{
 			Message:   "Remove tunnel?",
@@ -177,6 +183,7 @@ func init() {
 			Description: "Tunnel tag",
 			Required:    true,
 			PickerFunc:  TunnelPicker,
+			Resolve:     (*config.Config).ResolveTunnelTag,
 		},
 		Inputs: []InputField{
 			{
