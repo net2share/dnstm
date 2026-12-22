@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -152,38 +153,45 @@ var (
 // never answers cannot hang share.
 var sshProbeTimeout = 10 * time.Second
 
-// sshCredential is a login method to check, built by passwordCredential or
-// keyCredential. Its auth methods call tried when the server lets them run.
-type sshCredential func(tried func()) []ssh.AuthMethod
+// sshMethod is one login method of a credential, with its RFC 4252 name.
+type sshMethod struct {
+	name string
+	auth ssh.AuthMethod
+}
+
+// sshCredential is a credential to check, built by passwordCredential or
+// keyCredential. Its methods call tried with their name when the server
+// lets them run.
+type sshCredential func(tried func(name string)) []sshMethod
 
 // passwordCredential logs in with a password, sent as clients send it: as a
 // password, or as the answers to a keyboard-interactive prompt.
 func passwordCredential(password string) sshCredential {
-	return func(tried func()) []ssh.AuthMethod {
-		return []ssh.AuthMethod{
-			ssh.PasswordCallback(func() (string, error) {
-				tried()
+	return func(tried func(string)) []sshMethod {
+		return []sshMethod{
+			{"password", ssh.PasswordCallback(func() (string, error) {
+				tried("password")
 				return password, nil
-			}),
-			ssh.KeyboardInteractive(func(_, _ string, questions []string, _ []bool) ([]string, error) {
-				tried()
+			})},
+			{"keyboard-interactive", ssh.KeyboardInteractive(func(_, _ string, questions []string, _ []bool) ([]string, error) {
+				tried("keyboard-interactive")
 				answers := make([]string, len(questions))
 				for i := range answers {
 					answers[i] = password
 				}
 				return answers, nil
-			}),
+			})},
 		}
 	}
 }
 
 // keyCredential logs in with a private key.
 func keyCredential(signer ssh.Signer) sshCredential {
-	return func(tried func()) []ssh.AuthMethod {
-		return []ssh.AuthMethod{ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
-			tried()
+	return func(tried func(string)) []sshMethod {
+		return []sshMethod{{"publickey", ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
+			tried("publickey")
 			return []ssh.Signer{signer}, nil
-		})}
+		})}}
 	}
 }
 
@@ -197,11 +205,12 @@ const (
 // config.
 func checkSSHCredentials(addr, user, password, keyPath string) error {
 	if password != "" && keyPath != "" {
-		// An unreadable key is reported by its own check below.
-		if signer, err := loadSSHSigner(keyPath); err == nil {
-			if done, err := checkSSHPair(addr, user, password, signer); done {
-				return err
-			}
+		signer, err := loadSSHSigner(keyPath)
+		if err != nil {
+			return sshCheckError(addr, user, "key", true, err, keyRefusedHint)
+		}
+		if done, err := checkSSHPair(addr, user, password, signer); done {
+			return err
 		}
 	}
 	if password != "" {
@@ -221,20 +230,22 @@ func checkSSHCredentials(addr, user, password, keyPath string) error {
 // given both does, for a server that wants both (such as with
 // AuthenticationMethods publickey,password): each alone is then refused or
 // only partly accepted. done says the result settles the check: the server
-// accepted both, refused one, or could not be reached. Otherwise, such as
-// when the server accepted one alone, each is checked on its own.
+// took both, refused one, or could not be reached. Otherwise, such as when
+// the server accepted one alone, each is checked on its own.
 func checkSSHPair(addr, user, password string, signer ssh.Signer) (done bool, err error) {
-	both := func(tried func()) []ssh.AuthMethod {
+	both := func(tried func(string)) []sshMethod {
 		return append(keyCredential(signer)(tried), passwordCredential(password)(tried)...)
 	}
-	partial, refused, err := sshLogin(addr, user, both, true)
+	res, err := sshLogin(addr, user, both, true)
 	switch {
 	case err == nil:
-		return partial, nil
+		// A key accepted alone, or a password taken twice, leaves the
+		// other credential unchecked.
+		return res.partial && res.used["publickey"] && (res.used["password"] || res.used["keyboard-interactive"]), nil
 	case errors.Is(err, errSSHConnect), errors.Is(err, errSSHTimeout):
 		return true, sshCheckError(addr, user, "password", true, err, "")
-	case errors.Is(err, errSSHAuth) && refused != "":
-		if refused == "publickey" {
+	case errors.Is(err, errSSHAuth) && res.refused != "":
+		if res.refused == "publickey" {
 			return true, sshCheckError(addr, user, "key", true, errSSHAuth, keyRefusedHint)
 		}
 		return true, sshCheckError(addr, user, "password", true, errSSHAuth, passwordRefusedHint)
@@ -246,44 +257,76 @@ func checkSSHPair(addr, user, password string, signer ssh.Signer) (done bool, er
 // Its errors wrap errSSHAuth, errSSHMethod, errSSHTimeout, errSSHPartial or
 // errSSHConnect.
 func validateSSHAuth(addr, user string, cred sshCredential) error {
-	_, _, err := sshLogin(addr, user, cred, false)
+	_, err := sshLogin(addr, user, cred, false)
 	return err
+}
+
+// sshLoginResult tells how a login went, beyond its error.
+type sshLoginResult struct {
+	// partial says the server accepted a method while wanting another.
+	partial bool
+	// used holds the methods the server let run.
+	used map[string]bool
+	// refused is the method the login failed on, if it failed on one.
+	refused string
 }
 
 // sshLogin logs in at addr as user with cred and closes the session. With
 // partialOK, a method the server accepts while wanting another as well is
-// not an error, and the login goes on with the rest of cred. It reports
-// whether the server accepted a method that way, and the method it refused
-// if the login failed on one.
-func sshLogin(addr, user string, cred sshCredential, partialOK bool) (partial bool, refused string, err error) {
+// not an error: the login goes on with a method of cred that the server
+// still wants and has not accepted yet.
+func sshLogin(addr, user string, cred sshCredential, partialOK bool) (sshLoginResult, error) {
+	res := sshLoginResult{used: map[string]bool{}}
 	deadline := time.Now().Add(sshProbeTimeout)
 	conn, err := (&net.Dialer{Deadline: deadline}).Dial("tcp", addr)
 	if err != nil {
-		return false, "", fmt.Errorf("%w: %v", errSSHConnect, err)
+		return res, fmt.Errorf("%w: %v", errSSHConnect, err)
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(deadline)
+	var last string
+	methods := cred(func(name string) {
+		res.used[name] = true
+		last = name
+	})
+	auths := make([]ssh.AuthMethod, len(methods))
+	for i, m := range methods {
+		auths[i] = m.auth
+	}
 	// The server took part in the key exchange; it let a method run.
-	var answered, tried atomic.Bool
+	var answered atomic.Bool
 	c, chans, reqs, err := ssh.NewClientConn(conn, addr, &ssh.ClientConfig{
 		User: user,
-		Auth: cred(func() { tried.Store(true) }),
-		// One refused attempt is the answer: a password refused as a
-		// password is not sent again through keyboard-interactive.
+		Auth: auths,
 		AuthCallback: func(ac *ssh.ClientAuthContext) (ssh.AuthMethod, error) {
-			if len(ac.PartialSuccessMethods) > 0 {
-				partial = true
-				if !partialOK {
-					return nil, errSSHPartial
-				}
+			if !time.Now().Before(deadline) {
+				// A method cut off by the deadline is not refused.
+				return nil, os.ErrDeadlineExceeded
 			}
+			if len(ac.PartialSuccessMethods) > 0 {
+				res.partial = true
+			}
+			// One refused attempt is the answer: a password refused as a
+			// password is not sent again through keyboard-interactive.
 			for _, m := range ac.TriedMethods {
 				if m != "none" {
-					refused = m
+					res.refused = m
 					return nil, errSSHAuth
 				}
 			}
-			return nil, nil
+			if !res.partial {
+				return nil, nil
+			}
+			if !partialOK {
+				return nil, errSSHPartial
+			}
+			// The same key again would be refused.
+			for _, m := range methods {
+				if slices.Contains(ac.AllowedMethods, m.name) && !slices.Contains(ac.PartialSuccessMethods, m.name) {
+					return m.auth, nil
+				}
+			}
+			return nil, errSSHPartial
 		},
 		HostKeyCallback: func(string, net.Addr, ssh.PublicKey) error {
 			answered.Store(true)
@@ -293,23 +336,28 @@ func sshLogin(addr, user string, cred sshCredential, partialOK bool) (partial bo
 	if err != nil {
 		switch {
 		case !answered.Load():
-			return partial, refused, fmt.Errorf("%w: %v", errSSHConnect, err)
+			return res, fmt.Errorf("%w: %v", errSSHConnect, err)
 		case errors.Is(err, os.ErrDeadlineExceeded):
-			return partial, refused, errSSHTimeout
+			return res, errSSHTimeout
 		case errors.Is(err, errSSHPartial):
-			return partial, refused, errSSHPartial
+			return res, errSSHPartial
 		case errors.Is(err, errSSHAuth):
-			return partial, refused, errSSHAuth
-		case !tried.Load():
-			return partial, refused, errSSHMethod
-		case strings.Contains(err.Error(), "unable to authenticate"):
-			return partial, refused, errSSHAuth
-		default: // a disconnect, such as after too many failures
-			return partial, refused, fmt.Errorf("%w: %v", errSSHAuth, err)
+			return res, errSSHAuth
+		case len(res.used) == 0:
+			return res, errSSHMethod
 		}
+		// The server ended the login after the last method ran, as after
+		// too many failures: that method was refused.
+		if res.refused == "" {
+			res.refused = last
+		}
+		if strings.Contains(err.Error(), "unable to authenticate") {
+			return res, errSSHAuth
+		}
+		return res, fmt.Errorf("%w: %v", errSSHAuth, err)
 	}
 	ssh.NewClient(c, chans, reqs).Close()
-	return partial, "", nil
+	return res, nil
 }
 
 // sshCheckError reports a failed credential check for kind ("password" or
@@ -325,7 +373,7 @@ func sshCheckError(addr, user, kind string, otherGiven bool, err error, refusedH
 	case errors.Is(err, errSSHPartial):
 		hint := "Give both a password and a key, if the server wants both"
 		if otherGiven {
-			hint = "The server wants a login method that was not given"
+			hint = fmt.Sprintf("Leave out the %s if the other credential logs in alone; otherwise the server wants a login method share cannot give", kind)
 		}
 		return actions.NewActionError(
 			fmt.Sprintf("the SSH server accepted the %s for '%s' but wants another login method as well", kind, user),

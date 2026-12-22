@@ -230,78 +230,157 @@ func TestValidateSSHAuth_KeyboardInteractiveAndPartial(t *testing.T) {
 	}
 }
 
-// A server that wants a key and then a password (AuthenticationMethods
-// publickey,password) offers only publickey at first: share given both
-// checks them together.
-func TestCheckSSHCredentialsBoth(t *testing.T) {
-	_, priv, _ := ed25519.GenerateKey(rand.Reader)
-	signer, _ := ssh.NewSignerFromKey(priv)
-	pemBlock, err := ssh.MarshalPrivateKey(priv, "")
+// writeTestKey writes a new ed25519 private key under dir and returns its
+// path and signer.
+func writeTestKey(t *testing.T, dir, name string) (string, ssh.Signer) {
+	t.Helper()
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	keyPath := filepath.Join(t.TempDir(), "id")
-	if err := os.WriteFile(keyPath, pem.EncodeToMemory(pemBlock), 0600); err != nil {
+	signer, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
 		t.Fatal(err)
 	}
-	_, otherPriv, _ := ed25519.GenerateKey(rand.Reader)
-	otherBlock, _ := ssh.MarshalPrivateKey(otherPriv, "")
-	otherPath := filepath.Join(t.TempDir(), "other")
-	os.WriteFile(otherPath, pem.EncodeToMemory(otherBlock), 0600)
+	block, err := ssh.MarshalPrivateKey(priv, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, pem.EncodeToMemory(block), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path, signer
+}
+
+// Share given both a password and a key checks them together, so servers
+// that want both (AuthenticationMethods publickey,password) work, and
+// still checks each on its own where one is enough.
+func TestCheckSSHCredentialsBoth(t *testing.T) {
+	dir := t.TempDir()
+	keyPath, signer := writeTestKey(t, dir, "id")
+	otherPath, _ := writeTestKey(t, dir, "other")
+	isKey := func(k ssh.PublicKey) bool { return bytes.Equal(k.Marshal(), signer.PublicKey().Marshal()) }
+	goodPassword := func(_ ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
+		if string(p) == "good" {
+			return nil, nil
+		}
+		return nil, errors.New("no")
+	}
+	goodKey := func(_ ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
+		if isKey(k) {
+			return nil, nil
+		}
+		return nil, errors.New("no")
+	}
+	partly := func(next ssh.ServerAuthCallbacks) error { return &ssh.PartialSuccessError{Next: next} }
 
 	keyThenPassword := sshTestServerCfg(t, func(cfg *ssh.ServerConfig) {
 		cfg.PublicKeyCallback = func(_ ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
-			if !bytes.Equal(k.Marshal(), signer.PublicKey().Marshal()) {
+			if !isKey(k) {
 				return nil, errors.New("no")
 			}
-			return nil, &ssh.PartialSuccessError{Next: ssh.ServerAuthCallbacks{
-				PasswordCallback: func(_ ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
-					if string(p) == "good" {
-						return nil, nil
+			return nil, partly(ssh.ServerAuthCallbacks{PasswordCallback: goodPassword})
+		}
+	})
+	passwordThenKey := sshTestServerCfg(t, func(cfg *ssh.ServerConfig) {
+		cfg.PasswordCallback = func(c ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
+			if _, err := goodPassword(c, p); err != nil {
+				return nil, err
+			}
+			return nil, partly(ssh.ServerAuthCallbacks{PublicKeyCallback: goodKey})
+		}
+	})
+	keyThenKI := sshTestServerCfg(t, func(cfg *ssh.ServerConfig) {
+		cfg.PublicKeyCallback = func(_ ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
+			if !isKey(k) {
+				return nil, errors.New("no")
+			}
+			return nil, partly(ssh.ServerAuthCallbacks{
+				KeyboardInteractiveCallback: func(_ ssh.ConnMetadata, ch ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+					a, err := ch("", "", []string{"Password: "}, []bool{false})
+					if err != nil || len(a) != 1 || a[0] != "good" {
+						return nil, errors.New("no")
 					}
+					return nil, nil
+				},
+			})
+		}
+	})
+	// publickey,password publickey,publickey: after the key, the server
+	// takes the password or a second key; the same key again is refused.
+	keyThenPasswordOrKey := sshTestServerCfg(t, func(cfg *ssh.ServerConfig) {
+		cfg.PublicKeyCallback = func(_ ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
+			if !isKey(k) {
+				return nil, errors.New("no")
+			}
+			return nil, partly(ssh.ServerAuthCallbacks{
+				PasswordCallback: goodPassword,
+				PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) {
 					return nil, errors.New("no")
 				},
-			}}
+			})
+		}
+	})
+	keyThenPasswordOneTry := sshTestServerCfg(t, func(cfg *ssh.ServerConfig) {
+		cfg.MaxAuthTries = 1
+		cfg.PublicKeyCallback = func(_ ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
+			if !isKey(k) {
+				return nil, errors.New("no")
+			}
+			return nil, partly(ssh.ServerAuthCallbacks{PasswordCallback: goodPassword})
+		}
+	})
+	// password,keyboard-interactive taking the same password twice: the key
+	// is never offered, so it is not taken as checked.
+	passwordThenKI := sshTestServerCfg(t, func(cfg *ssh.ServerConfig) {
+		cfg.PasswordCallback = func(c ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
+			if _, err := goodPassword(c, p); err != nil {
+				return nil, err
+			}
+			return nil, partly(ssh.ServerAuthCallbacks{
+				KeyboardInteractiveCallback: func(_ ssh.ConnMetadata, ch ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+					if a, err := ch("", "", []string{"Code: "}, []bool{false}); err != nil || len(a) != 1 || a[0] != "good" {
+						return nil, errors.New("no")
+					}
+					return nil, nil
+				},
+			})
 		}
 	})
 	either := sshTestServerCfg(t, func(cfg *ssh.ServerConfig) {
-		cfg.PublicKeyCallback = func(_ ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
-			if bytes.Equal(k.Marshal(), signer.PublicKey().Marshal()) {
-				return nil, nil
-			}
-			return nil, errors.New("no")
-		}
-		cfg.PasswordCallback = func(_ ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
-			if string(p) == "good" {
-				return nil, nil
-			}
-			return nil, errors.New("no")
-		}
+		cfg.PublicKeyCallback = goodKey
+		cfg.PasswordCallback = goodPassword
 	})
-	keysOnly := sshTestServerCfg(t, func(cfg *ssh.ServerConfig) {
-		cfg.PublicKeyCallback = func(_ ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
-			if bytes.Equal(k.Marshal(), signer.PublicKey().Marshal()) {
-				return nil, nil
-			}
-			return nil, errors.New("no")
-		}
-	})
+	keysOnly := sshTestServerCfg(t, func(cfg *ssh.ServerConfig) { cfg.PublicKeyCallback = goodKey })
+	passwordsOnly := sshTestServerCfg(t, func(cfg *ssh.ServerConfig) { cfg.PasswordCallback = goodPassword })
+	missing := filepath.Join(dir, "missing")
+
 	for _, c := range []struct {
 		name, addr, password, key, want string
 	}{
-		{"both wanted, both right", keyThenPassword, "good", keyPath, ""},
-		{"both wanted, wrong password", keyThenPassword, "bad", keyPath, "SSH authentication failed"},
-		{"both wanted, wrong key", keyThenPassword, "good", otherPath, "SSH key authentication failed"},
-		{"both wanted, key only", keyThenPassword, "", keyPath, "wants another login method as well"},
+		{"key then password, both right", keyThenPassword, "good", keyPath, ""},
+		{"key then password, wrong password", keyThenPassword, "bad", keyPath, "SSH authentication failed"},
+		{"key then password, wrong key", keyThenPassword, "good", otherPath, "SSH key authentication failed"},
+		{"key then password, key only", keyThenPassword, "", keyPath, "wants another login method as well"},
+		{"key then password, unreadable key", keyThenPassword, "good", missing, "cannot read key file"},
+		{"key then password, one try, wrong password", keyThenPasswordOneTry, "bad", keyPath, "SSH authentication failed"},
+		{"password then key, both right", passwordThenKey, "good", keyPath, ""},
+		{"password then key, wrong key", passwordThenKey, "good", otherPath, "SSH key authentication failed"},
+		{"key then keyboard-interactive, both right", keyThenKI, "good", keyPath, ""},
+		{"key then keyboard-interactive, wrong password", keyThenKI, "bad", keyPath, "SSH authentication failed"},
+		{"key then password or a second key, both right", keyThenPasswordOrKey, "good", keyPath, ""},
+		{"password then keyboard-interactive, wrong key", passwordThenKI, "good", otherPath, "wants another login method as well"},
 		{"either, both right", either, "good", keyPath, ""},
 		{"either, wrong password", either, "bad", keyPath, "SSH authentication failed"},
 		{"either, wrong key", either, "good", otherPath, "SSH key authentication failed"},
 		{"keys only, password given too", keysOnly, "good", keyPath, "Leave out the password"},
+		{"passwords only, key given too", passwordsOnly, "good", keyPath, "Leave out the key"},
 	} {
 		err := checkSSHCredentials(c.addr, "u", c.password, c.key)
 		switch {
 		case c.want == "" && err != nil:
-			t.Errorf("%s: %v", c.name, err)
+			t.Errorf("%s: %v", c.name, actionErrorText(err))
 		case c.want != "" && (err == nil || !strings.Contains(actionErrorText(err), c.want)):
 			t.Errorf("%s: %v, want %q", c.name, err, c.want)
 		}
