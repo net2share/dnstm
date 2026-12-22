@@ -6,7 +6,7 @@ For setting up the testing environment and running tests, see the [Testing Guide
 
 ## Binary Version Pinning
 
-The versions of slipstream-server, vaydns-server, ssserver and sshtun-user are pinned in the codebase, so each dnstm release installs exact versions. dnstt-server is not pinned yet: it comes from the dnstt fork's `latest` release.
+The versions of dnstt-server, slipstream-server, vaydns-server, ssserver and sshtun-user are pinned in the codebase, so each dnstm release installs exact versions. dnstt-server comes from the [dnstt fork](https://github.com/net2share/dnstt)'s releases, which build each signed upstream tag under the same name.
 
 ### How It Works
 
