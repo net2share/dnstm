@@ -44,7 +44,7 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 			{Key: "Transport", Value: config.GetTransportTypeDisplayName(tunnelCfg.Transport)},
 			{Key: "Backend", Value: tunnelCfg.Backend},
 			{Key: "Domain", Value: tunnelCfg.Domain},
-			{Key: "Port", Value: fmt.Sprintf("%d", tunnelCfg.Port)},
+			{Key: "Port", Value: tunnelPortRow(cfg, tunnelCfg)},
 			{Key: "Service", Value: tunnel.ServiceName},
 			{Key: "Status", Value: tunnel.StatusString()},
 		},
@@ -138,7 +138,7 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 
 	// CLI mode - print to console
 	ctx.Output.Println()
-	ctx.Output.Println(tunnel.GetFormattedInfo())
+	ctx.Output.Println(tunnel.GetFormattedInfo(tunnelPortRow(cfg, tunnelCfg)))
 
 	if tunnelCfg.Transport == config.TransportSlipstream {
 		fingerprint, err := certs.ReadCertificateFingerprint(tunnelCfg.CertPath())

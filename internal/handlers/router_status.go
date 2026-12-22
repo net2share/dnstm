@@ -51,7 +51,7 @@ func HandleRouterStatus(ctx *actions.Context) error {
 					Key: "Active", Value: fmt.Sprintf("%s (%s) %s", cfg.Route.Active, transportName, status),
 				})
 				mainSection.Rows = append(mainSection.Rows, actions.InfoRow{
-					Value: fmt.Sprintf("  %s %s %s 127.0.0.1:%d", actions.SymbolBranch, tunnel.Domain, actions.SymbolArrow, tunnel.Port),
+					Value: fmt.Sprintf("  %s %s %s %s", actions.SymbolBranch, tunnel.Domain, actions.SymbolArrow, TunnelListen(cfg, tunnel.Tag, tunnel.Port)),
 				})
 			}
 		} else {
@@ -122,7 +122,7 @@ func HandleRouterStatus(ctx *actions.Context) error {
 					Value: fmt.Sprintf("%-16s %-12s %s%s", tag, transportName, status, defaultMarker),
 				})
 				tunnelSection.Rows = append(tunnelSection.Rows, actions.InfoRow{
-					Value: fmt.Sprintf("  %s %s %s 127.0.0.1:%d", actions.SymbolBranch, tunnel.Domain, actions.SymbolArrow, tunnel.Port),
+					Value: fmt.Sprintf("  %s %s %s %s", actions.SymbolBranch, tunnel.Domain, actions.SymbolArrow, TunnelListen(cfg, tunnel.Tag, tunnel.Port)),
 				})
 			}
 		}
@@ -151,7 +151,7 @@ func HandleRouterStatus(ctx *actions.Context) error {
 				}
 				transportName := config.GetTransportTypeDisplayName(tunnel.Transport)
 				lines = append(lines, fmt.Sprintf("Active: %s (%s) %s", cfg.Route.Active, transportName, status))
-				lines = append(lines, fmt.Sprintf("  %s %s %s 127.0.0.1:%d", actions.SymbolBranch, tunnel.Domain, actions.SymbolArrow, tunnel.Port))
+				lines = append(lines, fmt.Sprintf("  %s %s %s %s", actions.SymbolBranch, tunnel.Domain, actions.SymbolArrow, TunnelListen(cfg, tunnel.Tag, tunnel.Port)))
 			}
 		} else {
 			lines = append(lines, "Active: (none)")
@@ -201,7 +201,7 @@ func HandleRouterStatus(ctx *actions.Context) error {
 					defaultMarker = " (default)"
 				}
 				lines = append(lines, fmt.Sprintf("  %-16s %-24s %s%s", tag, transportName, status, defaultMarker))
-				lines = append(lines, fmt.Sprintf("    %s %s %s 127.0.0.1:%d", actions.SymbolBranch, tunnel.Domain, actions.SymbolArrow, tunnel.Port))
+				lines = append(lines, fmt.Sprintf("    %s %s %s %s", actions.SymbolBranch, tunnel.Domain, actions.SymbolArrow, TunnelListen(cfg, tunnel.Tag, tunnel.Port)))
 			}
 		}
 	}

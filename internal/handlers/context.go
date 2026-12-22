@@ -147,3 +147,42 @@ func invalidConfigError(err error) error {
 		"Remove or fix the offending tunnel or backend (for example 'dnstm tunnel remove' or 'dnstm backend auth'), or load a corrected copy with 'dnstm config load <file>' after checking it with 'dnstm config validate <file>'",
 	)
 }
+
+// tunnelPort returns the port the tunnel tag, configured with port, listens
+// on, or false for a tunnel that does not run in this mode: in single mode
+// only the active tunnel runs, on port 53 of the external address; in multi
+// mode each listens on 127.0.0.1 at its port, behind the DNS router.
+func tunnelPort(cfg *config.Config, tag string, port int) (int, bool) {
+	if !cfg.IsSingleMode() {
+		return port, true
+	}
+	if cfg.Route.Active == tag {
+		return 53, true
+	}
+	return 0, false
+}
+
+// TunnelListen says where the tunnel tag, configured with port, takes its
+// queries (see tunnelPort).
+func TunnelListen(cfg *config.Config, tag string, port int) string {
+	p, ok := tunnelPort(cfg, tag, port)
+	switch {
+	case !ok:
+		return "not active"
+	case cfg.IsSingleMode():
+		return "port 53"
+	}
+	return fmt.Sprintf("127.0.0.1:%d", p)
+}
+
+// tunnelPortRow is the Port line of a tunnel's details: the port it listens
+// on, and in single mode the one it would use in multi mode.
+func tunnelPortRow(cfg *config.Config, t *config.TunnelConfig) string {
+	if cfg == nil || !cfg.IsSingleMode() {
+		return fmt.Sprintf("%d", t.Port)
+	}
+	if _, ok := tunnelPort(cfg, t.Tag, t.Port); ok {
+		return fmt.Sprintf("53 (%d in multi mode)", t.Port)
+	}
+	return fmt.Sprintf("%d in multi mode (not active)", t.Port)
+}

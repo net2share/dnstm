@@ -10,6 +10,7 @@ import (
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/handlers"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/transport"
 	"github.com/net2share/dnstm/internal/updater"
@@ -384,7 +385,7 @@ func runTunnelManageMenu(tag string) error {
 		transportName := config.GetTransportTypeDisplayName(tunnelCfg.Transport)
 		choice, err := tui.RunMenu(tui.MenuConfig{
 			Title:       fmt.Sprintf("%s (%s)", tag, status),
-			Description: fmt.Sprintf("%s → %s:%d", transportName, tunnelCfg.Domain, tunnelCfg.Port),
+			Description: fmt.Sprintf("%s → %s (%s)", transportName, tunnelCfg.Domain, handlers.TunnelListen(cfg, tunnelCfg.Tag, tunnelCfg.Port)),
 			Options:     options,
 		})
 		if err != nil || choice == "" || choice == "back" {

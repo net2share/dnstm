@@ -136,13 +136,14 @@ func (t *Tunnel) StatusString() string {
 	return "Not installed"
 }
 
-// GetFormattedInfo returns formatted information about the tunnel.
-func (t *Tunnel) GetFormattedInfo() string {
+// GetFormattedInfo returns formatted information about the tunnel, with
+// port as its Port line.
+func (t *Tunnel) GetFormattedInfo(port string) string {
 	info := fmt.Sprintf(`Tag:       %s
 Transport: %s
 Backend:   %s
 Domain:    %s
-Port:      %d
+Port:      %s
 Service:   %s
 Status:    %s
 `,
@@ -150,7 +151,7 @@ Status:    %s
 		config.GetTransportTypeDisplayName(t.Transport),
 		t.Backend,
 		t.Domain,
-		t.Port,
+		port,
 		t.ServiceName,
 		t.StatusString(),
 	)

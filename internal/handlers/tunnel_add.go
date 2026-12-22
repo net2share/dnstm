@@ -601,7 +601,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	ctx.Output.Status(fmt.Sprintf("Transport: %s", config.GetTransportTypeDisplayName(tunnelCfg.Transport)))
 	ctx.Output.Status(fmt.Sprintf("Backend: %s", tunnelCfg.Backend))
 	ctx.Output.Status(fmt.Sprintf("Domain: %s", tunnelCfg.Domain))
-	ctx.Output.Status(fmt.Sprintf("Port: %d", tunnelCfg.Port))
+	ctx.Output.Status("Port: " + tunnelPortRow(cfg, tunnelCfg))
 
 	if fingerprint != "" {
 		ctx.Output.Println()

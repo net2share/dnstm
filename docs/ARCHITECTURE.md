@@ -83,7 +83,7 @@ It forwards standard queries only, with names of at most 255 bytes. It keeps one
 
 ### Tunnel Services (`dnstm-<tag>`)
 
-Individual systemd services for each configured tunnel. Each runs on an auto-allocated port (5310+). A running tunnel is enabled, so it comes back at boot; a stopped one is disabled.
+Individual systemd services for each configured tunnel. In multi mode each listens on 127.0.0.1 at its own port (assigned from 5310 up); in single mode only the active tunnel runs, on port 53 of the external address. A running tunnel is enabled, so it comes back at boot; a stopped one is disabled.
 
 ### Crypto Material (per-tunnel)
 
