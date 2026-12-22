@@ -27,30 +27,13 @@ func getBinManager() *binary.Manager {
 	return binManager
 }
 
-// SlipstreamBinaryPath returns the path to slipstream-server.
-func SlipstreamBinaryPath() (string, error) {
-	return getBinManager().GetPath(binary.BinarySlipstreamServer)
-}
-
-// DNSTTBinaryPath returns the path to dnstt-server.
-func DNSTTBinaryPath() (string, error) {
-	return getBinManager().GetPath(binary.BinaryDNSTTServer)
-}
-
-// SSServerBinaryPath returns the path to ssserver.
-func SSServerBinaryPath() (string, error) {
-	return getBinManager().GetPath(binary.BinarySSServer)
-}
-
 // SSHTunUserBinaryPath returns the path to sshtun-user.
 func SSHTunUserBinaryPath() (string, error) {
 	return getBinManager().GetPath(binary.BinarySSHTunUser)
 }
 
-// VayDNSBinaryPath returns the path to vaydns-server.
-func VayDNSBinaryPath() (string, error) {
-	return getBinManager().GetPath(binary.BinaryVayDNSServer)
-}
+// binaryPath resolves the path of a server binary.
+type binaryPath func(binary.BinaryType) (string, error)
 
 // GeneratedConfigFile is the file the builder writes in a tunnel directory for
 // transports configured by file (ssserver for Slipstream+Shadowsocks).
@@ -76,6 +59,8 @@ type TunnelBuildResult struct {
 	ConfigDir    string
 	ReadPaths    []string
 	BindToPort53 bool
+	// configFile, if set, is written to GeneratedConfigFile in ConfigDir.
+	configFile []byte
 }
 
 // CreateService creates a systemd service for the tunnel.
@@ -92,9 +77,22 @@ func (r *TunnelBuildResult) CreateService(serviceName string) error {
 	return service.CreateGenericService(cfg)
 }
 
-// BuildTunnelService builds the service configuration for a tunnel with the new config types.
-// This bridges between the new config types and the existing builder logic.
+// BuildTunnelService builds a tunnel's service: it works out the unit, then
+// creates the tunnel directory and the files the unit reads.
 func (b *Builder) BuildTunnelService(tunnel *config.TunnelConfig, backend *config.BackendConfig, opts *BuildOptions) (*TunnelBuildResult, error) {
+	result, err := planTunnel(tunnel, backend, opts, getBinManager().GetPath)
+	if err != nil {
+		return nil, err
+	}
+	if err := result.apply(); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// planTunnel works out a tunnel's command line, the paths it reads and the
+// config file it needs, without touching the system.
+func planTunnel(tunnel *config.TunnelConfig, backend *config.BackendConfig, opts *BuildOptions, bin binaryPath) (*TunnelBuildResult, error) {
 	if opts == nil {
 		opts = &BuildOptions{
 			BindHost: "127.0.0.1",
@@ -104,19 +102,8 @@ func (b *Builder) BuildTunnelService(tunnel *config.TunnelConfig, backend *confi
 
 	result := &TunnelBuildResult{
 		BindToPort53: opts.BindPort == 53,
+		ConfigDir:    tunnel.Dir(),
 	}
-
-	// Create the tunnel directory and hand it, with the keys and certificate
-	// already in it, to the dnstm user. Key and certificate generation leave
-	// ownership to this step (and to config load, which may fail before it).
-	configDir := tunnel.Dir()
-	if err := os.MkdirAll(configDir, 0755); err != nil {
-		return nil, fmt.Errorf("failed to create config directory: %w", err)
-	}
-	if err := system.ChownDirToDnstm(configDir); err != nil {
-		return nil, fmt.Errorf("failed to set config directory ownership: %w", err)
-	}
-	result.ConfigDir = configDir
 
 	// Get target address from backend
 	targetAddr := backend.Address
@@ -132,18 +119,44 @@ func (b *Builder) BuildTunnelService(tunnel *config.TunnelConfig, backend *confi
 
 	switch tunnel.Transport {
 	case config.TransportSlipstream:
-		return b.buildSlipstreamTunnel(tunnel, backend, targetAddr, opts, result)
+		return planSlipstream(tunnel, backend, targetAddr, opts, bin, result)
 	case config.TransportDNSTT:
-		return b.buildDNSTTTunnel(tunnel, backend, targetAddr, opts, result)
+		return planDNSTT(tunnel, backend, targetAddr, opts, bin, result)
 	case config.TransportVayDNS:
-		return b.buildVayDNSTunnel(tunnel, backend, targetAddr, opts, result)
+		return planVayDNS(tunnel, backend, targetAddr, opts, bin, result)
 	default:
 		return nil, fmt.Errorf("unknown transport type: %s", tunnel.Transport)
 	}
 }
 
-// buildSlipstreamTunnel builds a Slipstream-based tunnel service.
-func (b *Builder) buildSlipstreamTunnel(tunnel *config.TunnelConfig, backend *config.BackendConfig, targetAddr string, opts *BuildOptions, result *TunnelBuildResult) (*TunnelBuildResult, error) {
+// apply creates the tunnel directory and hands it, with the keys and
+// certificate already in it, to the dnstm user, then writes the config file.
+// Key and certificate generation leave ownership to this step (and to config
+// load, which may fail before it).
+func (r *TunnelBuildResult) apply() error {
+	if err := os.MkdirAll(r.ConfigDir, 0755); err != nil {
+		return fmt.Errorf("failed to create config directory: %w", err)
+	}
+	if err := system.ChownDirToDnstm(r.ConfigDir); err != nil {
+		return fmt.Errorf("failed to set config directory ownership: %w", err)
+	}
+	if r.configFile == nil {
+		return nil
+	}
+	configPath := filepath.Join(r.ConfigDir, GeneratedConfigFile)
+	// The file holds the Shadowsocks password: make it owner-only before
+	// writing, since an existing file keeps its old mode.
+	if err := writeOwnerOnly(configPath, r.configFile); err != nil {
+		return fmt.Errorf("failed to write config: %w", err)
+	}
+	if err := system.ChownToDnstm(configPath); err != nil {
+		return fmt.Errorf("failed to set config file ownership: %w", err)
+	}
+	return nil
+}
+
+// planSlipstream plans a Slipstream tunnel.
+func planSlipstream(tunnel *config.TunnelConfig, backend *config.BackendConfig, targetAddr string, opts *BuildOptions, bin binaryPath, result *TunnelBuildResult) (*TunnelBuildResult, error) {
 	// Read cert/key paths from tunnel config (already set before builder is called)
 	if tunnel.Slipstream == nil || tunnel.Slipstream.Cert == "" || tunnel.Slipstream.Key == "" {
 		return nil, fmt.Errorf("slipstream cert/key paths not set for tunnel %s", tunnel.Tag)
@@ -156,7 +169,7 @@ func (b *Builder) buildSlipstreamTunnel(tunnel *config.TunnelConfig, backend *co
 
 	// Slipstream + Shadowsocks uses ssserver with slipstream as plugin (SIP003)
 	if backend.Type == config.BackendShadowsocks {
-		return b.buildSlipstreamShadowsocksTunnel(tunnel, backend, certPath, keyPath, opts, result)
+		return planSlipstreamShadowsocks(tunnel, backend, certPath, keyPath, opts, bin, result)
 	}
 
 	// Slipstream standalone mode (SOCKS, SSH, or custom target)
@@ -169,25 +182,26 @@ func (b *Builder) buildSlipstreamTunnel(tunnel *config.TunnelConfig, backend *co
 		"--key", keyPath,
 	}
 
-	bin, err := SlipstreamBinaryPath()
+	slipstream, err := bin(binary.BinarySlipstreamServer)
 	if err != nil {
 		return nil, err
 	}
-	result.Command = append([]string{bin}, args...)
+	result.Command = append([]string{slipstream}, args...)
 	return result, nil
 }
 
-// buildSlipstreamShadowsocksTunnel builds a Slipstream+Shadowsocks tunnel using SIP003 plugin mode.
-func (b *Builder) buildSlipstreamShadowsocksTunnel(tunnel *config.TunnelConfig, backend *config.BackendConfig, certPath, keyPath string, opts *BuildOptions, result *TunnelBuildResult) (*TunnelBuildResult, error) {
+// planSlipstreamShadowsocks plans a Slipstream+Shadowsocks tunnel: ssserver
+// with slipstream as its SIP003 plugin.
+func planSlipstreamShadowsocks(tunnel *config.TunnelConfig, backend *config.BackendConfig, certPath, keyPath string, opts *BuildOptions, bin binaryPath, result *TunnelBuildResult) (*TunnelBuildResult, error) {
 	if backend.Shadowsocks == nil {
 		return nil, fmt.Errorf("shadowsocks backend missing configuration")
 	}
 
-	ssserver, err := SSServerBinaryPath()
+	ssserver, err := bin(binary.BinarySSServer)
 	if err != nil {
 		return nil, err
 	}
-	plugin, err := SlipstreamBinaryPath()
+	plugin, err := bin(binary.BinarySlipstreamServer)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +220,7 @@ func (b *Builder) buildSlipstreamShadowsocksTunnel(tunnel *config.TunnelConfig, 
 		{"key", keyPath},
 	})
 
-	// Write Shadowsocks config file
+	// Shadowsocks config file
 	ssConfig := map[string]interface{}{
 		"server":      opts.BindHost,
 		"server_port": opts.BindPort,
@@ -217,30 +231,21 @@ func (b *Builder) buildSlipstreamShadowsocksTunnel(tunnel *config.TunnelConfig, 
 		"plugin_opts": pluginOpts,
 		"plugin_mode": "tcp_only",
 	}
-
-	configPath := filepath.Join(result.ConfigDir, GeneratedConfigFile)
 	data, err := json.MarshalIndent(ssConfig, "", "    ")
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal config: %w", err)
 	}
+	result.configFile = data
 
-	// The file holds the Shadowsocks password: make it owner-only before
-	// writing, since an existing file keeps its old mode.
-	if err := writeOwnerOnly(configPath, data); err != nil {
-		return nil, fmt.Errorf("failed to write config: %w", err)
-	}
-	if err := system.ChownToDnstm(configPath); err != nil {
-		return nil, fmt.Errorf("failed to set config file ownership: %w", err)
-	}
-
+	configPath := filepath.Join(result.ConfigDir, GeneratedConfigFile)
 	result.Command = []string{ssserver, "-c", configPath}
 	result.ReadPaths = append(result.ReadPaths, configPath)
 
 	return result, nil
 }
 
-// buildDNSTTTunnel builds a DNSTT-based tunnel service.
-func (b *Builder) buildDNSTTTunnel(tunnel *config.TunnelConfig, backend *config.BackendConfig, targetAddr string, opts *BuildOptions, result *TunnelBuildResult) (*TunnelBuildResult, error) {
+// planDNSTT plans a DNSTT tunnel.
+func planDNSTT(tunnel *config.TunnelConfig, backend *config.BackendConfig, targetAddr string, opts *BuildOptions, bin binaryPath, result *TunnelBuildResult) (*TunnelBuildResult, error) {
 	// DNSTT doesn't support Shadowsocks
 	if backend.Type == config.BackendShadowsocks {
 		return nil, fmt.Errorf("DNSTT transport does not support Shadowsocks backend")
@@ -268,16 +273,16 @@ func (b *Builder) buildDNSTTTunnel(tunnel *config.TunnelConfig, backend *config.
 		targetAddr,
 	}
 
-	bin, err := DNSTTBinaryPath()
+	dnstt, err := bin(binary.BinaryDNSTTServer)
 	if err != nil {
 		return nil, err
 	}
-	result.Command = append([]string{bin}, args...)
+	result.Command = append([]string{dnstt}, args...)
 	return result, nil
 }
 
-// buildVayDNSTunnel builds a VayDNS-based tunnel service.
-func (b *Builder) buildVayDNSTunnel(tunnel *config.TunnelConfig, backend *config.BackendConfig, targetAddr string, opts *BuildOptions, result *TunnelBuildResult) (*TunnelBuildResult, error) {
+// planVayDNS plans a VayDNS tunnel.
+func planVayDNS(tunnel *config.TunnelConfig, backend *config.BackendConfig, targetAddr string, opts *BuildOptions, bin binaryPath, result *TunnelBuildResult) (*TunnelBuildResult, error) {
 	if backend.Type == config.BackendShadowsocks {
 		return nil, fmt.Errorf("VayDNS transport does not support Shadowsocks backend")
 	}
@@ -313,7 +318,7 @@ func (b *Builder) buildVayDNSTunnel(tunnel *config.TunnelConfig, backend *config
 	if n := tunnel.VayDNS.VayDNSClientIDSizeForFlag(); n > 0 {
 		args = append(args, "-clientid-size", strconv.Itoa(n))
 	}
-	if tunnel.VayDNS.QueueSize > 0 && tunnel.VayDNS.QueueSize != 512 {
+	if tunnel.VayDNS.QueueSize > 0 && tunnel.VayDNS.QueueSize != config.DefaultVayDNSQueueSize {
 		args = append(args, "-queue-size", strconv.Itoa(tunnel.VayDNS.QueueSize))
 	}
 	if tunnel.VayDNS.KCPWindowSize > 0 {
@@ -329,11 +334,11 @@ func (b *Builder) buildVayDNSTunnel(tunnel *config.TunnelConfig, backend *config
 		args = append(args, "-record-type", tunnel.VayDNS.RecordType)
 	}
 
-	bin, err := VayDNSBinaryPath()
+	vaydns, err := bin(binary.BinaryVayDNSServer)
 	if err != nil {
 		return nil, err
 	}
-	result.Command = append([]string{bin}, args...)
+	result.Command = append([]string{vaydns}, args...)
 	return result, nil
 }
 
