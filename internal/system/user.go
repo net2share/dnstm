@@ -53,25 +53,42 @@ func UserExists(username string) bool {
 	return err == nil
 }
 
-// RemoveSystemUser removes a system user, if it exists, and the group of the
-// same name. userdel removes that group itself only when USERGROUPS_ENAB is
-// yes, and refuses (as groupdel does) while it is another user's primary
-// group.
+// RemoveSystemUser removes a system user, if it exists, and then its own
+// group: the group of the same name that was its primary group, unless that
+// group has other members or is another user's primary group. userdel does
+// the same only when USERGROUPS_ENAB is yes.
 func RemoveSystemUser(username string) error {
-	if _, err := user.Lookup(username); err == nil {
-		if err := run("userdel", username); err != nil {
-			return err
-		}
+	u, err := user.Lookup(username)
+	if err != nil {
+		return nil
 	}
-	if _, err := user.LookupGroup(username); err == nil {
-		err := run("groupdel", username)
-		// Exit 8: another user's primary group, which userdel also keeps.
-		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && exitErr.ExitCode() == 8 {
-			return nil
-		}
+	g, err := user.LookupGroup(username)
+	ownGroup := err == nil && g.Gid == u.Gid
+	if err := run("userdel", username); err != nil {
 		return err
 	}
-	return nil
+	if !ownGroup {
+		return nil
+	}
+	return removeOwnGroup(username)
+}
+
+// removeOwnGroup removes the group name if it is still there and has no
+// members.
+func removeOwnGroup(name string) error {
+	out, err := syscmd.Command("getent", "group", name).Output()
+	if err != nil {
+		return nil // gone (userdel removed it), or it cannot be read
+	}
+	if fields := strings.Split(strings.TrimSpace(string(out)), ":"); len(fields) == 4 && fields[3] != "" {
+		return nil
+	}
+	err = run("groupdel", name)
+	// Exit 8: another user's primary group.
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && exitErr.ExitCode() == 8 {
+		return nil
+	}
+	return err
 }
 
 // run runs a command, returning its output as the error if it fails.

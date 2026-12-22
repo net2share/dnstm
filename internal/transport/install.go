@@ -94,12 +94,6 @@ func EnsureTransportBinariesInstalled(t config.TransportType) (binary.BinaryType
 	return "", nil
 }
 
-// IsSSHTunUserInstalled checks if sshtun-user binary is installed.
-func IsSSHTunUserInstalled() bool {
-	_, err := binary.NewDefaultManager().GetPath(binary.BinarySSHTunUser)
-	return err == nil
-}
-
 // EnsureInstalled downloads binType at its pinned version unless a copy of
 // it is found, reporting through statusFn, which may be nil. It reports
 // whether it downloaded one: a copy found is kept as it is, whatever its
