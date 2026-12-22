@@ -4,6 +4,7 @@ func init() {
 	// Register uninstall action
 	Register(&Action{
 		ID:           ActionUninstall,
+		Exclusive:    true,
 		Use:          "uninstall",
 		Short:        "Completely uninstall dnstm",
 		Long:         "Remove all dnstm components from the system.\n\nThis will:\n  - Stop and remove all tunnel services\n  - Stop and remove DNS router service\n  - Stop and remove the SOCKS proxy service\n  - Remove all configuration in /etc/dnstm\n  - Remove dnstm user\n  - Remove transport binaries (dnstt-server, slipstream-server, ssserver, vaydns-server, sshtun-user)\n  - Remove firewall rules\n\nNote: The dnstm binary itself is kept for easy reinstallation.",
@@ -20,6 +21,7 @@ func init() {
 	// Register install action
 	Register(&Action{
 		ID:           ActionInstall,
+		Exclusive:    true,
 		Use:          "install",
 		Short:        "Install transport binaries and configure system",
 		Long:         "Install all transport binaries and configure the system for DNS tunneling.\n\nThis will:\n  - Create dnstm system user\n  - Initialize router configuration and directories\n  - Set operating mode (single for a new install; a reinstall keeps its mode)\n  - Create DNS router service\n  - Download and install transport binaries\n  - Configure firewall rules (port 53 UDP/TCP)\n\nOptionally use --mode to set the operating mode (on a reinstall, a different mode is switched to):\n  single  Single-tunnel mode (default) - one tunnel at a time\n  multi   Multi-tunnel mode - multiple tunnels with DNS router",
@@ -61,6 +63,7 @@ func init() {
 	// Register update action
 	Register(&Action{
 		ID:                ActionUpdate,
+		Exclusive:         true,
 		Use:               "update",
 		Short:             "Check for and install updates",
 		Long:              "Check for available updates to dnstm and transport binaries.\n\nThis will:\n  - Check for a newer version of dnstm\n  - Check for updates to dnstt-server, slipstream-server, ssserver, sshtun-user, vaydns-server\n  - Download and verify new versions, replacing each binary in place\n  - Restart the running services that use an updated binary (the DNS router and SOCKS proxy after a dnstm update)",

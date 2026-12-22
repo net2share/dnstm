@@ -269,7 +269,10 @@ func displayUpdateReport(ctx *actions.Context, report *updater.UpdateReport) {
 func runNewUpgrades(ctx *actions.Context) error {
 	// In its own process group, like every child: a held signal must not
 	// reach it.
-	out, err := syscmd.Command(binary.DnstmPath, "apply-upgrades").CombinedOutput()
+	// Under this update's lock, which it waits for otherwise.
+	cmd := syscmd.Command(binary.DnstmPath, "apply-upgrades")
+	cmd.Env = append(os.Environ(), config.LockHeldEnv())
+	out, err := cmd.CombinedOutput()
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		if line != "" {
 			ctx.Output.Println(line)
@@ -294,6 +297,7 @@ func runNewBinaryUpdate(ctx *actions.Context) error {
 	// In its own process group, like every child: a held signal must not
 	// reach it.
 	cmd := syscmd.Command(binary.DnstmPath, "update", "--binaries", "--force")
+	cmd.Env = append(os.Environ(), config.LockHeldEnv())
 	cmd.Stdout, cmd.Stderr = w, w
 	err = cmd.Start()
 	w.Close()

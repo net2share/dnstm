@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/binary"
@@ -75,18 +74,19 @@ func RunPendingUpgrades(out UpgradeOutput) error {
 	if os.Geteuid() != 0 || !config.ConfigExists() || !isInstalledBinary() {
 		return nil
 	}
-	// Another dnstm may be upgrading: wait for it.
-	lock, err := os.OpenFile(upgradeStatePath+".lock", os.O_CREATE|os.O_RDWR, 0600)
+	// Checked before the lock, so commands run while the menu changes
+	// something do not wait for it.
+	if applied, err := upgradesApplied(); err != nil || applied >= len(upgradeSteps) {
+		return err
+	}
+	// Another dnstm may be upgrading, or changing the server: wait for it.
+	unlock, err := config.Lock(true, func() {
+		out.Info("Waiting for another dnstm command to finish...")
+	})
 	if err != nil {
 		return err
 	}
-	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		out.Info("Waiting for another dnstm to finish upgrading this server...")
-		if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-			return err
-		}
-	}
+	defer unlock()
 
 	applied, err := upgradesApplied()
 	if err != nil || applied >= len(upgradeSteps) {

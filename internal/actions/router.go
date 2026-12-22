@@ -29,6 +29,7 @@ func init() {
 	// Register router.start action
 	Register(&Action{
 		ID:                ActionRouterStart,
+		Exclusive:         true,
 		Parent:            ActionRouter,
 		Use:               "start",
 		Short:             "Start the router",
@@ -41,6 +42,7 @@ func init() {
 	// Register router.stop action
 	Register(&Action{
 		ID:                ActionRouterStop,
+		Exclusive:         true,
 		Parent:            ActionRouter,
 		Use:               "stop",
 		Short:             "Stop the router",
@@ -53,6 +55,7 @@ func init() {
 	// Register router.restart action
 	Register(&Action{
 		ID:                ActionRouterRestart,
+		Exclusive:         true,
 		Parent:            ActionRouter,
 		Use:               "restart",
 		Short:             "Restart the router",
@@ -86,6 +89,7 @@ func init() {
 	// Register router.mode action
 	Register(&Action{
 		ID:                ActionRouterMode,
+		Exclusive:         true,
 		Parent:            ActionRouter,
 		Use:               "mode [single|multi]",
 		Short:             "Show or set operating mode",
@@ -108,6 +112,7 @@ func init() {
 	// Register router.switch action
 	Register(&Action{
 		ID:                ActionRouterSwitch,
+		Exclusive:         true,
 		Parent:            ActionRouter,
 		Use:               "switch",
 		Short:             "Switch active tunnel",

@@ -125,6 +125,9 @@ type Action struct {
 	RequiresRoot bool
 	// RequiresInstalled indicates if transport binaries must be installed.
 	RequiresInstalled bool
+	// Exclusive actions change the server, so they hold config.Lock while
+	// they run: two at once would collide.
+	Exclusive bool
 	// Hidden hides from CLI help and menu.
 	Hidden bool
 	// ShowInMenu controls visibility in interactive menu.

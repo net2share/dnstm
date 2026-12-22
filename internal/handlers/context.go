@@ -111,6 +111,7 @@ func endProgress(ctx *actions.Context) {
 // and would erase plain output.
 func reportNoChange(ctx *actions.Context, msg string) {
 	if ctx.IsInteractive {
+		releaseLock()
 		_ = tui.ShowMessage(tui.AppMessage{Type: "info", Message: msg})
 		return
 	}
@@ -187,4 +188,23 @@ func tunnelPortRow(cfg *config.Config, t *config.TunnelConfig) string {
 		return fmt.Sprintf("53 (%d in multi mode)", t.Port)
 	}
 	return fmt.Sprintf("%d in multi mode (not active)", t.Port)
+}
+
+// heldLock releases the lock the menu took for the running action.
+var heldLock func()
+
+// HoldLock records unlock as the lock the running action holds. The first
+// screen that waits for the user releases it: the change is done by then,
+// and the user may walk away from the screen. The returned func releases it
+// if no screen did.
+func HoldLock(unlock func()) (release func()) {
+	heldLock = unlock
+	return releaseLock
+}
+
+func releaseLock() {
+	if heldLock != nil {
+		heldLock()
+		heldLock = nil
+	}
 }

@@ -190,6 +190,29 @@ func runHandler(action *actions.Action, ctx *actions.Context) error {
 	if err := requireBinaries(action, ctx); err != nil {
 		return err
 	}
+	if action.Exclusive {
+		unlock, err := config.Lock(false, nil)
+		if err != nil {
+			return err
+		}
+		// Released at the first screen that waits for the user, who may walk
+		// away from it; the change is done by then.
+		defer handlers.HoldLock(unlock)()
+		// The menu read the config before the lock: read it again. One that
+		// cannot be read is left to the handler, as on the command line:
+		// uninstall works without it.
+		if router.IsInitialized() {
+			fresh, err := config.Load()
+			switch {
+			case err != nil:
+				ctx.Config = nil
+			case ctx.Config != nil:
+				*ctx.Config = *fresh
+			default:
+				ctx.Config = fresh
+			}
+		}
+	}
 	return action.Run(ctx)
 }
 
