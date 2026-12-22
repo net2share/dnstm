@@ -26,6 +26,10 @@ func HandleUpdate(ctx *actions.Context) error {
 	selfOnly := ctx.GetBool("self")
 	binariesOnly := ctx.GetBool("binaries")
 	checkOnly := ctx.GetBool("check")
+	if selfOnly && binariesOnly {
+		return actions.NewActionError("--self and --binaries cannot be used together",
+			"Use one of them, or neither to update both")
+	}
 
 	opts := updater.UpdateOptions{
 		Force:        force,
@@ -50,11 +54,14 @@ func HandleUpdate(ctx *actions.Context) error {
 		return fmt.Errorf("failed to check for updates: %w", err)
 	}
 
+	// A part of the check that failed is reported whatever else was found.
+	for _, w := range report.Warnings {
+		ctx.Output.Warning(w)
+	}
+	checkFailed := len(report.Warnings) > 0
+
 	if !report.HasUpdates() {
-		if len(report.Warnings) > 0 {
-			for _, w := range report.Warnings {
-				ctx.Output.Warning(w)
-			}
+		if checkFailed {
 			ctx.Output.Warning("Could not check for updates")
 		} else {
 			ctx.Output.Status("Everything is up to date")
@@ -86,6 +93,10 @@ func HandleUpdate(ctx *actions.Context) error {
 			summary := formatUpdateSummary(report)
 			if report.DnstmUpdate != nil && !binariesOnly && !selfOnly {
 				summary += "\n\n" + newPinsNote
+			}
+			// The progress view with the warnings closes for the dialog.
+			if checkFailed {
+				summary += "\n\n" + strings.Join(report.Warnings, "\n")
 			}
 			confirm, err := tui.RunConfirm(tui.ConfirmConfig{
 				Title:       "Install updates?",
@@ -158,6 +169,9 @@ func HandleUpdate(ctx *actions.Context) error {
 	release()
 
 	if err := errors.Join(errs...); err != nil {
+		if checkFailed {
+			ctx.Output.Warning("The check was incomplete too: " + incompleteCheck(report))
+		}
 		if selfUpdated {
 			ctx.Output.Info(fmt.Sprintf("dnstm itself was updated to %s; restart it to use the new version", report.DnstmUpdate.Latest))
 		}
@@ -167,7 +181,12 @@ func HandleUpdate(ctx *actions.Context) error {
 		return err
 	}
 
-	ctx.Output.Success("Update completed successfully")
+	if checkFailed {
+		ctx.Output.Warning("The updates found were installed, but the check was incomplete: " +
+			incompleteCheck(report) + ". Run 'dnstm update' again later")
+	} else {
+		ctx.Output.Success("Update completed successfully")
+	}
 
 	// If dnstm itself was updated, the menu must exit so the user runs the
 	// new version.
@@ -184,6 +203,15 @@ func HandleUpdate(ctx *actions.Context) error {
 		ctx.Output.EndProgress()
 	}
 	return nil
+}
+
+// incompleteCheck joins the report's warnings into one clause.
+func incompleteCheck(report *updater.UpdateReport) string {
+	s := strings.Join(report.Warnings, "; ")
+	if s != "" {
+		s = strings.ToLower(s[:1]) + s[1:]
+	}
+	return s
 }
 
 // newPinsNote says that the binary versions listed are this version's pins.
