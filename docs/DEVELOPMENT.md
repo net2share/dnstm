@@ -50,7 +50,7 @@ The manifest at `/etc/dnstm/versions.json` tracks installed binary versions:
 }
 ```
 
-It records only what dnstm downloaded: `dnstm install` (and `tunnel add`) record the pinned version of each binary they download, keep the entry of a binary that was already there, and drop the entry of a binary that is missing. `dnstm update` treats a binary with no entry, or not on disk, as unknown and installs the pinned version. It refuses to run while a required transport binary is missing: `dnstm install` finishes the install. Each binary update updates its entry.
+It records only what dnstm downloaded: `dnstm install` (and `tunnel add`) record the pinned version of each binary they download, keep the entry of a binary that was already there, and drop the entry of a binary that is missing. `dnstm update` treats a binary with no entry, or not on disk, as unknown and installs the pinned version. Each binary update updates its entry.
 
 `dnstm install` with the configuration present but required transport binaries missing (for example after an install that failed at a download) runs the whole install again, keeping the configuration and mode.
 

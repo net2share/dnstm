@@ -177,7 +177,7 @@ func runMainMenu() error {
 				// Set up, but a binary has gone: everything is shown, and
 				// what needs every binary is refused when chosen.
 				description = "⚠ Missing: " + strings.Join(transport.GetMissingBinaries(), ", ") +
-					"\nInstall puts it back; until then, only what looks or cleans up runs"
+					"\nInstall or Update puts them back; until then, only what looks or cleans up runs"
 				options = append(options, tui.MenuOption{Label: "Install (puts back missing binaries)", Value: actions.ActionInstall})
 			} else if updateBanner := checkForUpdatesBanner(); updateBanner != "" {
 				// Check for updates (async, cached)
@@ -435,6 +435,9 @@ func runActionWithArgs(actionID string, args []string) error {
 
 	// Build context and set arg from args
 	ctx := newActionContext()
+	if err := requireBinaries(action, ctx); err != nil {
+		return err
+	}
 	var argValue string
 	if action.Args != nil && len(args) > 0 {
 		argValue = args[0]

@@ -45,7 +45,7 @@ This command:
 
 Running `dnstm install` again after an install that failed or was interrupted part way finishes it, keeping the configuration and mode.
 
-**Note:** Other commands need dnstm installed first. While a transport binary is missing, only the commands that look or clean up run (`list`, `status`, `logs`, `share`, `config export`, `tunnel stop` and `remove`, `router stop`, showing the mode); `dnstm install` or `dnstm update` puts the binary back. The menu shows everything too, refusing the rest when chosen, and offers Install at the top.
+**Note:** Other commands need dnstm installed first. While a transport binary is missing, only the commands that look or clean up run (`list`, `status`, `logs`, `share`, `config export`, `tunnel stop` and `remove`, `router stop`, showing the mode, `ssh-users`); `dnstm install` or `dnstm update` puts the binary back. The menu shows everything too, refusing the rest, and offers Install at the top.
 
 ## Router Commands
 
@@ -319,7 +319,7 @@ This removes:
 - Transport binaries
 - The port-53 firewall rules
 
-Every step runs even if one fails; the failures are listed at the end and the command exits non-zero. Run `dnstm uninstall --force` again once the cause is fixed (from the menu too: afterwards it offers only Install).
+Every step runs even if one fails; the failures are listed at the end and the command exits non-zero. Run `dnstm uninstall --force` again once the cause is fixed (from the menu too: while the configuration is gone it offers only Install; otherwise Install comes first).
 
 **Note:** The dnstm binary is kept for easy reinstallation. To fully remove: `rm /usr/local/bin/dnstm`
 
