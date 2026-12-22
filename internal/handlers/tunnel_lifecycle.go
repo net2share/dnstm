@@ -47,28 +47,32 @@ func HandleTunnelStart(ctx *actions.Context) error {
 	}
 
 	// Enable in config
+	wasEnabled := tunnelCfg.Enabled
 	enabled := true
 	tunnelCfg.Enabled = &enabled
 	if err := cfg.Save(); err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to save config: %w", err))
 	}
 
-	// Start or restart
+	verb, done := "start", "started"
 	if isRunning {
+		verb, done = "restart", "restarted"
 		ctx.Output.Info("Restarting tunnel...")
-		if err := enableAndStartTunnel(ctx, cfg, tunnel); err != nil {
-			rollbackEnabled(tunnelCfg, cfg, false)
-			return failProgress(ctx, fmt.Errorf("failed to restart tunnel: %w", err))
-		}
-		ctx.Output.Success(fmt.Sprintf("Tunnel '%s' restarted", tag))
 	} else {
 		ctx.Output.Info("Starting tunnel...")
-		if err := enableAndStartTunnel(ctx, cfg, tunnel); err != nil {
-			rollbackEnabled(tunnelCfg, cfg, false)
-			return failProgress(ctx, fmt.Errorf("failed to start tunnel: %w", err))
-		}
-		ctx.Output.Success(fmt.Sprintf("Tunnel '%s' started", tag))
 	}
+	check, err := startTunnel(ctx, cfg, tunnel)
+	if err != nil {
+		restoreEnabled(ctx, tunnelCfg, cfg, wasEnabled)
+		return failProgress(ctx, fmt.Errorf("failed to %s tunnel: %w", verb, err))
+	}
+	// A service that started but exits (a port in use, a bad key) keeps
+	// being restarted by systemd; report it, and leave it to retry.
+	ctx.Output.Info("Checking that it stays running...")
+	if err := checkRunning(check); err != nil {
+		return failProgress(ctx, fmt.Errorf("failed to %s tunnel: %w", verb, err))
+	}
+	ctx.Output.Success(fmt.Sprintf("Tunnel '%s' %s", tag, done))
 
 	endProgress(ctx)
 	return nil
@@ -128,7 +132,7 @@ func HandleTunnelStop(ctx *actions.Context) error {
 
 	// Multi mode: restart DNS router to pick up config change
 	if cfg.IsMultiMode() {
-		if err := restartDNSRouterIfActive(); err != nil {
+		if _, err := restartDNSRouterIfActive(); err != nil {
 			ctx.Output.Warning("Failed to update DNS router: " + err.Error())
 		}
 	}
@@ -173,38 +177,53 @@ func HandleTunnelRestart(ctx *actions.Context) error {
 	if err := tunnel.Restart(); err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to restart tunnel: %w", err))
 	}
+	ctx.Output.Info("Checking that it stays running...")
+	if err := checkRunning([]string{tunnel.ServiceName}); err != nil {
+		return failProgress(ctx, fmt.Errorf("failed to restart tunnel: %w", err))
+	}
 
 	ctx.Output.Success(fmt.Sprintf("Tunnel '%s' restarted", tag))
 	endProgress(ctx)
 	return nil
 }
 
-// enableAndStartTunnel restarts the DNS router in multi mode,
-// and starts (or restarts) the tunnel. Start/Restart handle systemd enabling.
-func enableAndStartTunnel(ctx *actions.Context, cfg *config.Config, tunnel *router.Tunnel) error {
+// startTunnel restarts the DNS router in multi mode, and starts (or
+// restarts) the tunnel; Start and Restart also enable its unit. It returns
+// the services to check with checkRunning: the tunnel, and the DNS router
+// when it was restarted.
+func startTunnel(ctx *actions.Context, cfg *config.Config, tunnel *router.Tunnel) ([]string, error) {
+	check := []string{tunnel.ServiceName}
 	if cfg.IsMultiMode() {
-		if err := restartDNSRouterIfActive(); err != nil {
+		if restarted, err := restartDNSRouterIfActive(); err != nil {
 			ctx.Output.Warning("Failed to update DNS router: " + err.Error())
+		} else if restarted {
+			check = append(check, dnsrouter.ServiceName)
 		}
 	}
 
+	var err error
 	if tunnel.IsRunning() {
-		return tunnel.Restart()
+		err = tunnel.Restart()
+	} else {
+		err = tunnel.Start()
 	}
-	return tunnel.Start()
+	return check, err
 }
 
-// restartDNSRouterIfActive restarts the DNS router service if it's running.
-func restartDNSRouterIfActive() error {
+// restartDNSRouterIfActive restarts the DNS router service if it's running,
+// and reports whether it did.
+func restartDNSRouterIfActive() (bool, error) {
 	svc := dnsrouter.NewService()
-	if svc.IsActive() {
-		return svc.Restart()
+	if !svc.IsActive() {
+		return false, nil
 	}
-	return nil
+	return true, svc.Restart()
 }
 
-// rollbackEnabled rolls back the Enabled config field and saves.
-func rollbackEnabled(tunnelCfg *config.TunnelConfig, cfg *config.Config, value bool) {
-	tunnelCfg.Enabled = &value
-	_ = cfg.Save()
+// restoreEnabled puts back the tunnel's previous Enabled value and saves.
+func restoreEnabled(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *config.Config, prev *bool) {
+	tunnelCfg.Enabled = prev
+	if err := cfg.Save(); err != nil {
+		ctx.Output.Warning("Failed to restore config: " + err.Error())
+	}
 }

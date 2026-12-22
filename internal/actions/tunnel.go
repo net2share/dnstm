@@ -84,7 +84,7 @@ func init() {
 		Parent:            ActionTunnel,
 		Use:               "start",
 		Short:             "Start a tunnel (enables and starts)",
-		Long:              "Enable and start a tunnel. If already running, restarts to pick up changes.",
+		Long:              "Enable and start a tunnel, or restart it if it is already running. dnstm then checks that it stays running.",
 		MenuLabel:         "Start",
 		RequiresRoot:      true,
 		RequiresInstalled: true,

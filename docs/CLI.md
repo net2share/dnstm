@@ -75,6 +75,8 @@ dnstm tunnel status -t <tag>              # Show tunnel status with cert/key inf
 dnstm tunnel share -t <tag> [flags]       # Generate shareable dnst:// URL
 ```
 
+`tunnel add`, `start` and `restart` wait a few seconds after starting the tunnel and fail, naming the unit to check with `journalctl`, if it does not stay running (for example, port 53 is in use or a key is unreadable). systemd keeps retrying such a tunnel until it is fixed or stopped.
+
 ### Tunnel Add Flags
 
 ```bash
