@@ -15,10 +15,8 @@ import (
 
 // UpdateOptions configures the update behavior.
 type UpdateOptions struct {
-	Force        bool // Skip confirmation prompts
 	SelfOnly     bool // Only update dnstm
 	BinariesOnly bool // Only update transport binaries
-	DryRun       bool // Check only, don't update
 }
 
 // UpdateReport contains information about available updates.

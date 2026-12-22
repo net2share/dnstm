@@ -561,22 +561,3 @@ func TestValidateShadowsocksMethod(t *testing.T) {
 		})
 	}
 }
-
-func TestGetSupportedShadowsocksMethods(t *testing.T) {
-	methods := GetSupportedShadowsocksMethods()
-	if len(methods) != 3 {
-		t.Errorf("expected 3 methods, got %d", len(methods))
-	}
-
-	expectedMethods := map[string]bool{
-		"aes-256-gcm":            true,
-		"aes-128-gcm":            true,
-		"chacha20-ietf-poly1305": true,
-	}
-
-	for _, m := range methods {
-		if !expectedMethods[m] {
-			t.Errorf("unexpected method: %q", m)
-		}
-	}
-}

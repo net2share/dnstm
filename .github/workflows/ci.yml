@@ -72,6 +72,11 @@ jobs:
       - name: Staticcheck
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 
+      - name: Dead code
+        run: |
+          dead=$(go run golang.org/x/tools/cmd/deadcode@v0.54.0 -test ./...)
+          if [ -n "$dead" ]; then echo "$dead"; exit 1; fi
+
       - name: Vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 

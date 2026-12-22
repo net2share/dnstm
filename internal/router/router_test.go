@@ -1,95 +1,11 @@
 package router
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/net2share/dnstm/internal/config"
 )
-
-func TestValidatePort(t *testing.T) {
-	tests := []struct {
-		port    int
-		wantErr bool
-		errText string
-	}{
-		{port: 5310, wantErr: false},
-		{port: 5350, wantErr: false},
-		{port: 5399, wantErr: false},
-		{port: 80, wantErr: true, errText: "privileged port"},
-		{port: 1023, wantErr: true, errText: "privileged port"},
-		{port: 70000, wantErr: true, errText: "out of range"},
-		{port: 1080, wantErr: true, errText: "outside the router range"},
-		{port: 5400, wantErr: true, errText: "outside the router range"},
-	}
-
-	for _, tt := range tests {
-		t.Run(fmt.Sprintf("port_%d", tt.port), func(t *testing.T) {
-			err := ValidatePort(tt.port)
-			if tt.wantErr {
-				if err == nil {
-					t.Errorf("ValidatePort(%d) expected error", tt.port)
-				} else if !strings.Contains(err.Error(), tt.errText) {
-					t.Errorf("ValidatePort(%d) error = %q, want containing %q", tt.port, err.Error(), tt.errText)
-				}
-			} else {
-				if err != nil {
-					t.Errorf("ValidatePort(%d) unexpected error: %v", tt.port, err)
-				}
-			}
-		})
-	}
-}
-
-func TestGetPortRange(t *testing.T) {
-	pr := GetPortRange()
-	expected := "5310-5399"
-	if pr != expected {
-		t.Errorf("GetPortRange() = %q, want %q", pr, expected)
-	}
-}
-
-func TestIsPortAvailable(t *testing.T) {
-	cfg := &config.Config{
-		Tunnels: []config.TunnelConfig{
-			{Tag: "tunnel-a", Port: 5310},
-			{Tag: "tunnel-b", Port: 5311},
-		},
-	}
-
-	// Used port
-	if IsPortAvailable(5310, cfg) {
-		t.Error("IsPortAvailable(5310) should be false (already used)")
-	}
-
-	// Available port (assuming 5320 is not bound on the system)
-	if !IsPortAvailable(5320, cfg) {
-		t.Error("IsPortAvailable(5320) should be true")
-	}
-
-	// Out of range
-	if IsPortAvailable(1080, cfg) {
-		t.Error("IsPortAvailable(1080) should be false (out of range)")
-	}
-}
-
-func TestIsPortAvailableUsedPort(t *testing.T) {
-	cfg := &config.Config{
-		Tunnels: []config.TunnelConfig{
-			{Tag: "tunnel-a", Port: 5310},
-			{Tag: "tunnel-b", Port: 5311},
-		},
-	}
-
-	// Port used by config should not be available
-	if IsPortAvailable(5310, cfg) {
-		t.Error("IsPortAvailable(5310) should be false (used by tunnel)")
-	}
-	if IsPortAvailable(5311, cfg) {
-		t.Error("IsPortAvailable(5311) should be false (used by tunnel)")
-	}
-}
 
 func TestGenerateName(t *testing.T) {
 	names := make(map[string]bool)
@@ -173,72 +89,6 @@ func TestNormalizeTag(t *testing.T) {
 				t.Errorf("NormalizeTag(%q) = %q, want %q", tt.input, result, tt.expected)
 			}
 		})
-	}
-}
-
-func TestGenerateUniqueTag(t *testing.T) {
-	cfg := &config.Config{
-		Tunnels: []config.TunnelConfig{},
-	}
-
-	tag := GenerateUniqueTag(cfg)
-	if tag == "" {
-		t.Error("GenerateUniqueTag returned empty string")
-	}
-
-	// Should validate
-	if err := ValidateTag(tag); err != nil {
-		t.Errorf("GenerateUniqueTag returned invalid tag: %v", err)
-	}
-}
-
-func TestGenerateUniqueTag_Collision(t *testing.T) {
-	// Create a config with a tunnel that has a generated-style tag
-	cfg := &config.Config{
-		Tunnels: []config.TunnelConfig{
-			{Tag: "swift-tunnel"},
-			{Tag: "quick-stream"},
-		},
-	}
-
-	tags := make(map[string]bool)
-	for i := 0; i < 50; i++ {
-		tag := GenerateUniqueTag(cfg)
-		if cfg.GetTunnelByTag(tag) != nil {
-			t.Errorf("GenerateUniqueTag returned existing tag: %s", tag)
-		}
-		tags[tag] = true
-	}
-}
-
-func TestSuggestSimilarTags(t *testing.T) {
-	cfg := &config.Config{
-		Tunnels: []config.TunnelConfig{
-			{Tag: "swift-tunnel"},
-			{Tag: "swift-tunnel-2"},
-		},
-	}
-
-	suggestions := SuggestSimilarTags("swift-tunnel", cfg, 3)
-
-	if len(suggestions) < 1 {
-		t.Error("SuggestSimilarTags returned no suggestions")
-	}
-
-	// Suggestions should not include existing tags
-	for _, s := range suggestions {
-		if s == "swift-tunnel" || s == "swift-tunnel-2" {
-			t.Errorf("SuggestSimilarTags included existing tag: %s", s)
-		}
-	}
-
-	// Suggestions should be unique
-	seen := make(map[string]bool)
-	for _, s := range suggestions {
-		if seen[s] {
-			t.Errorf("SuggestSimilarTags returned duplicate: %s", s)
-		}
-		seen[s] = true
 	}
 }
 
@@ -338,5 +188,17 @@ func TestTunnelsKeepConfigOrder(t *testing.T) {
 	}
 	if r.GetTunnel("mid") == nil || r.GetTunnel("nope") != nil {
 		t.Fatal("GetTunnel lookup is wrong")
+	}
+}
+
+// Generated tags are saved without validation, so every name the generators
+// can produce must be a valid tag.
+func TestGeneratedNamesAreValidTags(t *testing.T) {
+	for _, adj := range adjectives {
+		for _, noun := range nouns {
+			if name := adj + "-" + noun; ValidateTag(name) != nil {
+				t.Errorf("generated name %q is not a valid tag: %v", name, ValidateTag(name))
+			}
+		}
 	}
 }

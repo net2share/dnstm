@@ -39,19 +39,6 @@ func GenerateName() string {
 	return adj + "-" + noun
 }
 
-// GenerateUniqueTag generates a unique tag that doesn't conflict with existing tunnels.
-func GenerateUniqueTag(cfg *config.Config) string {
-	maxAttempts := 100
-	for i := 0; i < maxAttempts; i++ {
-		tag := GenerateName()
-		if cfg.GetTunnelByTag(tag) == nil {
-			return tag
-		}
-	}
-	// Fallback: add a random suffix
-	return GenerateName() + fmt.Sprintf("-%d", rand.IntN(1000))
-}
-
 // ValidateTag validates a tag.
 func ValidateTag(tag string) error {
 	if tag == "" {
@@ -83,38 +70,6 @@ func NormalizeTag(tag string) string {
 	tag = strings.ReplaceAll(tag, "_", "-")
 	tag = strings.ReplaceAll(tag, " ", "-")
 	return tag
-}
-
-// SuggestSimilarTags suggests similar tags if a tag is taken.
-func SuggestSimilarTags(baseTag string, cfg *config.Config, count int) []string {
-	suggestions := make([]string, 0, count)
-
-	// Try adding numbers
-	for i := 2; i <= count+10 && len(suggestions) < count; i++ {
-		candidate := fmt.Sprintf("%s-%d", baseTag, i)
-		if cfg.GetTunnelByTag(candidate) == nil {
-			suggestions = append(suggestions, candidate)
-		}
-	}
-
-	// Try different adjectives with the same noun
-	parts := strings.Split(baseTag, "-")
-	if len(parts) >= 2 {
-		noun := parts[len(parts)-1]
-		for _, adj := range adjectives {
-			if len(suggestions) >= count {
-				break
-			}
-			candidate := adj + "-" + noun
-			if candidate != baseTag {
-				if cfg.GetTunnelByTag(candidate) == nil {
-					suggestions = append(suggestions, candidate)
-				}
-			}
-		}
-	}
-
-	return suggestions
 }
 
 // ServicePrefix is the prefix of every dnstm systemd unit name.

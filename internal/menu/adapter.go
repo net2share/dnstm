@@ -1,7 +1,6 @@
 package menu
 
 import (
-	"context"
 	"fmt"
 	"strings"
 
@@ -34,7 +33,6 @@ func isInfoViewAction(actionID string) bool {
 // newActionContext creates a new interactive action context.
 func newActionContext() *actions.Context {
 	ctx := &actions.Context{
-		Ctx:           context.Background(),
 		Values:        make(map[string]interface{}),
 		Output:        handlers.NewTUIOutput(),
 		IsInteractive: true,
@@ -231,7 +229,6 @@ func collectInputs(ctx *actions.Context, action *actions.Action) error {
 				val, confirmed, err = tui.RunInput(tui.InputConfig{
 					Title:       input.Label,
 					Description: description,
-					Placeholder: input.Placeholder,
 					Value:       defaultVal,
 					Password:    input.Type == actions.InputTypePassword,
 				})

@@ -333,15 +333,6 @@ func validateShadowsocksMethod(method string) error {
 	return fmt.Errorf("invalid shadowsocks method '%s', must be one of: aes-256-gcm, aes-128-gcm, chacha20-ietf-poly1305", method)
 }
 
-// GetSupportedShadowsocksMethods returns the list of supported shadowsocks methods.
-func GetSupportedShadowsocksMethods() []string {
-	return []string{
-		"aes-256-gcm",
-		"aes-128-gcm",
-		"chacha20-ietf-poly1305",
-	}
-}
-
 // validateDomain checks that s is a DNS name with at least two labels, written
 // without a trailing dot.
 func validateDomain(s string) error {

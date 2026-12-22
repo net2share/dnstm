@@ -85,21 +85,21 @@ make check
 ### Unit Test Example
 
 ```go
-func TestValidatePort(t *testing.T) {
+func TestValidateTag(t *testing.T) {
     tests := []struct {
-        port    int
+        tag     string
         wantErr bool
     }{
-        {port: 5310, wantErr: false},
-        {port: 80, wantErr: true},
+        {tag: "my-tunnel", wantErr: false},
+        {tag: "My_Tunnel", wantErr: true},
     }
 
     for _, tt := range tests {
-        t.Run(fmt.Sprintf("port_%d", tt.port), func(t *testing.T) {
-            err := ValidatePort(tt.port)
+        t.Run(tt.tag, func(t *testing.T) {
+            err := ValidateTag(tt.tag)
             if (err != nil) != tt.wantErr {
-                t.Errorf("ValidatePort(%d) error = %v, wantErr %v",
-                    tt.port, err, tt.wantErr)
+                t.Errorf("ValidateTag(%q) error = %v, wantErr %v",
+                    tt.tag, err, tt.wantErr)
             }
         })
     }

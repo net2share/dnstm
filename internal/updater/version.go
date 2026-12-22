@@ -65,12 +65,6 @@ func (vm *VersionManifest) SetVersion(name, version string) {
 	vm.m.SetVersion(name, version)
 }
 
-// CompareVersions compares two version strings.
-// Returns -1 if v1 < v2, 0 if equal, 1 if v1 > v2.
-func CompareVersions(v1, v2 string) int {
-	return binman.CompareVersions(v1, v2)
-}
-
 // IsNewer returns true if newVersion is newer than currentVersion.
 func IsNewer(currentVersion, newVersion string) bool {
 	return binman.IsNewer(currentVersion, newVersion)

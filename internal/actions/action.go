@@ -2,7 +2,6 @@
 package actions
 
 import (
-	"context"
 	"fmt"
 
 	"github.com/net2share/dnstm/internal/config"
@@ -51,8 +50,6 @@ type InputField struct {
 	Required bool
 	// Default is the default value if not provided.
 	Default string
-	// Placeholder is shown when the field is empty.
-	Placeholder string
 	// Options are the available choices for select inputs.
 	Options []SelectOption
 	// OptionsFunc dynamically generates options based on context.
@@ -137,8 +134,6 @@ type Action struct {
 
 // Context provides the execution context for action handlers.
 type Context struct {
-	// Ctx is the standard Go context.
-	Ctx context.Context
 	// Config is the loaded configuration.
 	Config *config.Config
 	// Args contains positional arguments.

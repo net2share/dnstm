@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -169,7 +168,6 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 
 		// Build context
 		ctx := &actions.Context{
-			Ctx:           context.Background(),
 			Args:          args,
 			Values:        make(map[string]interface{}),
 			Output:        handlers.NewTUIOutput(),

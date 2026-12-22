@@ -79,7 +79,6 @@ type TunnelBuildResult struct {
 	Command      []string
 	ConfigDir    string
 	ReadPaths    []string
-	WritePaths   []string
 	BindToPort53 bool
 }
 
@@ -92,7 +91,6 @@ func (r *TunnelBuildResult) CreateService(serviceName string) error {
 		Group:            system.DnstmUser,
 		Command:          r.Command,
 		ReadOnlyPaths:    r.ReadPaths,
-		ReadWritePaths:   r.WritePaths,
 		BindToPrivileged: r.BindToPort53,
 	}
 	return service.CreateGenericService(cfg)
