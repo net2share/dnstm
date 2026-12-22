@@ -68,6 +68,7 @@ func HandleTunnelStart(ctx *actions.Context) error {
 	}
 	// A service that started but exits (a port in use, a bad key) keeps
 	// being restarted by systemd; report it, and leave it to retry.
+	ctx.Output.Info("Checking that it stays running...")
 	if err := checkRunning(check); err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to %s tunnel: %w", verb, err))
 	}
@@ -131,7 +132,7 @@ func HandleTunnelStop(ctx *actions.Context) error {
 
 	// Multi mode: restart DNS router to pick up config change
 	if cfg.IsMultiMode() {
-		if err := restartDNSRouterIfActive(); err != nil {
+		if _, err := restartDNSRouterIfActive(); err != nil {
 			ctx.Output.Warning("Failed to update DNS router: " + err.Error())
 		}
 	}
@@ -176,6 +177,7 @@ func HandleTunnelRestart(ctx *actions.Context) error {
 	if err := tunnel.Restart(); err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to restart tunnel: %w", err))
 	}
+	ctx.Output.Info("Checking that it stays running...")
 	if err := checkRunning([]string{tunnel.ServiceName}); err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to restart tunnel: %w", err))
 	}
@@ -192,12 +194,10 @@ func HandleTunnelRestart(ctx *actions.Context) error {
 func startTunnel(ctx *actions.Context, cfg *config.Config, tunnel *router.Tunnel) ([]string, error) {
 	check := []string{tunnel.ServiceName}
 	if cfg.IsMultiMode() {
-		if svc := dnsrouter.NewService(); svc.IsActive() {
-			if err := svc.Restart(); err != nil {
-				ctx.Output.Warning("Failed to update DNS router: " + err.Error())
-			} else {
-				check = append(check, dnsrouter.ServiceName)
-			}
+		if restarted, err := restartDNSRouterIfActive(); err != nil {
+			ctx.Output.Warning("Failed to update DNS router: " + err.Error())
+		} else if restarted {
+			check = append(check, dnsrouter.ServiceName)
 		}
 	}
 
@@ -210,13 +210,14 @@ func startTunnel(ctx *actions.Context, cfg *config.Config, tunnel *router.Tunnel
 	return check, err
 }
 
-// restartDNSRouterIfActive restarts the DNS router service if it's running.
-func restartDNSRouterIfActive() error {
+// restartDNSRouterIfActive restarts the DNS router service if it's running,
+// and reports whether it did.
+func restartDNSRouterIfActive() (bool, error) {
 	svc := dnsrouter.NewService()
-	if svc.IsActive() {
-		return svc.Restart()
+	if !svc.IsActive() {
+		return false, nil
 	}
-	return nil
+	return true, svc.Restart()
 }
 
 // restoreEnabled puts back the tunnel's previous Enabled value and saves.
