@@ -3,6 +3,7 @@ package menu
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
@@ -62,7 +63,7 @@ func handleConfirmation(ctx *actions.Context, action *actions.Action, titleSuffi
 
 	title := action.Confirm.Message
 	if titleSuffix != "" {
-		title = fmt.Sprintf("%s '%s'?", title, titleSuffix)
+		title = fmt.Sprintf("%s '%s'?", strings.TrimSuffix(title, "?"), titleSuffix)
 	}
 
 	confirm, err := tui.RunConfirm(tui.ConfirmConfig{
@@ -388,8 +389,8 @@ func runPickerForAction(ctx *actions.Context, action *actions.Action) (string, e
 
 	// Get options from context using shared helper
 	options := actions.GetPickerOptions(ctx)
-	if len(options) == 0 {
-		return "", actions.NoTunnelsError()
+	if len(options) == 0 { // the pickers report an empty list themselves
+		return "", fmt.Errorf("nothing to select")
 	}
 
 	// Convert to tui options

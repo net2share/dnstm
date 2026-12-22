@@ -58,7 +58,7 @@ func showCurrentMode(ctx *actions.Context, cfg *config.Config) error {
 			lines = append(lines, "Active tunnel: (none)")
 		}
 		lines = append(lines, "")
-		lines = append(lines, "Use 'dnstm router switch <tag>' to change active tunnel")
+		lines = append(lines, "Use 'dnstm router switch -t <tag>' to change the active tunnel")
 	} else {
 		lines = append(lines, fmt.Sprintf("Tunnels: %d", len(cfg.Tunnels)))
 		if cfg.Route.Default != "" {
@@ -106,7 +106,7 @@ func switchMode(ctx *actions.Context, cfg *config.Config, newMode string) error 
 		ctx.Output.Println()
 		if newMode == "single" {
 			ctx.Output.Info("Next steps:")
-			ctx.Output.Println("  dnstm router switch <tag>  - Select active tunnel")
+			ctx.Output.Println("  dnstm router switch -t <tag>  - Select the active tunnel")
 		} else {
 			ctx.Output.Println("  dnstm router status  - View status")
 		}
