@@ -94,7 +94,7 @@ func HandleTunnelRemove(ctx *actions.Context) error {
 
 	// Multi mode: restart the DNS router so it drops the removed route.
 	if updated.IsMultiMode() {
-		if _, err := restartDNSRouterIfActive(); err != nil {
+		if err := restartDNSRouterIfActive(); err != nil {
 			ctx.Output.Warning("Failed to update DNS router: " + err.Error())
 		}
 	}

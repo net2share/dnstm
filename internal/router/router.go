@@ -92,14 +92,9 @@ func (r *Router) startSingleMode() error {
 
 // startMultiMode starts the DNS router and all enabled tunnels.
 func (r *Router) startMultiMode() error {
-	// Create DNS router service if needed
-	if !r.dnsrouter.IsServiceInstalled() {
-		if err := r.dnsrouter.CreateService(); err != nil {
-			return fmt.Errorf("failed to create DNS router service: %w", err)
-		}
+	if err := prepareDNSRouter(r.dnsrouter); err != nil {
+		return err
 	}
-
-	allowPort53()
 
 	// Start all enabled tunnels first, then the DNS router. One broken tunnel
 	// must not keep the others or the router down.
@@ -115,6 +110,30 @@ func (r *Router) startMultiMode() error {
 		errs = append(errs, fmt.Errorf("failed to start DNS router: %w", err))
 	}
 	return errors.Join(errs...)
+}
+
+// StartDNSRouter restarts the DNS router, which starts it if it is down and
+// makes it read the current routes; Restart also enables it. As on every
+// router start, it first creates the router's unit if it is missing and
+// opens port 53.
+func StartDNSRouter() error {
+	svc := dnsrouter.NewService()
+	if err := prepareDNSRouter(svc); err != nil {
+		return err
+	}
+	return svc.Restart()
+}
+
+// prepareDNSRouter creates the DNS router's unit if it is missing and opens
+// port 53.
+func prepareDNSRouter(svc *dnsrouter.Service) error {
+	if !svc.IsServiceInstalled() {
+		if err := svc.CreateService(); err != nil {
+			return fmt.Errorf("failed to create DNS router service: %w", err)
+		}
+	}
+	allowPort53()
+	return nil
 }
 
 // Stop stops the router based on the current mode.
