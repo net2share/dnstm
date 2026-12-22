@@ -21,7 +21,7 @@ func init() {
 		Long:              "Show the status of the router, DNS router, and all tunnels",
 		MenuLabel:         "Status",
 		RequiresRoot:      true,
-		RequiresInstalled: true,
+		RequiresInstalled: false,
 	})
 
 	// Register router.start action
@@ -45,7 +45,7 @@ func init() {
 		Long:              "Stop tunnels based on current mode.\n\nIn single-tunnel mode: stops the active tunnel.\nIn multi-tunnel mode: stops DNS router and all tunnels.",
 		MenuLabel:         "Stop",
 		RequiresRoot:      true,
-		RequiresInstalled: true,
+		RequiresInstalled: false,
 	})
 
 	// Register router.restart action
@@ -69,7 +69,7 @@ func init() {
 		Long:              "Show recent logs from DNS router",
 		MenuLabel:         "Logs",
 		RequiresRoot:      true,
-		RequiresInstalled: true,
+		RequiresInstalled: false,
 		Inputs: []InputField{
 			{
 				Name:      "lines",
@@ -90,7 +90,7 @@ func init() {
 		Long:              "Show or set the operating mode of dnstm.\n\nModes:\n  single  Single-tunnel mode with direct port 53 binding\n  multi   Multi-tunnel mode with DNS router\n\nWithout arguments, shows the current mode.",
 		MenuLabel:         "Mode",
 		RequiresRoot:      true,
-		RequiresInstalled: true,
+		RequiresInstalled: false,
 		Inputs: []InputField{
 			{
 				Name:            "mode",

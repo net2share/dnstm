@@ -13,10 +13,6 @@ func init() {
 
 // HandleBackendAvailable shows available backend types.
 func HandleBackendAvailable(ctx *actions.Context) error {
-	if err := CheckRequirements(ctx, true, false); err != nil {
-		return err
-	}
-
 	// Build info config for TUI
 	infoCfg := actions.InfoConfig{
 		Title: "Available Backend Types",

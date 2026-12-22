@@ -70,9 +70,11 @@ func GetDefaultSSHAddress() string {
 	return "127.0.0.1:" + osdetect.DetectSSHPort()
 }
 
-// RequireConfig checks installation/initialization requirements and loads config.
+// RequireConfig checks that dnstm is set up and loads the config. Whether the
+// transport binaries must all be there is the action's RequiresInstalled,
+// which the CLI and the menu check before running it.
 func RequireConfig(ctx *actions.Context) (*config.Config, error) {
-	if err := CheckRequirements(ctx, true, true); err != nil {
+	if err := CheckRequirements(ctx, false, true); err != nil {
 		return nil, err
 	}
 	return LoadConfig(ctx)

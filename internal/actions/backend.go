@@ -29,7 +29,7 @@ func init() {
 		Long:              "List all configured backend services",
 		MenuLabel:         "List",
 		RequiresRoot:      true,
-		RequiresInstalled: true,
+		RequiresInstalled: false,
 	})
 
 	// Register backend.available action
@@ -41,7 +41,7 @@ func init() {
 		Long:              "Show all available backend types and their installation status",
 		MenuLabel:         "Available Types",
 		RequiresRoot:      true,
-		RequiresInstalled: true,
+		RequiresInstalled: false,
 	})
 
 	// Register backend.status action
@@ -53,7 +53,7 @@ func init() {
 		Long:              "Show status and configuration for a backend",
 		MenuLabel:         "Status",
 		RequiresRoot:      true,
-		RequiresInstalled: true,
+		RequiresInstalled: false,
 		Args: &ArgsSpec{
 			Name:        "tag",
 			Description: "Backend tag",

@@ -181,8 +181,15 @@ func RunAction(actionID string) error {
 
 // runHandler runs the action. A signal held while it changed services takes
 // effect as soon as it has reported its result, not when the menu is left.
+// An action that needs every transport binary is refused while one is
+// missing, as in the CLI: a binary can go while a submenu is open.
 func runHandler(action *actions.Action, ctx *actions.Context) error {
 	defer handlers.RaiseHeldSignal()
+	if action.RequiresInstalled {
+		if err := handlers.CheckRequirements(ctx, true, false); err != nil {
+			return err
+		}
+	}
 	return action.Run(ctx)
 }
 

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"github.com/net2share/dnstm/internal/config"
 	"io"
 	"os"
 	"strings"
@@ -29,6 +30,11 @@ func HandleUpdate(ctx *actions.Context) error {
 	if selfOnly && binariesOnly {
 		return actions.NewActionError("--self and --binaries cannot be used together",
 			"Use one of them, or neither to update both")
+	}
+	// A missing binary is put back on a server that is set up; elsewhere
+	// update would install binaries and create /etc/dnstm for nothing.
+	if err := CheckRequirements(ctx, !config.ConfigExists(), false); err != nil {
+		return err
 	}
 
 	opts := updater.UpdateOptions{

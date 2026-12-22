@@ -38,7 +38,7 @@ func init() {
 		Long:              "Export current configuration to stdout or file",
 		MenuLabel:         "Export",
 		RequiresRoot:      true,
-		RequiresInstalled: true,
+		RequiresInstalled: false,
 		Inputs: []InputField{
 			{
 				Name:        "file",
