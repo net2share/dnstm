@@ -304,7 +304,7 @@ func CheckBackendRemovable(cfg *config.Config, tag string) error {
 	if backend == nil {
 		return BackendNotFoundError(tag)
 	}
-	if backend.IsBuiltIn() && (tag == "socks" || tag == "ssh") {
+	if backend.IsBuiltIn() {
 		return fmt.Errorf("cannot remove built-in backend '%s'", tag)
 	}
 	if using := cfg.GetTunnelsUsingBackend(tag); len(using) > 0 {

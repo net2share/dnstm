@@ -174,6 +174,9 @@ func (c *Config) AllocateNextPort() int {
 // 'dnstm socks serve'.
 const BuiltinSocksTag = "socks"
 
+// BuiltinSSHTag is the tag of the built-in backend for the system SSH server.
+const BuiltinSSHTag = "ssh"
+
 // NewSocksCredentials returns a fresh user and password for SOCKS5
 // authentication, safe to use in a socks5h://user:pass@host URL.
 func NewSocksCredentials() *SocksConfig {
@@ -194,7 +197,7 @@ func (c *Config) EnsureBuiltinBackends() {
 		if b.IsBuiltinSocks() {
 			hasSocks = true
 		}
-		if b.Tag == "ssh" && b.Type == BackendSSH {
+		if b.Tag == BuiltinSSHTag && b.Type == BackendSSH {
 			hasSSH = true
 		}
 	}
@@ -216,7 +219,7 @@ func (c *Config) EnsureBuiltinBackends() {
 
 	if !hasSSH {
 		c.Backends = append([]BackendConfig{{
-			Tag:     "ssh",
+			Tag:     BuiltinSSHTag,
 			Type:    BackendSSH,
 			Address: "127.0.0.1:22",
 		}}, c.Backends...)
