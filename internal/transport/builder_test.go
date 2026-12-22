@@ -41,6 +41,8 @@ func TestPlanTunnel(t *testing.T) {
 		},
 		Tunnels: []config.TunnelConfig{
 			{Tag: "tun1", Transport: config.TransportSlipstream, Backend: "socks", Domain: "t1.e2e.test", Port: 5310, Slipstream: slip("tun1")},
+			{Tag: "tun2", Transport: config.TransportSlipstream, Backend: "ssh", Domain: "t2.e2e.test", Port: 5311, Slipstream: slip("tun2")},
+			{Tag: "tun5", Transport: config.TransportSlipstream, Backend: "cu1", Domain: "t5.e2e.test", Port: 5314, Slipstream: slip("tun5")},
 			{Tag: "tun3", Transport: config.TransportSlipstream, Backend: "ss1", Domain: "t3.e2e.test", Port: 5312, Slipstream: slip("tun3")},
 			{Tag: "tun6", Transport: config.TransportDNSTT, Backend: "socks", Domain: "t6.e2e.test", Port: 5315, DNSTT: &config.DNSTTConfig{PrivateKey: d("tun6", "server.key")}},
 			{Tag: "mtu1", Transport: config.TransportDNSTT, Backend: "socks", Domain: "m1.e2e.test", Port: 5321, DNSTT: &config.DNSTTConfig{MTU: 1100, PrivateKey: d("mtu1", "server.key")}},
@@ -67,6 +69,12 @@ func TestPlanTunnel(t *testing.T) {
 		{"tun1", single,
 			`/usr/local/bin/slipstream-server --dns-listen-host 198.51.100.7 --domain t1.e2e.test --dns-listen-port 53 --target-address 127.0.0.1:20962 --cert /etc/dnstm/tunnels/tun1/cert.pem --key /etc/dnstm/tunnels/tun1/key.pem`,
 			[]string{d("tun1", "cert.pem"), d("tun1", "key.pem")}},
+		{"tun2", nil,
+			`/usr/local/bin/slipstream-server --dns-listen-host 127.0.0.1 --domain t2.e2e.test --dns-listen-port 5311 --target-address 127.0.0.1:22 --cert /etc/dnstm/tunnels/tun2/cert.pem --key /etc/dnstm/tunnels/tun2/key.pem`,
+			[]string{d("tun2", "cert.pem"), d("tun2", "key.pem")}},
+		{"tun5", nil,
+			`/usr/local/bin/slipstream-server --dns-listen-host 127.0.0.1 --domain t5.e2e.test --dns-listen-port 5314 --target-address 127.0.0.1:8080 --cert /etc/dnstm/tunnels/tun5/cert.pem --key /etc/dnstm/tunnels/tun5/key.pem`,
+			[]string{d("tun5", "cert.pem"), d("tun5", "key.pem")}},
 		{"tun3", nil,
 			`/usr/local/bin/ssserver -c /etc/dnstm/tunnels/tun3/config.json`,
 			[]string{d("tun3", "cert.pem"), d("tun3", "key.pem"), d("tun3", "config.json")}},
@@ -114,7 +122,10 @@ func TestPlanTunnel(t *testing.T) {
 
 	// The Shadowsocks config, as written in the e2e container.
 	tun := cfg.GetTunnelByTag("tun3")
-	r, _ := planTunnel(tun, cfg.GetBackendByTag("ss1"), nil, fakeBin)
+	r, err := planTunnel(tun, cfg.GetBackendByTag("ss1"), nil, fakeBin)
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := `{
     "method": "aes-256-gcm",
     "mode": "tcp_only",
@@ -127,6 +138,47 @@ func TestPlanTunnel(t *testing.T) {
 }`
 	if string(r.configFile) != want {
 		t.Errorf("shadowsocks config\n got %s\nwant %s", r.configFile, want)
+	}
+}
+
+// Configs are saved without defaults (tunnel add stores only what was given),
+// so the builder's own fallbacks must give what the defaults would.
+func TestPlanTunnel_Raw(t *testing.T) {
+	key := "/etc/dnstm/tunnels/raw/server.key"
+	socks := &config.BackendConfig{Tag: "socks", Type: config.BackendSOCKS} // no address
+	for _, c := range []struct {
+		name   string
+		tunnel config.TunnelConfig
+		cmd    string
+	}{
+		{"dnstt, no MTU", config.TunnelConfig{Tag: "raw", Transport: config.TransportDNSTT, Domain: "r.e2e.test", Port: 5330, DNSTT: &config.DNSTTConfig{PrivateKey: key}},
+			`/usr/local/bin/dnstt-server -udp 127.0.0.1:5330 -privkey-file /etc/dnstm/tunnels/raw/server.key -mtu 1232 r.e2e.test 127.0.0.1:1080`},
+		{"vaydns, nothing set", config.TunnelConfig{Tag: "raw", Transport: config.TransportVayDNS, Domain: "r.e2e.test", Port: 5330, VayDNS: &config.VayDNSConfig{PrivateKey: key}},
+			`/usr/local/bin/vaydns-server -udp 127.0.0.1:5330 -privkey-file /etc/dnstm/tunnels/raw/server.key -mtu 1232 -domain r.e2e.test -upstream 127.0.0.1:1080 -idle-timeout 10s -keepalive 2s -clientid-size 2`},
+		{"vaydns, defaults written out", config.TunnelConfig{Tag: "raw", Transport: config.TransportVayDNS, Domain: "r.e2e.test", Port: 5330, VayDNS: &config.VayDNSConfig{
+			PrivateKey: key, QueueSize: config.DefaultVayDNSQueueSize, QueueOverflow: "drop", LogLevel: "info", RecordType: "txt"}},
+			`/usr/local/bin/vaydns-server -udp 127.0.0.1:5330 -privkey-file /etc/dnstm/tunnels/raw/server.key -mtu 1232 -domain r.e2e.test -upstream 127.0.0.1:1080 -idle-timeout 10s -keepalive 2s -clientid-size 2`},
+	} {
+		r, err := planTunnel(&c.tunnel, socks, nil, fakeBin)
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if got := strings.Join(r.Command, " "); got != c.cmd {
+			t.Errorf("%s: command\n got %s\nwant %s", c.name, got, c.cmd)
+		}
+	}
+
+	// A Shadowsocks backend saved without a method gets the default cipher.
+	tun := &config.TunnelConfig{Tag: "raw", Transport: config.TransportSlipstream, Domain: "r.e2e.test", Port: 5330,
+		Slipstream: &config.SlipstreamConfig{Cert: "/c.pem", Key: "/k.pem"}}
+	ss := &config.BackendConfig{Tag: "ss", Type: config.BackendShadowsocks, Shadowsocks: &config.ShadowsocksConfig{Password: "x"}}
+	r, err := planTunnel(tun, ss, nil, fakeBin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(r.configFile), `"method": "aes-256-gcm"`) {
+		t.Errorf("shadowsocks config without a method: %s", r.configFile)
 	}
 }
 
@@ -145,6 +197,10 @@ func TestPlanTunnel_Errors(t *testing.T) {
 		{"unknown transport", config.TunnelConfig{Tag: "x", Transport: "bogus"}, socks, fakeBin, "unknown transport type: bogus"},
 		{"slipstream without cert", config.TunnelConfig{Tag: "x", Transport: config.TransportSlipstream}, socks, fakeBin, "slipstream cert/key paths not set for tunnel x"},
 		{"dnstt without key", config.TunnelConfig{Tag: "x", Transport: config.TransportDNSTT}, socks, fakeBin, "dnstt private key path not set for tunnel x"},
+		{"dnstt with an empty key", config.TunnelConfig{Tag: "x", Transport: config.TransportDNSTT, DNSTT: &config.DNSTTConfig{}}, socks, fakeBin, "dnstt private key path not set for tunnel x"},
+		{"vaydns without key", config.TunnelConfig{Tag: "x", Transport: config.TransportVayDNS, VayDNS: &config.VayDNSConfig{}}, socks, fakeBin, "vaydns private key path not set for tunnel x"},
+		{"shadowsocks without its settings", config.TunnelConfig{Tag: "x", Transport: config.TransportSlipstream, Slipstream: &config.SlipstreamConfig{Cert: "/c", Key: "/k"}},
+			&config.BackendConfig{Tag: "ss", Type: config.BackendShadowsocks}, fakeBin, "shadowsocks backend missing configuration"},
 		{"dnstt with shadowsocks", config.TunnelConfig{Tag: "x", Transport: config.TransportDNSTT, DNSTT: &config.DNSTTConfig{PrivateKey: key}}, ss, fakeBin, "DNSTT transport does not support Shadowsocks backend"},
 		{"vaydns with shadowsocks", config.TunnelConfig{Tag: "x", Transport: config.TransportVayDNS, VayDNS: &config.VayDNSConfig{PrivateKey: key}}, ss, fakeBin, "VayDNS transport does not support Shadowsocks backend"},
 		{"binary missing", config.TunnelConfig{Tag: "x", Transport: config.TransportVayDNS, VayDNS: &config.VayDNSConfig{PrivateKey: key}}, socks, missing, "binary vaydns-server not found"},

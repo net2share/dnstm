@@ -14,8 +14,8 @@ import (
 	"github.com/net2share/dnstm/internal/system"
 )
 
-// Binary path getters using the binary manager.
-// These return the path based on the current environment (test vs production).
+// The binary manager resolves binary paths for the current environment (test
+// or production).
 var (
 	binManager *binary.Manager
 )
@@ -78,7 +78,7 @@ func (r *TunnelBuildResult) CreateService(serviceName string) error {
 }
 
 // BuildTunnelService builds a tunnel's service: it works out the unit, then
-// creates the tunnel directory and the files the unit reads.
+// creates the tunnel directory and writes the config file the unit needs.
 func (b *Builder) BuildTunnelService(tunnel *config.TunnelConfig, backend *config.BackendConfig, opts *BuildOptions) (*TunnelBuildResult, error) {
 	result, err := planTunnel(tunnel, backend, opts, getBinManager().GetPath)
 	if err != nil {
