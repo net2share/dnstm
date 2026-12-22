@@ -245,10 +245,13 @@ func checkSSHPair(addr, user, password string, signer ssh.Signer) (done bool, er
 	case errors.Is(err, errSSHConnect), errors.Is(err, errSSHTimeout):
 		return true, sshCheckError(addr, user, "password", true, err, "")
 	case errors.Is(err, errSSHAuth) && res.refused != "":
-		if res.refused == "publickey" {
-			return true, sshCheckError(addr, user, "key", true, errSSHAuth, keyRefusedHint)
+		// A key the server accepted is not to blame: after a disconnect the
+		// last method that ran may be it, when the password was refused
+		// without a prompt.
+		if res.refused == "publickey" && !slices.Contains(res.accepted, "publickey") {
+			return true, sshCheckError(addr, user, "key", true, err, keyRefusedHint)
 		}
-		return true, sshCheckError(addr, user, "password", true, errSSHAuth, passwordRefusedHint)
+		return true, sshCheckError(addr, user, "password", true, err, passwordRefusedHint)
 	}
 	return false, nil
 }
@@ -263,8 +266,10 @@ func validateSSHAuth(addr, user string, cred sshCredential) error {
 
 // sshLoginResult tells how a login went, beyond its error.
 type sshLoginResult struct {
-	// partial says the server accepted a method while wanting another.
-	partial bool
+	// partial says the server accepted a method while wanting another;
+	// accepted lists those methods.
+	partial  bool
+	accepted []string
 	// used holds the methods the server let run.
 	used map[string]bool
 	// refused is the method the login failed on, if it failed on one.
@@ -293,7 +298,7 @@ func sshLogin(addr, user string, cred sshCredential, partialOK bool) (sshLoginRe
 	for i, m := range methods {
 		auths[i] = m.auth
 	}
-	// The server took part in the key exchange; it let a method run.
+	// answered says the server took part in the key exchange.
 	var answered atomic.Bool
 	c, chans, reqs, err := ssh.NewClientConn(conn, addr, &ssh.ClientConfig{
 		User: user,
@@ -305,6 +310,7 @@ func sshLogin(addr, user string, cred sshCredential, partialOK bool) (sshLoginRe
 			}
 			if len(ac.PartialSuccessMethods) > 0 {
 				res.partial = true
+				res.accepted = slices.Clone(ac.PartialSuccessMethods)
 			}
 			// One refused attempt is the answer: a password refused as a
 			// password is not sent again through keyboard-interactive.
@@ -371,7 +377,7 @@ func sshCheckError(addr, user, kind string, otherGiven bool, err error, refusedH
 			fmt.Sprintf("Check that an SSH server is running at %s (the ssh backend's address)", addr),
 		)
 	case errors.Is(err, errSSHPartial):
-		hint := "Give both a password and a key, if the server wants both"
+		hint := "If the server wants both a password and a key, give both; it may also want a method share cannot check"
 		if otherGiven {
 			hint = fmt.Sprintf("Leave out the %s if the other credential logs in alone; otherwise the server wants a login method share cannot give", kind)
 		}

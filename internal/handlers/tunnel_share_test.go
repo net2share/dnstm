@@ -394,3 +394,29 @@ func actionErrorText(err error) string {
 	}
 	return err.Error()
 }
+
+// A server that stalls in the second step is reported as not finishing in
+// time, not as refusing the password.
+func TestCheckSSHCredentialsStalls(t *testing.T) {
+	old := sshProbeTimeout
+	sshProbeTimeout = 500 * time.Millisecond
+	t.Cleanup(func() { sshProbeTimeout = old })
+	keyPath, signer := writeTestKey(t, t.TempDir(), "id")
+	stalls := sshTestServerCfg(t, func(cfg *ssh.ServerConfig) {
+		cfg.PublicKeyCallback = func(_ ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
+			if !bytes.Equal(k.Marshal(), signer.PublicKey().Marshal()) {
+				return nil, errors.New("no")
+			}
+			return nil, &ssh.PartialSuccessError{Next: ssh.ServerAuthCallbacks{
+				PasswordCallback: func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) {
+					time.Sleep(2 * time.Second)
+					return nil, errors.New("no")
+				},
+			}}
+		}
+	})
+	err := checkSSHCredentials(stalls, "u", "good", keyPath)
+	if err == nil || !strings.Contains(actionErrorText(err), "did not finish the login in time") {
+		t.Errorf("stalled second step: %v, want a timeout", err)
+	}
+}
