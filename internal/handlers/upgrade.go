@@ -19,6 +19,7 @@ import (
 	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
+	"github.com/net2share/dnstm/internal/system"
 	"github.com/net2share/dnstm/internal/updater"
 )
 
@@ -27,7 +28,13 @@ import (
 // many have run. Append new steps; never reorder or remove one. A step that
 // fails is retried the next time, so each must be safe to run again.
 var upgradeSteps = []upgradeStep{
+	// First, as the built-in SOCKS proxy cannot start without it. It was
+	// inserted before any release had upgrade steps.
+	{"give the dnstm user its dnstm group", giveDnstmUserItsGroup},
 	{"rename tunnels whose tags are now reserved", renameReservedTunnels},
+	// Before microsocks: a failure there must not leave a DNS router taking
+	// port 53 from the single-mode tunnel once the group lets it start.
+	{"run the services the mode runs", matchServicesToMode},
 	{"replace microsocks with the built-in SOCKS proxy", replaceMicrosocks},
 }
 
@@ -454,5 +461,157 @@ func replaceMicrosocks(out UpgradeOutput) error {
 			return err
 		}
 	}
+	return nil
+}
+
+// giveDnstmUserItsGroup repairs servers where an older dnstm created the
+// dnstm user without a dnstm group: the services, which run with
+// Group=dnstm, never started. Once the group is there, the enabled services
+// the mode runs and that are not running start; one that still fails is
+// reported, and does not stop the upgrade.
+func giveDnstmUserItsGroup(out UpgradeOutput) error {
+	repaired, created, err := system.RepairDnstmGroup(config.ConfigDir)
+	if err != nil || !repaired {
+		return err
+	}
+	if !created {
+		out.Status("Made the dnstm group the dnstm user's primary group")
+		return nil
+	}
+	out.Status("Gave the dnstm user its own dnstm group: its services could not start without it")
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	names, err := service.InstalledServices(router.ServicePrefix)
+	if err != nil {
+		return err
+	}
+	var started []string
+	for _, name := range names {
+		if !runsInMode(cfg, name) || !service.IsServiceEnabled(name) || service.IsServiceActive(name) {
+			continue
+		}
+		if err := service.RestartService(name); err != nil {
+			out.Info(fmt.Sprintf("%s did not start: %v", name, err))
+			continue
+		}
+		started = append(started, name)
+	}
+	if err := checkRunning(started); err != nil {
+		out.Info(err.Error())
+	}
+	return nil
+}
+
+// runsInMode reports whether the mode runs the dnstm service name: single
+// mode runs only the active tunnel, never the DNS router.
+func runsInMode(cfg *config.Config, name string) bool {
+	if !cfg.IsSingleMode() || name == proxy.ServiceName {
+		return true
+	}
+	return name == router.GetServiceName(cfg.Route.Active)
+}
+
+// matchServicesToMode makes the services match the mode, as older versions
+// left them:
+//   - In single mode, v0.7.1 started a tunnel when it was added and left the
+//     previous active tunnel enabled after a switch, so such tunnels ran on
+//     loopback, unused, and came back at every boot. They are stopped and
+//     disabled, as is a DNS router left running, which would take port 53
+//     from the active tunnel.
+//   - In multi mode, v0.7.1 never enabled the DNS router, so it stayed down
+//     after a reboot. It is enabled, and started if it is down while a
+//     tunnel runs or is enabled (if every tunnel is stopped too, someone
+//     stopped them all, and it stays stopped).
+func matchServicesToMode(out UpgradeOutput) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	if cfg.IsSingleMode() {
+		return stopWhatSingleModeDoesNotRun(out, cfg)
+	}
+	return enableMultiModeRouter(out, cfg)
+}
+
+func stopWhatSingleModeDoesNotRun(out UpgradeOutput, cfg *config.Config) error {
+	var stopped []string
+	for _, t := range cfg.Tunnels {
+		name := router.GetServiceName(t.Tag)
+		if t.Tag == cfg.Route.Active || !service.IsServiceInstalled(name) {
+			continue
+		}
+		if !service.IsServiceEnabled(name) && !service.IsServiceRunning(name) {
+			continue
+		}
+		if err := service.StopService(name); err != nil {
+			return err
+		}
+		if err := service.DisableService(name); err != nil {
+			return err
+		}
+		stopped = append(stopped, t.Tag)
+	}
+	if len(stopped) > 0 {
+		out.Status("Stopped tunnels that single mode does not run: " + strings.Join(stopped, ", "))
+	}
+	routerStopped := false
+	if service.IsServiceInstalled(dnsrouter.ServiceName) &&
+		(service.IsServiceEnabled(dnsrouter.ServiceName) || service.IsServiceRunning(dnsrouter.ServiceName)) {
+		if err := service.StopService(dnsrouter.ServiceName); err != nil {
+			return err
+		}
+		if err := service.DisableService(dnsrouter.ServiceName); err != nil {
+			return err
+		}
+		routerStopped = true
+		out.Status("Stopped the DNS router, which single mode does not run")
+	}
+	// The active tunnel may have lost port 53 to the router.
+	active := router.GetServiceName(cfg.Route.Active)
+	if routerStopped && cfg.Route.Active != "" && service.IsServiceEnabled(active) && !service.IsServiceActive(active) {
+		if err := service.RestartService(active); err != nil {
+			out.Info(fmt.Sprintf("%s did not start: %v", active, err))
+		}
+	}
+	return nil
+}
+
+func enableMultiModeRouter(out UpgradeOutput, cfg *config.Config) error {
+	name := dnsrouter.ServiceName
+	if len(cfg.Tunnels) == 0 || !service.IsServiceInstalled(name) || service.IsServiceEnabled(name) {
+		return nil
+	}
+	if service.IsServiceRunning(name) {
+		if err := service.EnableService(name); err != nil {
+			return err
+		}
+		out.Status("Enabled the DNS router, so it starts at boot")
+		return nil
+	}
+	tunnelUp := false
+	for _, t := range cfg.Tunnels {
+		unit := router.GetServiceName(t.Tag)
+		if service.IsServiceRunning(unit) || service.IsServiceEnabled(unit) {
+			tunnelUp = true
+			break
+		}
+	}
+	if !tunnelUp {
+		return nil
+	}
+	if err := service.EnableService(name); err != nil {
+		return err
+	}
+	if err := service.StartService(name); err != nil {
+		out.Info(fmt.Sprintf("Enabled the DNS router, but it did not start: %v", err))
+		return nil
+	}
+	if err := checkRunning([]string{name}); err != nil {
+		out.Info("Enabled the DNS router, but " + err.Error())
+		return nil
+	}
+	out.Status("Started the DNS router, which was down (older versions did not start it at boot)")
 	return nil
 }

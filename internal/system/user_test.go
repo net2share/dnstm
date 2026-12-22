@@ -3,6 +3,7 @@ package system
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -70,5 +71,69 @@ func TestUseraddArgs(t *testing.T) {
 	got = strings.Join(useraddArgs("dnstm", true), " ")
 	if want := "--system --no-create-home --shell /usr/sbin/nologin --gid=dnstm dnstm"; got != want {
 		t.Errorf("group exists: %q, want %q", got, want)
+	}
+}
+
+func TestRegroup(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "tunnels", "a"), 0750)
+	os.WriteFile(filepath.Join(root, "tunnels", "a", "server.key"), nil, 0600)
+	os.Symlink("/etc/passwd", filepath.Join(root, "link"))
+	uid, gid := os.Getuid(), os.Getgid()
+
+	var got []string
+	record := func(p string, u, g int) error {
+		if u != -1 || g != 4242 {
+			t.Errorf("chown(%s, %d, %d)", p, u, g)
+		}
+		rel, _ := filepath.Rel(root, p)
+		got = append(got, rel)
+		return nil
+	}
+	if err := regroup(root, uid, gid, 4242, record); err != nil {
+		t.Fatal(err)
+	}
+	// Everything here is ours; the symlink itself is regrouped, not its target.
+	want := []string{".", "link", "tunnels", "tunnels/a", "tunnels/a/server.key"}
+	if !slices.Equal(got, want) {
+		t.Errorf("regrouped %v, want %v", got, want)
+	}
+
+	got = nil
+	if err := regroup(root, uid, gid+1, 4242, record); err != nil || len(got) != 0 {
+		t.Errorf("files with another group were regrouped: %v, %v", got, err)
+	}
+	if err := regroup(root, uid+1, gid, 4242, record); err != nil || len(got) != 0 {
+		t.Errorf("files of another owner were regrouped: %v, %v", got, err)
+	}
+}
+
+func TestRegroupSymlinkedRootAndVanishedFiles(t *testing.T) {
+	real := t.TempDir()
+	os.WriteFile(filepath.Join(real, "a"), nil, 0600)
+	os.WriteFile(filepath.Join(real, "b"), nil, 0600)
+	link := filepath.Join(t.TempDir(), "dnstm")
+	os.Symlink(real, link)
+
+	var got []string
+	chown := func(p string, _, _ int) error {
+		got = append(got, filepath.Base(p))
+		if filepath.Base(p) == "a" {
+			os.Remove(filepath.Join(real, "b")) // removed while the walk runs
+		}
+		return nil
+	}
+	if err := regroup(link, os.Getuid(), os.Getgid(), 4242, chown); err != nil {
+		t.Fatalf("a file removed meanwhile failed the walk: %v", err)
+	}
+	// The walk follows the symlinked root, and skips the file removed meanwhile.
+	if want := []string{filepath.Base(real), "a"}; !slices.Equal(got, want) {
+		t.Errorf("regrouped %v, want %v", got, want)
+	}
+}
+
+func TestRegroupMissingRoot(t *testing.T) {
+	if err := regroup(filepath.Join(t.TempDir(), "absent"), 0, 0, 1, nil); err != nil {
+		t.Fatalf("a missing root failed: %v", err)
 	}
 }

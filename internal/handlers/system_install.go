@@ -86,6 +86,11 @@ func HandleInstall(ctx *actions.Context) error {
 	if err := system.CreateDnstmUser(); err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to create dnstm user: %w", err))
 	}
+	// One left by an older version may lack its group; a new install records
+	// the upgrade step that repairs it as run.
+	if _, _, err := system.RepairDnstmGroup(config.ConfigDir); err != nil {
+		return failProgress(ctx, fmt.Errorf("failed to give the dnstm user its group: %w", err))
+	}
 	ctx.Output.Status("dnstm user ready")
 
 	// Step 2: Initialize router

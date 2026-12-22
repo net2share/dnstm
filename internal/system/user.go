@@ -3,12 +3,14 @@ package system
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/net2share/dnstm/internal/syscmd"
 )
@@ -45,6 +47,103 @@ func useraddArgs(username string, groupExists bool) []string {
 		group = "--gid=" + username
 	}
 	return []string{"--system", "--no-create-home", "--shell", "/usr/sbin/nologin", group, username}
+}
+
+// RepairDnstmGroup makes the dnstm group the dnstm user's primary group,
+// creating the group if it is missing. Older versions created the user
+// without it where USERGROUPS_ENAB is no, so its services, which run with
+// Group=dnstm, never started. First the files under root that the user owns
+// with its old primary group move to the dnstm group, so a retry after a
+// failure walks them again. It reports whether the group had to be created,
+// and false, false if there was nothing to do: no dnstm user, or the group
+// is its primary group already.
+func RepairDnstmGroup(root string) (repaired, created bool, err error) {
+	u, err := user.Lookup(DnstmUser)
+	if err != nil {
+		return false, false, nil
+	}
+	gid, err := groupID(DnstmUser)
+	if err != nil {
+		return false, false, err
+	}
+	if gid == u.Gid {
+		return false, false, nil
+	}
+	if gid == "" {
+		// -f: it may have been created since getent looked.
+		if err := run("groupadd", "-f", "--system", DnstmUser); err != nil {
+			return false, false, err
+		}
+		if gid, err = groupID(DnstmUser); err != nil {
+			return false, false, err
+		}
+		if gid == "" {
+			return false, false, fmt.Errorf("group %s not found after groupadd", DnstmUser)
+		}
+		created = true
+	}
+	uid, _ := strconv.Atoi(u.Uid)
+	oldGid, _ := strconv.Atoi(u.Gid)
+	newGid, _ := strconv.Atoi(gid)
+	if err := regroup(root, uid, oldGid, newGid, os.Lchown); err != nil {
+		return false, false, err
+	}
+	if err := run("usermod", "-g", DnstmUser, DnstmUser); err != nil {
+		return false, false, err
+	}
+	return true, created, nil
+}
+
+// groupID returns the id of group name through NSS (getent), or "" if there
+// is no such group.
+func groupID(name string) (string, error) {
+	out, err := syscmd.Command("getent", "group", name).Output()
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && exitErr.ExitCode() == 2 {
+		return "", nil // not found
+	}
+	if err != nil {
+		return "", fmt.Errorf("getent group %s: %w", name, err)
+	}
+	fields := strings.Split(strings.TrimSpace(string(out)), ":")
+	if len(fields) < 3 {
+		return "", fmt.Errorf("getent group %s: unexpected output %q", name, out)
+	}
+	return fields[2], nil
+}
+
+// regroup gives newGid to the files under root owned by uid and oldGid,
+// without following symlinks below root. Files removed meanwhile are skipped.
+func regroup(root string, uid, oldGid, newGid int, chown func(string, int, int) error) error {
+	root, err := filepath.EvalSymlinks(root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // nothing there yet, as on a new install
+	}
+	if err != nil {
+		return err
+	}
+	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		st, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || int(st.Uid) != uid || int(st.Gid) != oldGid {
+			return nil
+		}
+		if err := chown(path, -1, newGid); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	})
 }
 
 // UserExists checks if a system user exists.
