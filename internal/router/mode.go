@@ -284,7 +284,7 @@ func (r *Router) prepareUnit(tag string, mode ServiceMode) (*pendingUnit, error)
 
 // write regenerates the unit; a running tunnel is stopped first.
 func (u *pendingUnit) write() error {
-	if err := transport.NewBuilder().RegenerateTunnelService(u.tunnel, u.backend, u.opts); err != nil {
+	if err := transport.NewBuilder().RegenerateTunnelService(GetServiceName(u.tunnel.Tag), u.tunnel, u.backend, u.opts); err != nil {
 		return fmt.Errorf("tunnel '%s': %w", u.tunnel.Tag, err)
 	}
 	return nil

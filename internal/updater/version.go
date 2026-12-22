@@ -3,6 +3,7 @@ package updater
 
 import (
 	"encoding/json"
+	"github.com/net2share/dnstm/internal/config"
 	"os"
 	"path/filepath"
 	"time"
@@ -22,7 +23,7 @@ type VersionManifest struct {
 
 // GetManifestPath returns the path to the version manifest file.
 func GetManifestPath() string {
-	return filepath.Join("/etc/dnstm", VersionManifestFile)
+	return filepath.Join(config.ConfigDir, VersionManifestFile)
 }
 
 // NewManifest creates a new empty version manifest.

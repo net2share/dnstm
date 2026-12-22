@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -130,9 +129,9 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 	}
 
 	// Get MTU for DNSTT/VayDNS
-	mtu := 1232
+	mtu := config.DefaultMTU
 	if config.TransportType(transportType) == config.TransportDNSTT || config.TransportType(transportType) == config.TransportVayDNS {
-		mtuStr, ok, err := promptUntilValid("MTU", "DNS packet MTU (512-1400)", "1232", intBetween("MTU", 512, 1400))
+		mtuStr, ok, err := promptUntilValid("MTU", "DNS packet MTU (512-1400)", strconv.Itoa(config.DefaultMTU), intBetween("MTU", 512, 1400))
 		if err != nil || !ok {
 			return err
 		}
@@ -317,13 +316,13 @@ func addTunnelNonInteractive(ctx *actions.Context, cfg *config.Config) error {
 	// Transport-specific configuration
 	if transportType == config.TransportDNSTT {
 		if mtu == 0 {
-			mtu = 1232
+			mtu = config.DefaultMTU
 		}
 		tunnelCfg.DNSTT = &config.DNSTTConfig{MTU: mtu}
 	}
 	if transportType == config.TransportVayDNS {
 		if mtu == 0 {
-			mtu = 1232
+			mtu = config.DefaultMTU
 		}
 		dnsttCompat := ctx.GetBool("dnstt-compat")
 		cid := ctx.GetInt("clientid-size")
@@ -494,7 +493,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	// Step 2: Create tunnel config directory
 	currentStep++
 	ctx.Output.Step(currentStep, totalSteps, "Creating tunnel configuration...")
-	tunnelDir := filepath.Join(config.TunnelsDir, tunnelCfg.Tag)
+	tunnelDir := tunnelCfg.Dir()
 	if err := os.MkdirAll(tunnelDir, 0750); err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to create tunnel directory: %w", err))
 	}

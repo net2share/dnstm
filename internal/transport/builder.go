@@ -14,10 +14,6 @@ import (
 	"github.com/net2share/dnstm/internal/system"
 )
 
-const (
-	ConfigDir = "/etc/dnstm"
-)
-
 // Binary path getters using the binary manager.
 // These return the path based on the current environment (test vs production).
 var (
@@ -113,7 +109,7 @@ func (b *Builder) BuildTunnelService(tunnel *config.TunnelConfig, backend *confi
 	// Create the tunnel directory and hand it, with the keys and certificate
 	// already in it, to the dnstm user. Key and certificate generation leave
 	// ownership to this step (and to config load, which may fail before it).
-	configDir := filepath.Join(ConfigDir, "tunnels", tunnel.Tag)
+	configDir := tunnel.Dir()
 	if err := os.MkdirAll(configDir, 0755); err != nil {
 		return nil, fmt.Errorf("failed to create config directory: %w", err)
 	}
@@ -198,7 +194,7 @@ func (b *Builder) buildSlipstreamShadowsocksTunnel(tunnel *config.TunnelConfig, 
 
 	method := backend.Shadowsocks.Method
 	if method == "" {
-		method = "aes-256-gcm"
+		method = config.DefaultShadowsocksMethod
 	}
 
 	// Build plugin options
@@ -258,7 +254,7 @@ func (b *Builder) buildDNSTTTunnel(tunnel *config.TunnelConfig, backend *config.
 	privKeyPath := tunnel.DNSTT.PrivateKey
 	result.ReadPaths = append(result.ReadPaths, privKeyPath)
 
-	mtu := "1232"
+	mtu := strconv.Itoa(config.DefaultMTU)
 	if tunnel.DNSTT.MTU > 0 {
 		mtu = fmt.Sprintf("%d", tunnel.DNSTT.MTU)
 	}
@@ -293,7 +289,7 @@ func (b *Builder) buildVayDNSTunnel(tunnel *config.TunnelConfig, backend *config
 	privKeyPath := tunnel.VayDNS.PrivateKey
 	result.ReadPaths = append(result.ReadPaths, privKeyPath)
 
-	mtu := "1232"
+	mtu := strconv.Itoa(config.DefaultMTU)
 	if tunnel.VayDNS.MTU > 0 {
 		mtu = fmt.Sprintf("%d", tunnel.VayDNS.MTU)
 	}
@@ -343,9 +339,7 @@ func (b *Builder) buildVayDNSTunnel(tunnel *config.TunnelConfig, backend *config
 
 // RegenerateTunnelService regenerates a tunnel's systemd service with new bind options.
 // This is used when switching active tunnels in single mode.
-func (b *Builder) RegenerateTunnelService(tunnel *config.TunnelConfig, backend *config.BackendConfig, opts *BuildOptions) error {
-	serviceName := fmt.Sprintf("dnstm-%s", tunnel.Tag)
-
+func (b *Builder) RegenerateTunnelService(serviceName string, tunnel *config.TunnelConfig, backend *config.BackendConfig, opts *BuildOptions) error {
 	// Build first: a tunnel that cannot be built keeps its current unit.
 	result, err := b.BuildTunnelService(tunnel, backend, opts)
 	if err != nil {

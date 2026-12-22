@@ -3,6 +3,7 @@ package installer
 import (
 	"errors"
 	"fmt"
+	"github.com/net2share/dnstm/internal/config"
 	"io/fs"
 	"os"
 
@@ -60,7 +61,7 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 	report("SOCKS proxy service removed", "SOCKS proxy service", errors.Join(stopThenRemove(proxy.ServiceName, proxy.Remove), proxy.RemoveMicrosocks()))
 
 	output.Step(4, totalSteps, "Removing configuration directory...")
-	report("Configuration removed", "configuration", os.RemoveAll("/etc/dnstm"))
+	report("Configuration removed", "configuration", os.RemoveAll(config.ConfigDir))
 
 	output.Step(5, totalSteps, "Removing dnstm user...")
 	report("User removed", "dnstm user", system.RemoveDnstmUser())

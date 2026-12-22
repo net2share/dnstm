@@ -16,6 +16,12 @@ const (
 
 // ApplyDefaults fills in missing optional values with defaults.
 
+// DefaultMTU is the DNS packet MTU of DNSTT and VayDNS tunnels when none is set.
+const DefaultMTU = 1232
+
+// DefaultShadowsocksMethod is the cipher of a Shadowsocks backend when none is set.
+const DefaultShadowsocksMethod = "aes-256-gcm"
+
 // DefaultVayDNSQueueSize is the VayDNS queue size used when none is set.
 const DefaultVayDNSQueueSize = 512
 
@@ -57,7 +63,7 @@ func (c *Config) ApplyDefaults() {
 				t.DNSTT = &DNSTTConfig{}
 			}
 			if t.DNSTT.MTU == 0 {
-				t.DNSTT.MTU = 1232
+				t.DNSTT.MTU = DefaultMTU
 			}
 		}
 		if t.Transport == TransportVayDNS {
@@ -65,7 +71,7 @@ func (c *Config) ApplyDefaults() {
 				t.VayDNS = &VayDNSConfig{}
 			}
 			if t.VayDNS.MTU == 0 {
-				t.VayDNS.MTU = 1232
+				t.VayDNS.MTU = DefaultMTU
 			}
 			if !t.VayDNS.DnsttCompat && t.VayDNS.ClientIDSize == 0 {
 				t.VayDNS.ClientIDSize = 2
@@ -98,7 +104,7 @@ func (c *Config) ApplyDefaults() {
 		b := &c.Backends[i]
 		if b.Type == BackendShadowsocks && b.Shadowsocks != nil {
 			if b.Shadowsocks.Method == "" {
-				b.Shadowsocks.Method = "aes-256-gcm"
+				b.Shadowsocks.Method = DefaultShadowsocksMethod
 			}
 		}
 	}
