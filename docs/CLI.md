@@ -27,7 +27,7 @@ dnstm install --force --mode multi         # Reinstall and switch to multi-tunne
 
 | Flag            | Description                                                                                       |
 | --------------- | ------------------------------------------------------------------------------------------------- |
-| `--force`, `-f`  | Reinstall over an existing install                                                                |
+| `--force`, `-f` | Reinstall over an existing install                                                                |
 | `--mode`, `-m`  | Operating mode: `single` (default for a new install) or `multi`. A reinstall keeps the current mode; a different `--mode` switches it, as `dnstm router mode` does |
 
 This command:

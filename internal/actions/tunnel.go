@@ -284,7 +284,7 @@ func init() {
 				Label:       "Port",
 				ShortFlag:   'p',
 				Type:        InputTypeNumber,
-				Description: "Internal port for multi mode (ignored in single mode)",
+				Description: "Local port the tunnel listens on in multi mode (assigned if omitted)",
 				DefaultFunc: func(ctx *Context) string {
 					cfg, err := config.Load()
 					if err != nil {

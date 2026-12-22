@@ -336,7 +336,7 @@ func submenuHelpTarget(cmd *cobra.Command, args []string) (*cobra.Command, error
 	}
 	if args[0] == "help" {
 		rest := args[1:]
-		if len(rest) == 0 || (len(rest) == 1 && rest[0] == "help") {
+		if len(rest) == 0 {
 			return cmd, nil
 		}
 		target, flags, err := helpTarget(cmd, rest)

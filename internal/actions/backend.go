@@ -88,7 +88,7 @@ func init() {
 				Label:       "Tag",
 				ShortFlag:   't',
 				Type:        InputTypeText,
-				Description: "Unique identifier for this backend",
+				Description: "Unique identifier for this backend (generated if omitted)",
 				DefaultFunc: func(ctx *Context) string {
 					cfg, err := config.Load()
 					if err != nil {
@@ -103,7 +103,7 @@ func init() {
 				ShortFlag:   'a',
 				Type:        InputTypeText,
 				Required:    true,
-				Description: "Backend address (host:port)",
+				Description: "Custom backend address (host:port)",
 				ShowIf: func(ctx *Context) bool {
 					return ctx.GetString("type") == string(config.BackendCustom)
 				},

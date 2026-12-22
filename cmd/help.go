@@ -60,6 +60,12 @@ func helpTarget(root *cobra.Command, args []string) (*cobra.Command, []string, e
 			}
 		}
 		if next == nil {
+			// A last "help" after a group names the group, as in
+			// "dnstm help tunnel help" and "dnstm tunnel help help".
+			last := i == len(args)-1 || strings.HasPrefix(args[i+1], "-")
+			if a == "help" && last && target.HasSubCommands() && target.Parent() != nil {
+				return target, args[i+1:], nil
+			}
 			if a == "help" || !target.HasSubCommands() {
 				return nil, nil, fmt.Errorf("unexpected argument %q for %q", a, helpPath(root))
 			}

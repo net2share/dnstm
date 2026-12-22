@@ -62,7 +62,7 @@ func init() {
 		ID:                ActionUpdate,
 		Use:               "update",
 		Short:             "Check for and install updates",
-		Long:              "Check for available updates to dnstm and transport binaries.\n\nThis will:\n  - Check for a newer version of dnstm\n  - Check for updates to dnstt-server, slipstream-server, ssserver, sshtun-user, vaydns-server\n  - Download and verify new versions, replacing each binary in place\n  - Restart the running services that use an updated binary (the DNS router and SOCKS proxy after a dnstm update)\n\nFlags:\n  --force      Install the updates (without it, only list them)\n  --self       Only update dnstm\n  --binaries   Only update transport binaries\n  --check      Dry-run: show available updates without installing",
+		Long:              "Check for available updates to dnstm and transport binaries.\n\nThis will:\n  - Check for a newer version of dnstm\n  - Check for updates to dnstt-server, slipstream-server, ssserver, sshtun-user, vaydns-server\n  - Download and verify new versions, replacing each binary in place\n  - Restart the running services that use an updated binary (the DNS router and SOCKS proxy after a dnstm update)",
 		MenuLabel:         "Update",
 		RequiresRoot:      true,
 		RequiresInstalled: true,
