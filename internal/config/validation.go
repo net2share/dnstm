@@ -104,7 +104,7 @@ func (c *Config) validateBackends() error {
 					return err
 				}
 			}
-			if err := validateHostPort(b.Address); err != nil {
+			if err := ValidateHostPort(b.Address); err != nil {
 				return fmt.Errorf("backend '%s': invalid address: %w", b.Tag, err)
 			}
 			if b.Type == BackendSOCKS {
@@ -211,7 +211,7 @@ func (c *Config) validateTunnels() error {
 				return fmt.Errorf("tunnel '%s': vaydns.mtu must be between 512 and 1400", t.Tag)
 			}
 			if t.VayDNS.Fallback != "" {
-				if err := validateHostPort(t.VayDNS.Fallback); err != nil {
+				if err := ValidateHostPort(t.VayDNS.Fallback); err != nil {
 					return fmt.Errorf("tunnel '%s': invalid vaydns.fallback: %w", t.Tag, err)
 				}
 			}
@@ -372,9 +372,9 @@ func validateLabel(l string) error {
 	return nil
 }
 
-// validateHostPort checks a host:port address. The host is an IP address or a
+// ValidateHostPort checks a host:port address. The host is an IP address or a
 // host name; the port is 1-65535.
-func validateHostPort(s string) error {
+func ValidateHostPort(s string) error {
 	host, portStr, err := net.SplitHostPort(s)
 	if err != nil {
 		return fmt.Errorf("%q: %w", s, err)
