@@ -212,7 +212,7 @@ func planRenames(cfg *config.Config) []tunnelRename {
 			continue
 		}
 		taken := func(tag string) bool {
-			return cfg.GetTunnelByTag(tag) != nil || slices.ContainsFunc(plan, func(r tunnelRename) bool { return r.New == tag })
+			return cfg.TunnelTagTaken(tag) != "" || slices.ContainsFunc(plan, func(r tunnelRename) bool { return strings.EqualFold(r.New, tag) })
 		}
 		running, enabled := unitRunState(router.GetServiceName(t.Tag))
 		plan = append(plan, tunnelRename{
