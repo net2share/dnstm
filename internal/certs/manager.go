@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/net2share/dnstm/internal/fsutil"
 )
 
 // Default certificate file names inside a tunnel directory.
@@ -35,21 +37,24 @@ type CertInfo struct {
 //
 // An existing key.pem is never overwritten: if the certificate is missing or
 // unreadable, a new certificate is issued for the existing key. A key.pem that
-// cannot be parsed is an error rather than being replaced.
+// cannot be parsed, or a certificate for another key, is an error rather than
+// being replaced.
 func GetOrCreateInDir(dir, domain string) (*CertInfo, error) {
-	info := GetFromDir(dir)
-	if info != nil && info.Fingerprint != "" {
+	if info := GetFromDir(dir); info != nil {
 		return info, nil
 	}
 
 	certPath := filepath.Join(dir, CertFile)
 	keyPath := filepath.Join(dir, KeyFile)
-	if _, err := os.Stat(keyPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(keyPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("failed to check existing key: %w", err)
 	} else if err == nil {
 		key, err := readECPrivateKey(keyPath)
 		if err != nil {
 			return nil, fmt.Errorf("%w (refusing to overwrite the existing key)", err)
+		}
+		if _, err := readCertificate(certPath); err == nil {
+			return nil, fmt.Errorf("%s is not the certificate for %s (refusing to replace either)", certPath, keyPath)
 		}
 		fingerprint, err := issueCertificate(certPath, key, domain)
 		if err != nil {
@@ -61,24 +66,25 @@ func GetOrCreateInDir(dir, domain string) (*CertInfo, error) {
 	return GenerateInDir(dir, domain)
 }
 
-// GetFromDir reads existing cert info from dir, returns nil if not found.
+// GetFromDir returns the certificate and key in dir when both parse and
+// belong together, or nil.
 func GetFromDir(dir string) *CertInfo {
 	certPath := filepath.Join(dir, CertFile)
 	keyPath := filepath.Join(dir, KeyFile)
 
-	if !CertsExist(certPath, keyPath) {
+	cert, err := readCertificate(certPath)
+	if err != nil {
 		return nil
 	}
-
-	fingerprint, err := ReadCertificateFingerprint(certPath)
-	if err != nil {
+	key, err := readECPrivateKey(keyPath)
+	if err != nil || !key.PublicKey.Equal(cert.PublicKey) {
 		return nil
 	}
 
 	return &CertInfo{
 		CertPath:    certPath,
 		KeyPath:     keyPath,
-		Fingerprint: fingerprint,
+		Fingerprint: fingerprintOf(cert),
 	}
 }
 
@@ -164,7 +170,7 @@ func issueCertificate(certPath string, key *ecdsa.PrivateKey, domain string) (st
 
 // readECPrivateKey reads a PEM-encoded ECDSA private key (SEC 1 or PKCS #8).
 func readECPrivateKey(path string) (*ecdsa.PrivateKey, error) {
-	data, err := os.ReadFile(path)
+	data, err := fsutil.ReadRegularFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -186,27 +192,42 @@ func readECPrivateKey(path string) (*ecdsa.PrivateKey, error) {
 	return key, nil
 }
 
-// ReadCertificateFingerprint reads a certificate and returns its SHA256 fingerprint.
+// ReadCertificateFingerprint returns the SHA-256 fingerprint of the first
+// certificate in certPath, which is the one clients pin.
 func ReadCertificateFingerprint(certPath string) (string, error) {
-	certPEM, err := os.ReadFile(certPath)
+	cert, err := readCertificate(certPath)
 	if err != nil {
 		return "", err
 	}
-
-	block, _ := pem.Decode(certPEM)
-	if block == nil {
-		return "", fmt.Errorf("failed to decode PEM block")
-	}
-
-	hash := sha256.Sum256(block.Bytes)
-	return hex.EncodeToString(hash[:]), nil
+	return fingerprintOf(cert), nil
 }
 
-// CertsExist checks if both certificate files exist.
-func CertsExist(certPath, keyPath string) bool {
-	_, err1 := os.Stat(certPath)
-	_, err2 := os.Stat(keyPath)
-	return err1 == nil && err2 == nil
+// readCertificate parses the first CERTIFICATE block in path, skipping any
+// other block, such as a key stored in the same file.
+func readCertificate(path string) (*x509.Certificate, error) {
+	data, err := fsutil.ReadRegularFile(path)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		var block *pem.Block
+		block, data = pem.Decode(data)
+		if block == nil {
+			return nil, fmt.Errorf("no certificate in %s", path)
+		}
+		if block.Type == "CERTIFICATE" {
+			cert, err := x509.ParseCertificate(block.Bytes)
+			if err != nil {
+				return nil, fmt.Errorf("invalid certificate in %s: %w", path, err)
+			}
+			return cert, nil
+		}
+	}
+}
+
+func fingerprintOf(cert *x509.Certificate) string {
+	hash := sha256.Sum256(cert.Raw)
+	return hex.EncodeToString(hash[:])
 }
 
 // FormatFingerprint formats a fingerprint for display (with colons).

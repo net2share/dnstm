@@ -220,33 +220,6 @@ func TestReadCertificateFingerprint_InvalidPEM(t *testing.T) {
 	}
 }
 
-func TestCertsExist(t *testing.T) {
-	tmpDir := t.TempDir()
-	certPath := filepath.Join(tmpDir, "test_cert.pem")
-	keyPath := filepath.Join(tmpDir, "test_key.pem")
-
-	// Neither exists
-	if CertsExist(certPath, keyPath) {
-		t.Error("CertsExist should return false when files don't exist")
-	}
-
-	// Only cert exists
-	if err := os.WriteFile(certPath, []byte("test"), 0644); err != nil {
-		t.Fatalf("failed to write test file: %v", err)
-	}
-	if CertsExist(certPath, keyPath) {
-		t.Error("CertsExist should return false when only cert exists")
-	}
-
-	// Both exist
-	if err := os.WriteFile(keyPath, []byte("test"), 0644); err != nil {
-		t.Fatalf("failed to write test file: %v", err)
-	}
-	if !CertsExist(certPath, keyPath) {
-		t.Error("CertsExist should return true when both files exist")
-	}
-}
-
 func TestGetOrCreateInDir(t *testing.T) {
 	tmpDir := t.TempDir()
 	domain := "test.example.com"
@@ -404,5 +377,63 @@ func TestGetOrCreateInDir_InvalidKeyIsNotOverwritten(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(keyPath); string(data) != "garbage" {
 		t.Error("malformed key.pem was replaced")
+	}
+}
+
+// A pair that does not belong together, or an empty key next to a valid
+// certificate, is an error; nothing is replaced.
+func TestGetOrCreateInDir_BrokenPairIsRefused(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	if _, err := GenerateInDir(a, "a.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := GenerateInDir(b, "b.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	keyB, _ := os.ReadFile(filepath.Join(b, KeyFile))
+	certA, _ := os.ReadFile(filepath.Join(a, CertFile))
+
+	for name, key := range map[string][]byte{"another key": keyB, "empty key": nil} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, CertFile), certA, 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, KeyFile), key, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if GetFromDir(dir) != nil {
+			t.Errorf("%s: GetFromDir reused the pair", name)
+		}
+		if _, err := GetOrCreateInDir(dir, "a.example.com"); err == nil {
+			t.Errorf("%s: GetOrCreateInDir accepted the pair", name)
+		}
+		gotCert, _ := os.ReadFile(filepath.Join(dir, CertFile))
+		gotKey, _ := os.ReadFile(filepath.Join(dir, KeyFile))
+		if string(gotCert) != string(certA) || string(gotKey) != string(key) {
+			t.Errorf("%s: a file was replaced", name)
+		}
+	}
+}
+
+// The fingerprint is the certificate's, even when its key comes first in
+// the file.
+func TestReadCertificateFingerprint_KeyFirst(t *testing.T) {
+	dir := t.TempDir()
+	info, err := GenerateInDir(dir, "a.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := os.ReadFile(info.KeyPath)
+	cert, _ := os.ReadFile(info.CertPath)
+	combined := filepath.Join(dir, "combined.pem")
+	if err := os.WriteFile(combined, append(key, cert...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadCertificateFingerprint(combined)
+	if err != nil || got != info.Fingerprint {
+		t.Errorf("fingerprint = %q, %v; want %q", got, err, info.Fingerprint)
+	}
+	if _, err := ReadCertificateFingerprint(info.KeyPath); err == nil {
+		t.Error("a key file gave a certificate fingerprint")
 	}
 }

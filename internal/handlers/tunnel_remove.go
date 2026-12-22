@@ -69,10 +69,13 @@ func HandleTunnelRemove(ctx *actions.Context) error {
 		ctx.Output.Status("Service removed")
 	}
 
-	// Step 2: Remove config directory
+	// Step 2: Remove config directory, unless another tunnel's configured
+	// key is in it
 	currentStep++
 	ctx.Output.Step(currentStep, totalSteps, "Removing configuration...")
-	if err := tunnel.RemoveConfigDir(); err != nil {
+	if keysInDir(updated, tunnel.GetConfigDir()) {
+		ctx.Output.Status("Kept " + tunnel.GetConfigDir() + ": another tunnel uses a key in it")
+	} else if err := tunnel.RemoveConfigDir(); err != nil {
 		ctx.Output.Warning("Config removal warning: " + err.Error())
 	} else {
 		ctx.Output.Status("Configuration removed")

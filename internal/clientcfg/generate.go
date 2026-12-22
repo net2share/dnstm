@@ -3,10 +3,10 @@ package clientcfg
 import (
 	"encoding/pem"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/fsutil"
 	"github.com/net2share/dnstm/internal/keys"
 )
 
@@ -94,7 +94,7 @@ func Generate(tunnel *config.TunnelConfig, backend *config.BackendConfig, opts G
 // wanted, so nothing else in the file (such as a key next to a
 // certificate) is shared.
 func readPEMBlock(path string, wanted func(blockType string) bool) (string, error) {
-	data, err := os.ReadFile(path)
+	data, err := fsutil.ReadRegularFile(path)
 	if err != nil {
 		return "", err
 	}

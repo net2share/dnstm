@@ -2,12 +2,12 @@ package handlers
 
 import (
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/clientcfg"
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/fsutil"
 	"github.com/net2share/dnstm/internal/system"
 	"golang.org/x/crypto/ssh"
 )
@@ -160,7 +160,7 @@ func validateSSHPassword(addr, user, password string) error {
 
 // validateSSHKey attempts an SSH connection with private key auth.
 func validateSSHKey(addr, user, keyPath string) error {
-	keyData, err := os.ReadFile(keyPath)
+	keyData, err := fsutil.ReadRegularFile(keyPath)
 	if err != nil {
 		return fmt.Errorf("cannot read key file: %w", err)
 	}
