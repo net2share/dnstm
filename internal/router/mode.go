@@ -6,14 +6,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/network"
 	"github.com/net2share/dnstm/internal/notice"
 	"github.com/net2share/dnstm/internal/transport"
 )
 
 // Mode and tunnel switches resolve everything they need (backends, bind
-// addresses, the external IP) before they stop anything, and return on the
+// addresses, the external IP, and each unit's command line with its binary
+// and key paths) before they stop anything, and return on the
 // first failure. They do not roll back themselves: callers run them inside a
 // snapshot of the config and services and restore it on error. A failure
 // before anything was touched wraps ErrNotApplied, so there is nothing to
@@ -259,11 +259,10 @@ func (r *Router) stopDNSRouter() error {
 	return nil
 }
 
-// pendingUnit is a tunnel unit to regenerate, resolved before anything stops.
+// pendingUnit is a tunnel unit to regenerate, planned before anything stops.
 type pendingUnit struct {
-	tunnel  *config.TunnelConfig
-	backend *config.BackendConfig
-	opts    *transport.BuildOptions
+	tag  string
+	plan *transport.TunnelBuildResult
 }
 
 func (r *Router) prepareUnit(tag string, mode ServiceMode) (*pendingUnit, error) {
@@ -279,13 +278,17 @@ func (r *Router) prepareUnit(tag string, mode ServiceMode) (*pendingUnit, error)
 	if err != nil {
 		return nil, fmt.Errorf("tunnel '%s': %w", tag, err)
 	}
-	return &pendingUnit{tunnel: t, backend: b, opts: opts}, nil
+	plan, err := transport.NewBuilder().PlanTunnelService(t, b, opts)
+	if err != nil {
+		return nil, fmt.Errorf("tunnel '%s': failed to build service: %w", tag, err)
+	}
+	return &pendingUnit{tag: tag, plan: plan}, nil
 }
 
 // write regenerates the unit; a running tunnel is stopped first.
 func (u *pendingUnit) write() error {
-	if err := transport.NewBuilder().RegenerateTunnelService(GetServiceName(u.tunnel.Tag), u.tunnel, u.backend, u.opts); err != nil {
-		return fmt.Errorf("tunnel '%s': %w", u.tunnel.Tag, err)
+	if err := u.plan.ReplaceService(GetServiceName(u.tag)); err != nil {
+		return fmt.Errorf("tunnel '%s': %w", u.tag, err)
 	}
 	return nil
 }

@@ -342,34 +342,34 @@ func planVayDNS(tunnel *config.TunnelConfig, backend *config.BackendConfig, targ
 	return result, nil
 }
 
-// RegenerateTunnelService regenerates a tunnel's systemd service with new bind options.
-// This is used when switching active tunnels in single mode.
-func (b *Builder) RegenerateTunnelService(serviceName string, tunnel *config.TunnelConfig, backend *config.BackendConfig, opts *BuildOptions) error {
-	// Build first: a tunnel that cannot be built keeps its current unit.
-	result, err := b.BuildTunnelService(tunnel, backend, opts)
-	if err != nil {
+// PlanTunnelService works out a tunnel's service without touching the
+// system: it fails, as BuildTunnelService would, on a missing binary or key
+// path, or a backend the transport does not support.
+func (b *Builder) PlanTunnelService(tunnel *config.TunnelConfig, backend *config.BackendConfig, opts *BuildOptions) (*TunnelBuildResult, error) {
+	return planTunnel(tunnel, backend, opts, getBinManager().GetPath)
+}
+
+// ReplaceService puts a planned service in place of serviceName: it creates
+// the tunnel's directory (and a Shadowsocks tunnel's config file), stops the
+// service if it is running or about to (a crash loop, which would restart it
+// on the old unit), removes the old unit and writes the new one.
+func (r *TunnelBuildResult) ReplaceService(serviceName string) error {
+	if err := r.apply(); err != nil {
 		return fmt.Errorf("failed to build service: %w", err)
 	}
-
-	// Stop the service if it is running or about to (a crash loop), so it
-	// cannot restart on the old unit.
 	if service.IsServiceRunning(serviceName) {
 		if err := service.StopService(serviceName); err != nil {
 			return fmt.Errorf("failed to stop service: %w", err)
 		}
 	}
-
-	// Remove the old service
 	if service.IsServiceInstalled(serviceName) {
 		if err := service.RemoveService(serviceName); err != nil {
 			return fmt.Errorf("failed to remove old service: %w", err)
 		}
 	}
-
-	if err := result.CreateService(serviceName); err != nil {
+	if err := r.CreateService(serviceName); err != nil {
 		return fmt.Errorf("failed to create service: %w", err)
 	}
-
 	return nil
 }
 
