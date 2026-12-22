@@ -158,36 +158,6 @@ func TestSlipstream_LocalMode(t *testing.T) {
 }
 ```
 
-## Mock Systemd
-
-The `MockSystemdManager` provides a complete in-memory implementation of systemd operations for testing.
-
-### Usage
-
-```go
-// Create mock
-mock := service.NewMockSystemdManager("/tmp/state")
-
-// Use in tests
-mock.CreateService("my-service", service.ServiceConfig{
-    Description: "My Service",
-    Command:     []string{"/usr/bin/myapp", "--flag", "value"},
-})
-
-mock.StartService("my-service")
-mock.EnableService("my-service")
-
-// Assertions
-if !mock.IsServiceActive("my-service") {
-    t.Error("service should be active")
-}
-
-// Simulate failures
-mock.SimulateFailure("my-service")
-```
-
-The mock is not wired into production code: handlers and the router call systemd directly, so `service.SetDefaultManager` does not make them use it. Tests that use the mock drive it directly.
-
 ## Test Utilities
 
 ### Port Allocation

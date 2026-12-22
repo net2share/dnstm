@@ -30,8 +30,6 @@ type SelectOption struct {
 	Label string
 	// Value is the value to use when selected.
 	Value string
-	// Description provides additional context for the option.
-	Description string
 	// Recommended marks this option as the recommended choice.
 	Recommended bool
 }

@@ -451,19 +451,16 @@ func TransportOptions() []SelectOption {
 func allTransportOptions() []SelectOption {
 	return []SelectOption{
 		{
-			Label:       "VayDNS",
-			Value:       string(config.TransportVayDNS),
-			Description: "DNS tunnel with configurable record types (vaydns-server)",
+			Label: "VayDNS",
+			Value: string(config.TransportVayDNS),
 		},
 		{
-			Label:       "Slipstream",
-			Value:       string(config.TransportSlipstream),
-			Description: "High-performance DNS tunnel with TLS",
+			Label: "Slipstream",
+			Value: string(config.TransportSlipstream),
 		},
 		{
-			Label:       "DNSTT",
-			Value:       string(config.TransportDNSTT),
-			Description: "Classic DNS tunnel (dnstt-server)",
+			Label: "DNSTT",
+			Value: string(config.TransportDNSTT),
 		},
 	}
 }

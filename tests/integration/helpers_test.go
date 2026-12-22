@@ -6,14 +6,12 @@ import (
 	"testing"
 
 	"github.com/net2share/dnstm/internal/config"
-	"github.com/net2share/dnstm/internal/service"
 )
 
-// TestEnv provides an isolated environment for integration tests.
+// TestEnv provides an isolated config directory for integration tests.
 type TestEnv struct {
-	T           *testing.T
-	ConfigDir   string
-	MockSystemd *service.MockSystemdManager
+	T         *testing.T
+	ConfigDir string
 }
 
 // NewTestEnv creates a new test environment.
@@ -30,23 +28,7 @@ func NewTestEnv(t *testing.T) *TestEnv {
 		}
 	}
 
-	stateDir := filepath.Join(tmpDir, "state")
-	if err := os.MkdirAll(stateDir, 0755); err != nil {
-		t.Fatalf("failed to create state dir: %v", err)
-	}
-
-	// Create mock systemd manager
-	mockSystemd := service.NewMockSystemdManager(stateDir)
-	service.SetDefaultManager(mockSystemd)
-
-	env := &TestEnv{
-		T:           t,
-		ConfigDir:   configDir,
-		MockSystemd: mockSystemd,
-	}
-	t.Cleanup(service.ResetDefaultManager)
-
-	return env
+	return &TestEnv{T: t, ConfigDir: configDir}
 }
 
 // WriteConfig writes a config to the test environment.

@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/net2share/dnstm/internal/config"
-	"github.com/net2share/dnstm/internal/service"
 )
 
 func TestRouterMode_Single(t *testing.T) {
@@ -238,74 +237,5 @@ func TestRouterDefaults_ActiveAndDefault(t *testing.T) {
 
 	if cfg.Route.Default != "first-tunnel" {
 		t.Errorf("Route.Default = %q, want 'first-tunnel'", cfg.Route.Default)
-	}
-}
-
-func TestMockSystemd_ServiceLifecycle(t *testing.T) {
-	env := NewTestEnv(t)
-
-	// Create a service
-	cfg := env.DefaultConfig()
-	if err := env.WriteConfig(cfg); err != nil {
-		t.Fatalf("failed to write config: %v", err)
-	}
-
-	// Test mock systemd operations
-	serviceName := "dnstm-test-tunnel"
-
-	// Create service
-	err := env.MockSystemd.CreateService(serviceName, service.ServiceConfig{
-		Description: "Test tunnel",
-		User:        "dnstm",
-		Group:       "dnstm",
-		Command:     []string{"/usr/bin/test"},
-	})
-	if err != nil {
-		t.Fatalf("CreateService failed: %v", err)
-	}
-
-	// Verify service is installed but not active
-	if !env.MockSystemd.IsServiceInstalled(serviceName) {
-		t.Error("service should be installed")
-	}
-
-	if env.MockSystemd.IsServiceActive(serviceName) {
-		t.Error("service should not be active yet")
-	}
-
-	// Start service
-	if err := env.MockSystemd.StartService(serviceName); err != nil {
-		t.Fatalf("StartService failed: %v", err)
-	}
-
-	if !env.MockSystemd.IsServiceActive(serviceName) {
-		t.Error("service should be active after start")
-	}
-
-	// Enable service
-	if err := env.MockSystemd.EnableService(serviceName); err != nil {
-		t.Fatalf("EnableService failed: %v", err)
-	}
-
-	if !env.MockSystemd.IsServiceEnabled(serviceName) {
-		t.Error("service should be enabled")
-	}
-
-	// Stop service
-	if err := env.MockSystemd.StopService(serviceName); err != nil {
-		t.Fatalf("StopService failed: %v", err)
-	}
-
-	if env.MockSystemd.IsServiceActive(serviceName) {
-		t.Error("service should not be active after stop")
-	}
-
-	// Remove service
-	if err := env.MockSystemd.RemoveService(serviceName); err != nil {
-		t.Fatalf("RemoveService failed: %v", err)
-	}
-
-	if env.MockSystemd.IsServiceInstalled(serviceName) {
-		t.Error("service should not be installed after removal")
 	}
 }

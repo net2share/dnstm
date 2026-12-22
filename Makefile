@@ -16,14 +16,14 @@ build:
 install: build
 	sudo install -m 0755 dnstm /usr/local/bin/dnstm
 
-# Run all tests (mocked systemd)
+# Run unit and integration tests (no systemd needed)
 test: test-unit test-integration
 
 # Unit tests - fast, no external dependencies
 test-unit:
 	go test -v ./cmd/... ./internal/...
 
-# Integration tests - uses mock systemd
+# Integration tests - config round-trips
 test-integration:
 	go test -v ./tests/integration/...
 
