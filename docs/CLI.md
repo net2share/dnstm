@@ -45,7 +45,7 @@ This command:
 
 Running `dnstm install` again after an install that failed or was interrupted part way finishes it, keeping the configuration and mode.
 
-**Note:** Other commands need dnstm installed first. While a transport binary is missing, only the commands that look or clean up run (`list`, `status`, `logs`, `share`, `config export`, `tunnel stop` and `remove`, `router stop`, showing the mode, `ssh-users`); `dnstm install` or `dnstm update` puts the binary back. The menu shows everything too, refusing the rest, and offers Install at the top.
+**Note:** Other commands need dnstm installed first. While a transport binary is missing, the commands that run tunnels are refused (`tunnel add`, `start` and `restart`, `router start`, `restart` and `switch`, changing the mode, `config load`); the others run. `dnstm install` or `dnstm update --force` puts the binary back. The menu shows everything too, refusing the same actions, and offers Install at the top.
 
 ## Router Commands
 

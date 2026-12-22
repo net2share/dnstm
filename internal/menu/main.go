@@ -177,7 +177,7 @@ func runMainMenu() error {
 				// Set up, but a binary has gone: everything is shown, and
 				// what needs every binary is refused when chosen.
 				description = "⚠ Missing: " + strings.Join(transport.GetMissingBinaries(), ", ") +
-					"\nInstall or Update puts them back; until then, only what looks or cleans up runs"
+					"\nInstall or Update puts them back; until then, actions that run tunnels are refused"
 				options = append(options, tui.MenuOption{Label: "Install (puts back missing binaries)", Value: actions.ActionInstall})
 			} else if updateBanner := checkForUpdatesBanner(); updateBanner != "" {
 				// Check for updates (async, cached)

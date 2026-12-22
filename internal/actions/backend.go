@@ -73,7 +73,7 @@ func init() {
 		Long:              "Add a new backend service",
 		MenuLabel:         "Add",
 		RequiresRoot:      true,
-		RequiresInstalled: true,
+		RequiresInstalled: false,
 		Inputs: []InputField{
 			{
 				Name:        "type",
@@ -142,7 +142,7 @@ func init() {
 		Long:              "Enable, disable, or change SOCKS5 proxy authentication credentials",
 		MenuLabel:         "Authentication",
 		RequiresRoot:      true,
-		RequiresInstalled: true,
+		RequiresInstalled: false,
 		Args: &ArgsSpec{
 			Name:        "tag",
 			Description: "Backend tag",
@@ -189,7 +189,7 @@ func init() {
 		Long:              "Remove a backend (fails if in use by tunnels)",
 		MenuLabel:         "Remove",
 		RequiresRoot:      true,
-		RequiresInstalled: true,
+		RequiresInstalled: false,
 		Args: &ArgsSpec{
 			Name:        "tag",
 			Description: "Backend tag",
