@@ -14,7 +14,7 @@ Every other command runs without prompts, except `ssh-users`, which opens the in
 
 A missing required flag or argument is an error.
 
-Commands that change the server run one at a time: tunnel and backend add and remove, `backend auth`, tunnel start, stop and restart, the router commands, changing the mode, `config load`, install, uninstall and update. While one runs, another fails at once with "another dnstm command is changing this server". The menu holds the lock while such an action runs, its prompts included, and releases it at the result screen. Commands that only look always run: `list`, `status`, `logs`, `share`, `config export`, showing the mode and `update --check`.
+Commands that change the server run one at a time: tunnel and backend add and remove, `backend auth`, tunnel start, stop and restart, the router commands, changing the mode, `config load`, install, uninstall and update. While one runs, another fails at once with "another dnstm command is changing this server". The menu takes the lock once an action's choices are made, so prompts inside the action (tunnel add's, the update confirm) run under it, and releases it at the result screen. Commands that only look always run: `list`, `status`, `logs`, `share`, `config export`, showing the mode, and `update` without `--force` or with `--check`.
 
 Tags given with `-t` or `--backend` match ignoring case, so `-t MyTunnel` finds `mytunnel`. If several tags differ from the one given only in case (possible in a loaded config), the exact tag is needed. `tunnel add` and `backend add` lowercase new tags, and refuse one that differs from an existing tag only in case.
 

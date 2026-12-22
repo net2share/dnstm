@@ -405,8 +405,10 @@ func looksOnly(action *actions.Action, cmd *cobra.Command, args []string) bool {
 	case actions.ActionRouterMode:
 		return len(args) == 0
 	case actions.ActionUpdate:
+		// Without --force it only lists the updates.
 		check, _ := cmd.Flags().GetBool("check")
-		return check
+		force, _ := cmd.Flags().GetBool("force")
+		return check || !force
 	}
 	return false
 }

@@ -12,6 +12,7 @@ import (
 func TestLooksOnly(t *testing.T) {
 	update := &cobra.Command{Use: "update"}
 	update.Flags().Bool("check", false, "")
+	update.Flags().Bool("force", false, "")
 	mode := actions.Get(actions.ActionRouterMode)
 	upd := actions.Get(actions.ActionUpdate)
 	add := actions.Get(actions.ActionTunnelAdd)
@@ -22,14 +23,20 @@ func TestLooksOnly(t *testing.T) {
 	if looksOnly(mode, &cobra.Command{}, []string{"single"}) {
 		t.Error("router mode single changes the server")
 	}
+	if !looksOnly(upd, update, nil) {
+		t.Error("update without --force only lists the updates")
+	}
+	if err := update.Flags().Set("force", "true"); err != nil {
+		t.Fatal(err)
+	}
 	if looksOnly(upd, update, nil) {
-		t.Error("update changes the server")
+		t.Error("update --force changes the server")
 	}
 	if err := update.Flags().Set("check", "true"); err != nil {
 		t.Fatal(err)
 	}
 	if !looksOnly(upd, update, nil) {
-		t.Error("update --check should only look")
+		t.Error("update --check --force should only look")
 	}
 	if looksOnly(add, update, nil) {
 		t.Error("tunnel add changes the server")
