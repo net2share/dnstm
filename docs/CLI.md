@@ -137,6 +137,8 @@ dnstm tunnel share -t slip-socks --readable
 | `--no-cert`   | Skip embedding TLS certificate (Slipstream)       |
 | `--readable`  | Print the human-readable form                     |
 
+For an SSH backend, share first logs in to the SSH server with the credentials given, so a URL with wrong ones is never made. Given both `--password` and `--key`, it checks them together, as for a server that wants both (`AuthenticationMethods publickey,password`), and each on its own otherwise.
+
 The generated URL encodes transport config (domain, cert/pubkey), backend config (type, credentials), and can be imported with `dnstc tunnel import` once dnstc reads the specification's format. URLs from dnstm v0.7.x and earlier use an older format (with a `v` field, and the SSH key as `key`).
 
 ## Backend Commands
