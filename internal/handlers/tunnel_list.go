@@ -48,7 +48,7 @@ func HandleTunnelList(ctx *actions.Context) error {
 			marker = " (default)"
 		}
 
-		port := "-" // not running in single mode
+		port := "-" // not the active tunnel, in single mode
 		if p, ok := tunnelPort(cfg, t.Tag, t.Port); ok {
 			port = fmt.Sprintf("%d", p)
 		}

@@ -92,7 +92,7 @@ dnstm tunnel add -t my-tunnel \
 | `--transport`       | Transport type: `slipstream`, `dnstt`, or `vaydns`                 |
 | `--backend`, `-b`   | Backend tag to forward traffic to                                  |
 | `--domain`, `-d`    | Domain name                                                        |
-| `--port`, `-p`      | Port number (auto-allocated if not specified)                      |
+| `--port`, `-p`      | Local port the tunnel listens on in multi mode (assigned if omitted) |
 | `--mtu`             | MTU for DNSTT/VayDNS (default: 1232)                               |
 | `--dnstt-compat`    | VayDNS: enable dnstt-compatible wire format                        |
 | `--clientid-size`   | VayDNS: client ID size in bytes (positive, default: 2)             |

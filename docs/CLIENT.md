@@ -44,7 +44,6 @@ dnstm tunnel status -t <tag>
 This shows:
 
 - Domain
-- Port
 - Certificate fingerprint (Slipstream)
 - Public key (DNSTT, VayDNS)
 - User and password (SOCKS backend; generated at install)

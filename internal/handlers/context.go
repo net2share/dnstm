@@ -149,14 +149,17 @@ func invalidConfigError(err error) error {
 }
 
 // tunnelPort returns the port the tunnel tag, configured with port, listens
-// on now, and whether it runs at all: in single mode only the active tunnel
-// runs, on port 53 of the external address; in multi mode each listens on
-// 127.0.0.1 at its port, behind the DNS router.
+// on, or false for a tunnel that does not run in this mode: in single mode
+// only the active tunnel runs, on port 53 of the external address; in multi
+// mode each listens on 127.0.0.1 at its port, behind the DNS router.
 func tunnelPort(cfg *config.Config, tag string, port int) (int, bool) {
-	if cfg.IsSingleMode() {
-		return 53, cfg.Route.Active == tag
+	if !cfg.IsSingleMode() {
+		return port, true
 	}
-	return port, true
+	if cfg.Route.Active == tag {
+		return 53, true
+	}
+	return 0, false
 }
 
 // TunnelListen says where the tunnel tag, configured with port, takes its
