@@ -525,3 +525,65 @@ func TestGetOrCreateInDir_FIFO(t *testing.T) {
 		t.Fatal("GetOrCreateInDir blocked on a FIFO")
 	}
 }
+
+// A certificate block Go cannot parse is kept, with its key; a key that is
+// encrypted, or an RSA or Ed25519 key without a certificate, gets a clear
+// error or a new certificate.
+func TestGetOrCreateInDir_KeyForms(t *testing.T) {
+	ecKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	ecDER, _ := x509.MarshalECPrivateKey(ecKey)
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: ecDER})
+
+	dir := t.TempDir()
+	garbage := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("not DER")})
+	os.WriteFile(filepath.Join(dir, CertFile), garbage, 0644)
+	os.WriteFile(filepath.Join(dir, KeyFile), keyPEM, 0600)
+	if info, err := GetOrCreateInDir(dir, "a.example.com"); err != nil || info.Fingerprint != fingerprintOf([]byte("not DER")) {
+		t.Errorf("unparseable cert: %v, %v", info, err)
+	}
+
+	dir = t.TempDir()
+	os.WriteFile(filepath.Join(dir, KeyFile), pem.EncodeToMemory(&pem.Block{Type: "ENCRYPTED PRIVATE KEY", Bytes: []byte{1}}), 0600)
+	if _, err := GetOrCreateInDir(dir, "a.example.com"); err == nil || !strings.Contains(err.Error(), "encrypted") {
+		t.Errorf("encrypted key: %v", err)
+	}
+
+	for name, signer := range map[string]crypto.Signer{"rsa": mustRSA(t), "ed25519": mustEd25519(t)} {
+		dir := t.TempDir()
+		der, _ := x509.MarshalPKCS8PrivateKey(signer)
+		os.WriteFile(filepath.Join(dir, KeyFile), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0600)
+		info, err := GetOrCreateInDir(dir, "a.example.com")
+		if err != nil {
+			t.Errorf("%s key without a cert: %v", name, err)
+			continue
+		}
+		if again := GetFromDir(dir); again == nil || again.Fingerprint != info.Fingerprint {
+			t.Errorf("%s: the new certificate does not match its key", name)
+		}
+	}
+
+	// A symlinked key.pem is followed.
+	dir = t.TempDir()
+	target := filepath.Join(t.TempDir(), "key.pem")
+	os.WriteFile(target, keyPEM, 0600)
+	os.Symlink(target, filepath.Join(dir, KeyFile))
+	if _, err := GetOrCreateInDir(dir, "a.example.com"); err != nil {
+		t.Errorf("symlinked key: %v", err)
+	}
+}
+
+func mustRSA(t *testing.T) crypto.Signer {
+	k, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+func mustEd25519(t *testing.T) crypto.Signer {
+	_, k, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}

@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -47,23 +48,18 @@ func GetOrCreateInDir(dir, domain string) (*CertInfo, error) {
 
 	certPath := filepath.Join(dir, CertFile)
 	keyPath := filepath.Join(dir, KeyFile)
-	for _, p := range []string{certPath, keyPath} {
-		if fi, err := os.Lstat(p); err == nil && !fi.Mode().IsRegular() {
-			return nil, fmt.Errorf("%s is not a regular file", p)
-		}
+	if fi, err := os.Stat(certPath); err == nil && !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", certPath)
 	}
 	if _, err := os.Lstat(keyPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("failed to check existing key: %w", err)
 	} else if err == nil {
-		if _, err := readPrivateKey(keyPath); err != nil {
+		key, err := readPrivateKey(keyPath)
+		if err != nil {
 			return nil, fmt.Errorf("%w (refusing to overwrite the existing key)", err)
 		}
 		if _, _, err := readCertificate(certPath); err == nil {
 			return nil, fmt.Errorf("%s is not the certificate for %s (refusing to replace either)", certPath, keyPath)
-		}
-		key, err := readECPrivateKey(keyPath)
-		if err != nil {
-			return nil, fmt.Errorf("%w (refusing to overwrite the existing key)", err)
 		}
 		fingerprint, err := issueCertificate(certPath, key, domain)
 		if err != nil {
@@ -150,7 +146,7 @@ func GenerateCertificate(certPath, keyPath, domain string) (fingerprint string, 
 
 // issueCertificate writes a self-signed certificate for key to certPath and
 // returns its SHA-256 fingerprint.
-func issueCertificate(certPath string, key *ecdsa.PrivateKey, domain string) (string, error) {
+func issueCertificate(certPath string, key crypto.Signer, domain string) (string, error) {
 	serialNumber, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
 	if err != nil {
 		return "", fmt.Errorf("failed to generate serial number: %w", err)
@@ -164,13 +160,17 @@ func issueCertificate(certPath string, key *ecdsa.PrivateKey, domain string) (st
 		},
 		NotBefore:             time.Now(),
 		NotAfter:              time.Now().AddDate(10, 0, 0), // 10 years validity
-		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		KeyUsage:              x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
 		DNSNames:              []string{domain},
 	}
 
-	certDER, err := x509.CreateCertificate(rand.Reader, &template, &template, &key.PublicKey, key)
+	if _, ok := key.(*rsa.PrivateKey); ok {
+		template.KeyUsage |= x509.KeyUsageKeyEncipherment // RSA key exchange; not for EC or Ed25519 keys
+	}
+
+	certDER, err := x509.CreateCertificate(rand.Reader, &template, &template, key.Public(), key)
 	if err != nil {
 		return "", fmt.Errorf("failed to create certificate: %w", err)
 	}
@@ -184,9 +184,10 @@ func issueCertificate(certPath string, key *ecdsa.PrivateKey, domain string) (st
 	return hex.EncodeToString(hash[:]), nil
 }
 
-// readPrivateKey returns the first private key in a PEM file, of any type
-// and in PKCS #1, SEC 1 or PKCS #8 form, skipping other blocks (such as the
-// EC PARAMETERS block openssl ecparam writes first).
+// readPrivateKey returns the first private key in a PEM file: PKCS #1
+// (RSA PRIVATE KEY), SEC 1 (EC PRIVATE KEY) or PKCS #8 (PRIVATE KEY), of
+// the types slipstream loads, skipping other blocks (such as the EC
+// PARAMETERS block openssl ecparam writes first).
 func readPrivateKey(path string) (crypto.Signer, error) {
 	data, err := fsutil.ReadRegularFile(path)
 	if err != nil {
@@ -201,11 +202,19 @@ func readPrivateKey(path string) (crypto.Signer, error) {
 		if !strings.HasSuffix(block.Type, "PRIVATE KEY") {
 			continue
 		}
+		if block.Type == "ENCRYPTED PRIVATE KEY" || block.Headers["Proc-Type"] != "" {
+			return nil, fmt.Errorf("invalid private key in %s: encrypted keys are not supported", path)
+		}
 		var key any
-		if key, err = x509.ParsePKCS8PrivateKey(block.Bytes); err != nil {
-			if key, err = x509.ParseECPrivateKey(block.Bytes); err != nil {
-				key, err = x509.ParsePKCS1PrivateKey(block.Bytes)
-			}
+		switch block.Type {
+		case "RSA PRIVATE KEY":
+			key, err = x509.ParsePKCS1PrivateKey(block.Bytes)
+		case "EC PRIVATE KEY":
+			key, err = x509.ParseECPrivateKey(block.Bytes)
+		case "PRIVATE KEY":
+			key, err = x509.ParsePKCS8PrivateKey(block.Bytes)
+		default:
+			err = fmt.Errorf("unsupported key format %q", block.Type)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("invalid private key in %s: %w", path, err)
@@ -216,31 +225,6 @@ func readPrivateKey(path string) (crypto.Signer, error) {
 		}
 		return signer, nil
 	}
-}
-
-// readECPrivateKey reads a PEM-encoded ECDSA private key (SEC 1 or PKCS #8),
-// the kind dnstm issues certificates for.
-func readECPrivateKey(path string) (*ecdsa.PrivateKey, error) {
-	data, err := fsutil.ReadRegularFile(path)
-	if err != nil {
-		return nil, err
-	}
-	block, _ := pem.Decode(data)
-	if block == nil {
-		return nil, fmt.Errorf("invalid private key in %s: no PEM block", path)
-	}
-	if key, err := x509.ParseECPrivateKey(block.Bytes); err == nil {
-		return key, nil
-	}
-	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
-	if err != nil {
-		return nil, fmt.Errorf("invalid private key in %s: %w", path, err)
-	}
-	key, ok := parsed.(*ecdsa.PrivateKey)
-	if !ok {
-		return nil, fmt.Errorf("invalid private key in %s: not an ECDSA key", path)
-	}
-	return key, nil
 }
 
 // ReadCertificateFingerprint returns the SHA-256 fingerprint of the first
