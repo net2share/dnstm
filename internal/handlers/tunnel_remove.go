@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"fmt"
+	"os"
 	"slices"
 
 	"github.com/net2share/dnstm/internal/actions"
@@ -73,7 +74,7 @@ func HandleTunnelRemove(ctx *actions.Context) error {
 	// key is in it
 	currentStep++
 	ctx.Output.Step(currentStep, totalSteps, "Removing configuration...")
-	if keysInDir(updated, tunnel.GetConfigDir()) {
+	if _, err := os.Lstat(tunnel.GetConfigDir()); err == nil && keysInDir(updated, tunnel.GetConfigDir()) {
 		ctx.Output.Status("Kept " + tunnel.GetConfigDir() + ": another tunnel uses a key in it")
 	} else if err := tunnel.RemoveConfigDir(); err != nil {
 		ctx.Output.Warning("Config removal warning: " + err.Error())

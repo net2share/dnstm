@@ -1,13 +1,21 @@
 package certs
 
 import (
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -435,5 +443,85 @@ func TestReadCertificateFingerprint_KeyFirst(t *testing.T) {
 	}
 	if _, err := ReadCertificateFingerprint(info.KeyPath); err == nil {
 		t.Error("a key file gave a certificate fingerprint")
+	}
+}
+
+// Pairs made outside dnstm are reused as they are, whatever the key type or
+// form, as slipstream accepts them: RSA (slipstream's own docs use openssl
+// req -newkey rsa), Ed25519, PKCS #8 EC, a key after an EC PARAMETERS
+// block, and a certificate followed by its chain.
+func TestGetOrCreateInDir_ReusesOtherPairs(t *testing.T) {
+	rsaKey, _ := rsa.GenerateKey(rand.Reader, 2048)
+	_, edKey, _ := ed25519.GenerateKey(rand.Reader)
+	ecKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	pkcs8 := func(k any) *pem.Block {
+		der, err := x509.MarshalPKCS8PrivateKey(k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &pem.Block{Type: "PRIVATE KEY", Bytes: der}
+	}
+	ecDER, _ := x509.MarshalECPrivateKey(ecKey)
+	cases := map[string]struct {
+		signer crypto.Signer
+		key    []*pem.Block
+		chain  bool
+	}{
+		"rsa pkcs1":        {rsaKey, []*pem.Block{{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(rsaKey)}}, false},
+		"ed25519":          {edKey, []*pem.Block{pkcs8(edKey)}, false},
+		"ec pkcs8 + chain": {ecKey, []*pem.Block{pkcs8(ecKey)}, true},
+		"ec parameters":    {ecKey, []*pem.Block{{Type: "EC PARAMETERS", Bytes: []byte{0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07}}, {Type: "EC PRIVATE KEY", Bytes: ecDER}}, false},
+	}
+	for name, c := range cases {
+		dir := t.TempDir()
+		tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour)}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, c.signer.Public(), c.signer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+		if c.chain {
+			certPEM = append(certPEM, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("issuer")})...)
+		}
+		var keyPEM []byte
+		for _, b := range c.key {
+			keyPEM = append(keyPEM, pem.EncodeToMemory(b)...)
+		}
+		os.WriteFile(filepath.Join(dir, CertFile), certPEM, 0644)
+		os.WriteFile(filepath.Join(dir, KeyFile), keyPEM, 0600)
+		info, err := GetOrCreateInDir(dir, "a.example.com")
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if want := fingerprintOf(der); info.Fingerprint != want {
+			t.Errorf("%s: fingerprint %s, want %s", name, info.Fingerprint, want)
+		}
+		if got, _ := os.ReadFile(filepath.Join(dir, CertFile)); string(got) != string(certPEM) {
+			t.Errorf("%s: cert.pem was replaced", name)
+		}
+	}
+}
+
+// A FIFO in place of cert.pem is an error, not a hang.
+func TestGetOrCreateInDir_FIFO(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := GenerateInDir(dir, "a.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	certPath := filepath.Join(dir, CertFile)
+	os.Remove(certPath)
+	if err := syscall.Mkfifo(certPath, 0644); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := GetOrCreateInDir(dir, "a.example.com"); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("a FIFO cert.pem was accepted")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("GetOrCreateInDir blocked on a FIFO")
 	}
 }
