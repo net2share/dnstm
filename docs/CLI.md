@@ -290,6 +290,8 @@ dnstm update --binaries                # Only transport binaries (add --force to
 | `--self`        | Only update dnstm itself                           |
 | `--binaries`    | Only update transport binaries                     |
 
+`--self` and `--binaries` cannot be used together. If the check for a new dnstm release fails, update says so; with nothing else to update, it then exits with an error.
+
 The update process:
 
 - Checks GitHub for a newer dnstm release, verifies it against the release's SHA-256 checksum and replaces `/usr/local/bin/dnstm`; a running DNS router and SOCKS proxy are restarted on the new binary

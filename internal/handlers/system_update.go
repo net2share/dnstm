@@ -26,6 +26,10 @@ func HandleUpdate(ctx *actions.Context) error {
 	selfOnly := ctx.GetBool("self")
 	binariesOnly := ctx.GetBool("binaries")
 	checkOnly := ctx.GetBool("check")
+	if selfOnly && binariesOnly {
+		return actions.NewActionError("--self and --binaries cannot be used together",
+			"Use one of them, or neither to update both")
+	}
 
 	opts := updater.UpdateOptions{
 		Force:        force,
@@ -50,15 +54,17 @@ func HandleUpdate(ctx *actions.Context) error {
 		return fmt.Errorf("failed to check for updates: %w", err)
 	}
 
+	// A part of the check that failed is reported whatever else was found.
+	for _, w := range report.Warnings {
+		ctx.Output.Warning(w)
+	}
+	checkFailed := len(report.Warnings) > 0
+
 	if !report.HasUpdates() {
-		if len(report.Warnings) > 0 {
-			for _, w := range report.Warnings {
-				ctx.Output.Warning(w)
-			}
-			ctx.Output.Warning("Could not check for updates")
-		} else {
-			ctx.Output.Status("Everything is up to date")
+		if checkFailed {
+			return failProgress(ctx, errors.New("could not check for updates"))
 		}
+		ctx.Output.Status("Everything is up to date")
 		if ctx.IsInteractive {
 			ctx.Output.EndProgress()
 		}
@@ -167,7 +173,11 @@ func HandleUpdate(ctx *actions.Context) error {
 		return err
 	}
 
-	ctx.Output.Success("Update completed successfully")
+	if checkFailed {
+		ctx.Output.Warning("The updates found were installed, but the check was incomplete (see above): run 'dnstm update' again later")
+	} else {
+		ctx.Output.Success("Update completed successfully")
+	}
 
 	// If dnstm itself was updated, the menu must exit so the user runs the
 	// new version.
