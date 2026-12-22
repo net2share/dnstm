@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"runtime"
 	"slices"
+	"strings"
 
 	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/dnsrouter"
 	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/service"
+	"github.com/net2share/dnstm/internal/syscmd"
 	"github.com/net2share/go-corelib/binman"
 )
 
@@ -168,6 +170,11 @@ func InstallBinaryUpdates(updates []BinaryUpdate, statusFn StatusFunc) (affected
 		if err := manifest.Save(); err != nil && saveErr == nil {
 			saveErr = fmt.Errorf("failed to save the version manifest: %w", err)
 		}
+		if update.Binary == binary.BinarySSHTunUser {
+			if err := RefreshSSHTunUser(statusFn); err != nil {
+				errs = append(errs, err)
+			}
+		}
 		for _, name := range update.AffectedServices {
 			if !slices.Contains(affected, name) {
 				affected = append(affected, name)
@@ -175,6 +182,29 @@ func InstallBinaryUpdates(updates []BinaryUpdate, statusFn StatusFunc) (affected
 		}
 	}
 	return affected, errors.Join(append(errs, saveErr)...)
+}
+
+// RefreshSSHTunUser has the installed sshtun-user bring the sshd
+// configuration and users it set up to its own version, as its installer
+// does after an update. On a server where sshtun-user never configured sshd
+// it changes nothing.
+func RefreshSSHTunUser(statusFn StatusFunc) error {
+	path, err := binary.NewDefaultManager().GetPath(binary.BinarySSHTunUser)
+	if err != nil {
+		return err
+	}
+	// In its own process group, like every child: a held signal must not
+	// reach it.
+	out, err := syscmd.Command(path, "configure", "--refresh").CombinedOutput()
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line != "" {
+			status(statusFn, "sshtun-user: %s", line)
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("sshtun-user could not bring its sshd configuration up to date (%v); fix the cause, then run 'sshtun-user configure --refresh'", err)
+	}
+	return nil
 }
 
 func status(statusFn StatusFunc, format string, args ...any) {

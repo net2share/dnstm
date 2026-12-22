@@ -105,14 +105,7 @@ func TestServerBinaries(t *testing.T) {
 }
 
 func TestChecksumURLs(t *testing.T) {
-	// Verify all server binaries except sshtun-user have checksum URLs
 	for _, def := range ServerBinaries() {
-		if def.Type == BinarySSHTunUser {
-			if def.ChecksumURL != "" {
-				t.Errorf("SSHTunUser should have no ChecksumURL, got %s", def.ChecksumURL)
-			}
-			continue
-		}
 		if def.ChecksumURL == "" {
 			t.Errorf("%s should have a ChecksumURL", def.Type)
 		}
