@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/net2share/dnstm/internal/actions"
@@ -68,8 +69,8 @@ func HandleTunnelStart(ctx *actions.Context) error {
 	// The tunnel runs now. A service that started but exits (a port in use,
 	// a bad key) keeps being restarted by systemd, and a router that did not
 	// start is retried by the next start; report it, and leave it to retry.
-	if err := checkStarted(ctx, cfg, tunnel); err != nil {
-		return failProgress(ctx, fmt.Errorf("failed to %s tunnel: %w", verb, err))
+	if err := startRouterAndCheck(ctx, cfg, tunnel); err != nil {
+		return failProgress(ctx, fmt.Errorf("tunnel '%s' was %s, but not everything is running: %w", tag, done, err))
 	}
 	ctx.Output.Success(fmt.Sprintf("Tunnel '%s' %s", tag, done))
 
@@ -195,20 +196,22 @@ func startTunnel(tunnel *router.Tunnel) error {
 	return tunnel.Start()
 }
 
-// checkStarted follows a successful startTunnel. In multi mode a tunnel is
+// startRouterAndCheck follows a successful startTunnel. In multi mode a tunnel is
 // reached only through the DNS router, so it (re)starts the router, which
 // also picks up the current routes; it is down after 'dnstm install --mode
 // multi'. Then it checks that the tunnel, and the router, stay running.
-func checkStarted(ctx *actions.Context, cfg *config.Config, tunnel *router.Tunnel) error {
+func startRouterAndCheck(ctx *actions.Context, cfg *config.Config, tunnel *router.Tunnel) error {
 	check := []string{tunnel.ServiceName}
+	var routerErr error
 	if cfg.IsMultiMode() {
 		if err := router.StartDNSRouter(); err != nil {
-			return fmt.Errorf("failed to start the DNS router: %w", err)
+			routerErr = fmt.Errorf("failed to start the DNS router: %w", err)
+		} else {
+			check = append(check, dnsrouter.ServiceName)
 		}
-		check = append(check, dnsrouter.ServiceName)
 	}
 	ctx.Output.Info("Checking that it stays running...")
-	return checkRunning(check)
+	return errors.Join(routerErr, checkRunning(check))
 }
 
 // restartDNSRouterIfActive restarts the DNS router service if it's running.

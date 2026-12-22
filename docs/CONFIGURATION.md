@@ -338,7 +338,7 @@ Directory permissions:
 
 ## Firewall Rules
 
-dnstm opens port 53 (UDP and TCP) in the active firewall on install, on every router start and on mode switches, and removes it on uninstall. It adds nothing else: no NAT rules and no firewall reloads.
+dnstm opens port 53 (UDP and TCP) in the active firewall on install, on every router start (in multi mode also when a tunnel is added or started) and on mode switches, and removes it on uninstall. It adds nothing else: no NAT rules and no firewall reloads.
 
 ### UFW
 
