@@ -70,7 +70,11 @@ func RemoveSystemUser(username string) error {
 	if !ownGroup {
 		return nil
 	}
-	return removeOwnGroup(username)
+	// The user is gone now, so a rerun would not retry the group.
+	if err := removeOwnGroup(username); err != nil {
+		return fmt.Errorf("user removed, but not its group (remove it with 'groupdel %s'): %w", username, err)
+	}
+	return nil
 }
 
 // removeOwnGroup removes the group name if it is still there and has no
@@ -93,13 +97,16 @@ func removeOwnGroup(name string) error {
 
 // run runs a command, returning its output as the error if it fails.
 func run(name string, args ...string) error {
-	if out, err := syscmd.Command(name, args...).CombinedOutput(); err != nil {
-		if msg := strings.TrimSpace(string(out)); msg != "" {
-			return fmt.Errorf("%s (%w)", msg, err)
-		}
-		return fmt.Errorf("%s: %w", name, err)
+	out, err := syscmd.Command(name, args...).CombinedOutput()
+	switch msg := strings.TrimSpace(string(out)); {
+	case err == nil:
+		return nil
+	case msg != "":
+		return fmt.Errorf("%s (%w)", msg, err)
+	case errors.Is(err, exec.ErrNotFound):
+		return err // it names the command
 	}
-	return nil
+	return fmt.Errorf("%s: %w", name, err)
 }
 
 // CreateDnstmUser creates the shared dnstm system user.
