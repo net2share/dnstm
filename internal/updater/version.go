@@ -3,11 +3,11 @@ package updater
 
 import (
 	"encoding/json"
-	"github.com/net2share/dnstm/internal/config"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/go-corelib/binman"
 )
 

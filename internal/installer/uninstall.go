@@ -3,11 +3,11 @@ package installer
 import (
 	"errors"
 	"fmt"
-	"github.com/net2share/dnstm/internal/config"
 	"io/fs"
 	"os"
 
 	"github.com/net2share/dnstm/internal/actions"
+	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/dnsrouter"
 	"github.com/net2share/dnstm/internal/network"
 	"github.com/net2share/dnstm/internal/proxy"

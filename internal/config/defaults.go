@@ -14,8 +14,6 @@ const (
 	DefaultPortEnd = 5399
 )
 
-// ApplyDefaults fills in missing optional values with defaults.
-
 // DefaultMTU is the DNS packet MTU of DNSTT and VayDNS tunnels when none is set.
 const DefaultMTU = 1232
 
@@ -29,6 +27,7 @@ const DefaultVayDNSQueueSize = 512
 // not say: port 53 on the server's external IP.
 const DefaultListenAddress = "0.0.0.0:53"
 
+// ApplyDefaults fills in missing optional values with defaults.
 func (c *Config) ApplyDefaults() {
 	// Listen defaults
 	if c.Listen.Address == "" {
