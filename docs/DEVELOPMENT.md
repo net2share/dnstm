@@ -40,6 +40,7 @@ The manifest at `/etc/dnstm/versions.json` tracks installed binary versions:
 ```json
 {
   "versions": {
+    "dnstt-server": "v1.20260501.0",
     "slipstream-server": "v2026.04.22.1",
     "vaydns-server": "v0.2.8",
     "ssserver": "v1.25.0",
