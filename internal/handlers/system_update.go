@@ -32,10 +32,8 @@ func HandleUpdate(ctx *actions.Context) error {
 	}
 
 	opts := updater.UpdateOptions{
-		Force:        force,
 		SelfOnly:     selfOnly,
 		BinariesOnly: binariesOnly,
-		DryRun:       checkOnly,
 	}
 
 	currentVersion := version.Version

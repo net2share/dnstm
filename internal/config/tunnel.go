@@ -102,17 +102,6 @@ func (t *TunnelConfig) IsEnabled() bool {
 	return t.Enabled == nil || *t.Enabled
 }
 
-// GetMTU returns the MTU for DNSTT/VayDNS tunnels, with a default of 1232.
-func (t *TunnelConfig) GetMTU() int {
-	if t.DNSTT != nil && t.DNSTT.MTU > 0 {
-		return t.DNSTT.MTU
-	}
-	if t.VayDNS != nil && t.VayDNS.MTU > 0 {
-		return t.VayDNS.MTU
-	}
-	return 1232 // Default
-}
-
 // Dir returns the directory dnstm manages for the tunnel's key material.
 func (t *TunnelConfig) Dir() string {
 	return filepath.Join(TunnelsDir, t.Tag)
@@ -145,21 +134,6 @@ func (t *TunnelConfig) CertPath() string {
 		return t.Slipstream.Cert
 	}
 	return filepath.Join(t.Dir(), "cert.pem")
-}
-
-// IsSlipstream returns true if this is a Slipstream tunnel.
-func (t *TunnelConfig) IsSlipstream() bool {
-	return t.Transport == TransportSlipstream
-}
-
-// IsDNSTT returns true if this is a DNSTT tunnel.
-func (t *TunnelConfig) IsDNSTT() bool {
-	return t.Transport == TransportDNSTT
-}
-
-// IsVayDNS returns true if this is a VayDNS tunnel.
-func (t *TunnelConfig) IsVayDNS() bool {
-	return t.Transport == TransportVayDNS
 }
 
 // GetTransportTypeDisplayName returns a human-readable name for a transport type.

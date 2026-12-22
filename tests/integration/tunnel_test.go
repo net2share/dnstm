@@ -210,10 +210,6 @@ func TestTunnelAdd_VayDNS(t *testing.T) {
 	if tunnel.VayDNS.KeepAlive != "2s" {
 		t.Errorf("KeepAlive = %q, want '2s'", tunnel.VayDNS.KeepAlive)
 	}
-
-	if !tunnel.IsVayDNS() {
-		t.Error("IsVayDNS() should return true")
-	}
 }
 
 func TestTunnelAdd_VayDNS_ShadowsocksIncompatibility(t *testing.T) {

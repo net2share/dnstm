@@ -95,13 +95,6 @@ func ReadPublicKey(publicKeyPath string) (string, error) {
 	return strings.ToLower(strings.TrimSpace(string(data))), nil
 }
 
-// KeysExist reports whether both key files exist.
-func KeysExist(privateKeyPath, publicKeyPath string) bool {
-	_, err1 := os.Stat(privateKeyPath)
-	_, err2 := os.Stat(publicKeyPath)
-	return err1 == nil && err2 == nil
-}
-
 // parseHexKey validates a 64-character hex key, ignoring surrounding whitespace.
 func parseHexKey(s string) ([]byte, error) {
 	s = strings.TrimSpace(s)

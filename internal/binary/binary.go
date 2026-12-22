@@ -337,12 +337,6 @@ func (m *Manager) EnsureDir() error {
 	return m.bm.EnsureDir()
 }
 
-// GetDef returns the binary definition for a binary type.
-func GetDef(binType BinaryType) (BinaryDef, bool) {
-	def, ok := DefaultBinaries[binType]
-	return def, ok
-}
-
 // IsSupported reports whether binType has a build for this platform.
 func IsSupported(binType BinaryType) bool {
 	def, ok := DefaultBinaries[binType]

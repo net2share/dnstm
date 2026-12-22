@@ -132,33 +132,6 @@ func TestReadPublicKey_NotFound(t *testing.T) {
 	}
 }
 
-func TestKeysExist(t *testing.T) {
-	tmpDir := t.TempDir()
-	privPath := filepath.Join(tmpDir, "test_server.key")
-	pubPath := filepath.Join(tmpDir, "test_server.pub")
-
-	// Neither exists
-	if KeysExist(privPath, pubPath) {
-		t.Error("KeysExist should return false when files don't exist")
-	}
-
-	// Only private exists
-	if err := os.WriteFile(privPath, []byte("test"), 0600); err != nil {
-		t.Fatalf("failed to write test file: %v", err)
-	}
-	if KeysExist(privPath, pubPath) {
-		t.Error("KeysExist should return false when only private key exists")
-	}
-
-	// Both exist
-	if err := os.WriteFile(pubPath, []byte("test"), 0644); err != nil {
-		t.Fatalf("failed to write test file: %v", err)
-	}
-	if !KeysExist(privPath, pubPath) {
-		t.Error("KeysExist should return true when both files exist")
-	}
-}
-
 func TestGetOrCreateInDir(t *testing.T) {
 	tmpDir := t.TempDir()
 
