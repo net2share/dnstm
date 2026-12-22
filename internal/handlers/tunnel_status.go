@@ -119,7 +119,7 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 					backendSection.Rows = append(backendSection.Rows,
 						actions.InfoRow{Key: "Auth", Value: "Enabled"},
 						actions.InfoRow{Key: "User", Value: backend.Socks.User},
-						actions.InfoRow{Key: "Password", Value: backend.Socks.Password},
+						actions.InfoRow{Key: "Password", Value: hiddenPassword(backend.Tag)},
 					)
 				} else {
 					backendSection.Rows = append(backendSection.Rows,
@@ -168,7 +168,7 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 				if backend.HasSocksAuth() {
 					ctx.Output.Printf("  Auth:     Enabled\n")
 					ctx.Output.Printf("  User:     %s\n", backend.Socks.User)
-					ctx.Output.Printf("  Password: %s\n", backend.Socks.Password)
+					ctx.Output.Printf("  Password: %s\n", hiddenPassword(backend.Tag))
 				} else {
 					ctx.Output.Printf("  Auth:     Disabled\n")
 				}
@@ -178,4 +178,10 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 	}
 
 	return nil
+}
+
+// hiddenPassword stands in for a backend's password in tunnel status, whose
+// output is shared more readily; backend status and tunnel share show it.
+func hiddenPassword(backendTag string) string {
+	return "hidden (dnstm backend status -t " + backendTag + ")"
 }
