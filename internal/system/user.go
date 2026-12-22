@@ -70,7 +70,7 @@ func RepairDnstmGroup(root string) (repaired, created bool, err error) {
 		return false, false, nil
 	}
 	if gid == "" {
-		// -f: the group may exist in NSS only, which this build cannot see.
+		// -f: it may have been created since getent looked.
 		if err := run("groupadd", "-f", "--system", DnstmUser); err != nil {
 			return false, false, err
 		}
@@ -115,6 +115,9 @@ func groupID(name string) (string, error) {
 // without following symlinks below root. Files removed meanwhile are skipped.
 func regroup(root string, uid, oldGid, newGid int, chown func(string, int, int) error) error {
 	root, err := filepath.EvalSymlinks(root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // nothing there yet, as on a new install
+	}
 	if err != nil {
 		return err
 	}

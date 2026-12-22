@@ -131,3 +131,9 @@ func TestRegroupSymlinkedRootAndVanishedFiles(t *testing.T) {
 		t.Errorf("regrouped %v, want %v", got, want)
 	}
 }
+
+func TestRegroupMissingRoot(t *testing.T) {
+	if err := regroup(filepath.Join(t.TempDir(), "absent"), 0, 0, 1, nil); err != nil {
+		t.Fatalf("a missing root failed: %v", err)
+	}
+}

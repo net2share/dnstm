@@ -32,8 +32,10 @@ var upgradeSteps = []upgradeStep{
 	// inserted before any release had upgrade steps.
 	{"give the dnstm user its dnstm group", giveDnstmUserItsGroup},
 	{"rename tunnels whose tags are now reserved", renameReservedTunnels},
-	{"replace microsocks with the built-in SOCKS proxy", replaceMicrosocks},
+	// Before microsocks: a failure there must not leave a DNS router taking
+	// port 53 from the single-mode tunnel once the group lets it start.
 	{"run the services the mode runs", matchServicesToMode},
+	{"replace microsocks with the built-in SOCKS proxy", replaceMicrosocks},
 }
 
 type upgradeStep struct {

@@ -96,3 +96,27 @@ func TestRetagConfigSkipsWhatIsDone(t *testing.T) {
 		t.Error("a second pass changed the config again")
 	}
 }
+
+func TestRunsInMode(t *testing.T) {
+	single := &config.Config{Route: config.RouteConfig{Mode: "single", Active: "aaa"}}
+	multi := &config.Config{Route: config.RouteConfig{Mode: "multi", Active: "aaa"}}
+	none := &config.Config{Route: config.RouteConfig{Mode: "single"}}
+	for _, c := range []struct {
+		cfg  *config.Config
+		name string
+		want bool
+	}{
+		{single, "dnstm-aaa", true},
+		{single, "dnstm-bbb", false},
+		{single, "dnstm-dnsrouter", false},
+		{single, "dnstm-socks", true},
+		{multi, "dnstm-bbb", true},
+		{multi, "dnstm-dnsrouter", true},
+		{none, "dnstm-aaa", false},
+		{none, "dnstm-socks", true},
+	} {
+		if got := runsInMode(c.cfg, c.name); got != c.want {
+			t.Errorf("runsInMode(%s, active %q, %s) = %v, want %v", c.cfg.Route.Mode, c.cfg.Route.Active, c.name, got, c.want)
+		}
+	}
+}
