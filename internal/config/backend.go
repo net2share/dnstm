@@ -44,19 +44,18 @@ func (b *BackendConfig) HasSocksAuth() bool {
 	return b.Socks != nil && b.Socks.User != "" && b.Socks.Password != ""
 }
 
-// IsManaged returns true if dnstm manages this backend type.
+// IsManaged returns true if dnstm runs this backend's service: the
+// built-in SOCKS proxy, or a Shadowsocks server. Another SOCKS backend is a
+// proxy of the user's own.
 func (b *BackendConfig) IsManaged() bool {
-	switch b.Type {
-	case BackendSOCKS, BackendShadowsocks:
-		return true
-	default:
-		return false
-	}
+	return b.IsBuiltinSocks() || b.Type == BackendShadowsocks
 }
 
-// IsBuiltIn returns true if this is a built-in backend type.
+// IsBuiltIn returns true for the two backends dnstm always has, which
+// cannot be removed: the SOCKS proxy "socks" and the system SSH server
+// "ssh". A backend of the same type under another tag is the user's own.
 func (b *BackendConfig) IsBuiltIn() bool {
-	return b.Type == BackendSOCKS || b.Type == BackendSSH
+	return b.IsBuiltinSocks() || (b.Tag == BuiltinSSHTag && b.Type == BackendSSH)
 }
 
 // BackendCategory defines the management category of a backend type.

@@ -44,7 +44,7 @@ func HandleBackendStatus(ctx *actions.Context) error {
 			{Key: "Type", Value: config.GetBackendTypeDisplayName(backend.Type)},
 			{Key: "Address", Value: getBackendAddress(backend)},
 			{Key: "Category", Value: getBackendCategory(backend)},
-			{Key: "Removable", Value: fmt.Sprintf("%v", !backend.IsBuiltIn() || (tag != "socks" && tag != "ssh"))},
+			{Key: "Removable", Value: fmt.Sprintf("%v", !backend.IsBuiltIn())},
 		},
 	}
 	infoCfg.Sections = append(infoCfg.Sections, mainSection)
@@ -110,7 +110,7 @@ func HandleBackendStatus(ctx *actions.Context) error {
 		ctx.Output.KV("Type", config.GetBackendTypeDisplayName(backend.Type)),
 		ctx.Output.KV("Address", getBackendAddress(backend)),
 		ctx.Output.KV("Category", getBackendCategory(backend)),
-		ctx.Output.KV("Removable", fmt.Sprintf("%v", !backend.IsBuiltIn() || (tag != "socks" && tag != "ssh"))),
+		ctx.Output.KV("Removable", fmt.Sprintf("%v", !backend.IsBuiltIn())),
 	})
 
 	if backend.Type == config.BackendSOCKS {
@@ -164,6 +164,9 @@ func getBackendCategory(b *config.BackendConfig) string {
 	}
 	switch info.Category {
 	case config.CategoryBuiltIn:
+		if !b.IsManaged() { // a SOCKS proxy of the user's own
+			return "External"
+		}
 		return "Built-in (managed)"
 	case config.CategorySystem:
 		return "System (external)"
