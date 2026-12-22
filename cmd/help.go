@@ -23,7 +23,7 @@ func newHelpCommand() *cobra.Command {
 			var names []cobra.Completion
 			for _, sub := range target.Commands() {
 				if sub.IsAvailableCommand() {
-					names = append(names, sub.Name())
+					names = append(names, cobra.CompletionWithDesc(sub.Name(), sub.Short))
 				}
 			}
 			return names, cobra.ShellCompDirectiveNoFileComp
@@ -50,7 +50,8 @@ func helpTarget(root *cobra.Command, args []string) (*cobra.Command, []string, e
 			return target, args[i:], nil
 		}
 		var next *cobra.Command
-		if a != "help" {
+		// "help" names only the root's help command, as in "dnstm help help".
+		if a != "help" || (i == 0 && target == root && root.Parent() == nil) {
 			for _, sub := range target.Commands() {
 				if sub.Name() == a || sub.HasAlias(a) {
 					next = sub
@@ -73,10 +74,22 @@ func helpTarget(root *cobra.Command, args []string) (*cobra.Command, []string, e
 // request against that command, so a mistyped flag is reported.
 func parseHelpFlags(target *cobra.Command, flags []string, helpPath string) error {
 	target.InitDefaultHelpFlag()
+	target.InitDefaultVersionFlag()
 	if len(flags) == 0 {
 		return nil
 	}
-	if err := target.ParseFlags(flags); err != nil {
+	if target.DisableFlagParsing { // a group: it has no flags but help
+		for _, f := range flags {
+			if f != "-h" && f != "--help" {
+				if strings.HasPrefix(f, "-") {
+					return fmt.Errorf("unknown flag: %s", f)
+				}
+				return fmt.Errorf("unexpected argument %q for %q", f, helpPath)
+			}
+		}
+		return nil
+	}
+	if err := target.ParseFlags(joinBoolValuesFor(target, flags)); err != nil {
 		return err
 	}
 	if extra := target.Flags().Args(); len(extra) > 0 {

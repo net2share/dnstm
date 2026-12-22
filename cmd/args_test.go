@@ -54,6 +54,13 @@ func TestCommandArgs(t *testing.T) {
 		{[]string{"tunnel", "help", "help", "list"}, "", `unexpected argument "help" for "dnstm tunnel help"`},
 		{[]string{"tunnel", "--bogus"}, "", "unknown flag: --bogus"},
 		{[]string{"tunnel", "-h"}, "", ""},
+		{[]string{"help", "tunnel", "--bogus"}, "", "unknown flag: --bogus"},
+		{[]string{"tunnel", "help", "--bogus"}, "", "unknown flag: --bogus"},
+		{[]string{"help", "tunnel", "-h", "status"}, "", `unexpected argument "status"`},
+		{[]string{"help", "help"}, "", ""},
+		{[]string{"help", "help", "x"}, "", `unexpected argument "x"`},
+		{[]string{"help", "update", "--force", "true"}, "", ""},
+		{[]string{"tunnel", "help", "remove", "-t", "x", "-f", "false"}, "", ""},
 		{[]string{"tunnel", "lst", "--help"}, "", ""},
 		{[]string{"tunnel", "list"}, "dnstm tunnel list", ""},
 		{[]string{"tunnel", "list", "extra"}, "", `unexpected argument "extra"`},
@@ -213,5 +220,31 @@ func TestJoinBoolValues(t *testing.T) {
 		if err := root.Execute(); err != nil || got != want {
 			t.Errorf("%s: force=%v, err=%v; want %v", in, got, err, want)
 		}
+	}
+}
+
+// The real root uses dnstm's help command, and its help lists --version.
+func TestRootHelpCommand(t *testing.T) {
+	rootCmd.InitDefaultHelpCmd()
+	var help *cobra.Command
+	for _, c := range rootCmd.Commands() {
+		if c.Name() == "help" {
+			help = c
+		}
+	}
+	if help == nil || !help.DisableFlagParsing {
+		t.Fatal("the root does not use dnstm's help command")
+	}
+
+	root, _ := testRoot()
+	var out strings.Builder
+	root.SetOut(&out)
+	root.Version = "test"
+	root.SetArgs([]string{"help"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "--version") {
+		t.Errorf("dnstm help lacks --version:\n%s", out.String())
 	}
 }

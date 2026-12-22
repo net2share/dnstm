@@ -21,6 +21,11 @@ func joinBoolValues(root *cobra.Command, args []string) []string {
 	if err != nil || cmd == nil {
 		return args
 	}
+	return joinBoolValuesFor(cmd, args)
+}
+
+// joinBoolValuesFor does what joinBoolValues does, with the flags of cmd.
+func joinBoolValuesFor(cmd *cobra.Command, args []string) []string {
 	out := make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
 		w := args[i]

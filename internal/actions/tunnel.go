@@ -309,7 +309,7 @@ func init() {
 				Name:        "dnstt-compat",
 				Label:       "DNSTT wire compatibility (VayDNS)",
 				Type:        InputTypeBool,
-				Description: "Enable for clients using dnstt-client instead of vaydns-client",
+				Description: "VayDNS: enable for clients using dnstt-client instead of vaydns-client",
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.IsInteractive && config.TransportType(ctx.GetString("transport")) == config.TransportVayDNS
 				},
@@ -318,7 +318,7 @@ func init() {
 				Name:        "clientid-size",
 				Label:       "VayDNS client ID size (bytes)",
 				Type:        InputTypeNumber,
-				Description: "Client ID size in bytes (default 2). Cannot be used with --dnstt-compat",
+				Description: "VayDNS: client ID size in bytes (default 2). Cannot be used with --dnstt-compat",
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.IsInteractive && config.TransportType(ctx.GetString("transport")) == config.TransportVayDNS
 				},
@@ -327,7 +327,7 @@ func init() {
 				Name:        "idle-timeout",
 				Label:       "VayDNS idle timeout",
 				Type:        InputTypeText,
-				Description: "Session idle timeout (e.g. 10s, 2m). Default: 10s (2m with --dnstt-compat)",
+				Description: "VayDNS: session idle timeout (e.g. 10s, 2m). Default: 10s (2m with --dnstt-compat)",
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.IsInteractive && config.TransportType(ctx.GetString("transport")) == config.TransportVayDNS
 				},
@@ -336,7 +336,7 @@ func init() {
 				Name:        "keepalive",
 				Label:       "VayDNS keepalive interval",
 				Type:        InputTypeText,
-				Description: "Keepalive ping interval (e.g. 2s). Must be less than idle timeout. Default: 2s (10s with --dnstt-compat)",
+				Description: "VayDNS: keepalive ping interval (e.g. 2s). Must be less than idle timeout. Default: 2s (10s with --dnstt-compat)",
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.IsInteractive && config.TransportType(ctx.GetString("transport")) == config.TransportVayDNS
 				},
@@ -345,7 +345,7 @@ func init() {
 				Name:        "fallback",
 				Label:       "VayDNS fallback address",
 				Type:        InputTypeText,
-				Description: "UDP endpoint for non-DNS packets (e.g. 127.0.0.1:8888)",
+				Description: "VayDNS: UDP endpoint for non-DNS packets (e.g. 127.0.0.1:8888)",
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.IsInteractive && config.TransportType(ctx.GetString("transport")) == config.TransportVayDNS
 				},
@@ -354,7 +354,7 @@ func init() {
 				Name:        "queue-size",
 				Label:       "VayDNS queue size",
 				Type:        InputTypeNumber,
-				Description: "Packet queue size (default 512). Must be at least 32",
+				Description: "VayDNS: packet queue size (default 512). Must be at least 32",
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.IsInteractive && config.TransportType(ctx.GetString("transport")) == config.TransportVayDNS
 				},
@@ -363,7 +363,7 @@ func init() {
 				Name:        "kcp-window-size",
 				Label:       "VayDNS KCP window size",
 				Type:        InputTypeNumber,
-				Description: "KCP send/receive window in packets (default: queue-size/2). Must be <= queue-size",
+				Description: "VayDNS: KCP send/receive window in packets (default: queue-size/2). Must be <= queue-size",
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.IsInteractive && config.TransportType(ctx.GetString("transport")) == config.TransportVayDNS
 				},
@@ -372,7 +372,7 @@ func init() {
 				Name:        "queue-overflow",
 				Label:       "VayDNS queue overflow mode (drop, block)",
 				Type:        InputTypeText,
-				Description: "Queue overflow mode (drop, block). Default: drop",
+				Description: "VayDNS: queue overflow mode (drop, block). Default: drop",
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.IsInteractive && config.TransportType(ctx.GetString("transport")) == config.TransportVayDNS
 				},
@@ -381,7 +381,7 @@ func init() {
 				Name:        "log-level",
 				Label:       "VayDNS log level (debug, info, warning, error)",
 				Type:        InputTypeText,
-				Description: "Log level (debug, info, warning, error). Default: info",
+				Description: "VayDNS: log level (debug, info, warning, error). Default: info",
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.IsInteractive && config.TransportType(ctx.GetString("transport")) == config.TransportVayDNS
 				},
@@ -390,7 +390,7 @@ func init() {
 				Name:        "record-type",
 				Label:       "VayDNS record type (txt, cname, a, aaaa, mx, ns, srv)",
 				Type:        InputTypeText,
-				Description: "DNS record type (txt, cname, a, aaaa, mx, ns, srv). Default: txt. Cannot use non-txt with --dnstt-compat",
+				Description: "VayDNS: DNS record type (txt, cname, a, aaaa, mx, ns, srv). Default: txt. Cannot use non-txt with --dnstt-compat",
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.IsInteractive && config.TransportType(ctx.GetString("transport")) == config.TransportVayDNS
 				},
