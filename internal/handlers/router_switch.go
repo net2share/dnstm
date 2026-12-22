@@ -84,7 +84,7 @@ func HandleRouterSwitch(ctx *actions.Context) error {
 	ctx.Output.Status(fmt.Sprintf("Transport: %s", transportName))
 	ctx.Output.Status(fmt.Sprintf("Backend: %s", tunnel.Backend))
 	ctx.Output.Status(fmt.Sprintf("Domain: %s", tunnel.Domain))
-	ctx.Output.Status(fmt.Sprintf("Port: %d", tunnel.Port))
+	ctx.Output.Status(fmt.Sprintf("Port: 53 (%d in multi mode)", tunnel.Port)) // switch is single mode only
 
 	endProgress(ctx)
 	if !ctx.IsInteractive {

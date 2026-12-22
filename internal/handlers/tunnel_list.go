@@ -46,9 +46,13 @@ func HandleTunnelList(ctx *actions.Context) error {
 			marker = " (default)"
 		}
 
+		port := t.Port // what it listens on in multi mode
+		if cfg.IsSingleMode() && cfg.Route.Active == t.Tag {
+			port = 53
+		}
 		transportName := config.GetTransportTypeDisplayName(t.Transport)
 		ctx.Output.Printf("%-16s %-12s %-16s %-8d %-20s %s%s\n",
-			t.Tag, transportName, t.Backend, t.Port, t.Domain, status, marker)
+			t.Tag, transportName, t.Backend, port, t.Domain, status, marker)
 	}
 
 	if cfg.IsSingleMode() {

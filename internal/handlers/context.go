@@ -147,3 +147,17 @@ func invalidConfigError(err error) error {
 		"Remove or fix the offending tunnel or backend (for example 'dnstm tunnel remove' or 'dnstm backend auth'), or load a corrected copy with 'dnstm config load <file>' after checking it with 'dnstm config validate <file>'",
 	)
 }
+
+// TunnelListen says where the tunnel tag, with port port, takes its
+// queries: in single mode the active tunnel listens on port 53 of the
+// external address and the others do not run; in multi mode each listens
+// on 127.0.0.1 at its port, behind the DNS router.
+func TunnelListen(cfg *config.Config, tag string, port int) string {
+	if cfg.IsSingleMode() {
+		if cfg.Route.Active == tag {
+			return "port 53"
+		}
+		return "not active"
+	}
+	return fmt.Sprintf("127.0.0.1:%d", port)
+}
