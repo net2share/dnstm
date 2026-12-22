@@ -19,6 +19,7 @@ import (
 	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
+	"github.com/net2share/dnstm/internal/system"
 	"github.com/net2share/dnstm/internal/updater"
 )
 
@@ -27,8 +28,11 @@ import (
 // many have run. Append new steps; never reorder or remove one. A step that
 // fails is retried the next time, so each must be safe to run again.
 var upgradeSteps = []upgradeStep{
+	// First: the built-in SOCKS proxy cannot start without it.
+	{"give the dnstm user its dnstm group", giveDnstmUserItsGroup},
 	{"rename tunnels whose tags are now reserved", renameReservedTunnels},
 	{"replace microsocks with the built-in SOCKS proxy", replaceMicrosocks},
+	{"stop the tunnels single mode does not run", stopInactiveSingleTunnels},
 }
 
 type upgradeStep struct {
@@ -453,6 +457,70 @@ func replaceMicrosocks(out UpgradeOutput) error {
 		if err := m.Save(); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// giveDnstmUserItsGroup repairs servers where an older dnstm created the
+// dnstm user without a dnstm group: the services, which run with
+// Group=dnstm, never started. Once the group is there, the enabled services
+// that are not running start; one that still fails is reported, and does not
+// stop the upgrade.
+func giveDnstmUserItsGroup(out UpgradeOutput) error {
+	repaired, err := system.RepairDnstmGroup(config.ConfigDir)
+	if err != nil || !repaired {
+		return err
+	}
+	out.Status("Gave the dnstm user its own dnstm group: its services could not start without it")
+	names, err := service.InstalledServices(router.ServicePrefix)
+	if err != nil {
+		return err
+	}
+	var started []string
+	for _, name := range names {
+		if !service.IsServiceEnabled(name) || service.IsServiceActive(name) {
+			continue
+		}
+		if err := service.RestartService(name); err != nil {
+			out.Info(fmt.Sprintf("%s did not start: %v", name, err))
+			continue
+		}
+		started = append(started, name)
+	}
+	if err := checkRunning(started); err != nil {
+		out.Info(err.Error())
+	}
+	return nil
+}
+
+// stopInactiveSingleTunnels stops and disables, in single mode, the tunnels
+// other than the active one. Older versions started a tunnel when it was
+// added and left the previous active tunnel enabled after a switch, so such
+// tunnels ran on loopback, unused, and came back at every boot.
+func stopInactiveSingleTunnels(out UpgradeOutput) error {
+	cfg, err := config.Load()
+	if err != nil || !cfg.IsSingleMode() {
+		return err
+	}
+	var stopped []string
+	for _, t := range cfg.Tunnels {
+		name := router.GetServiceName(t.Tag)
+		if t.Tag == cfg.Route.Active || !service.IsServiceInstalled(name) {
+			continue
+		}
+		if !service.IsServiceEnabled(name) && !service.IsServiceRunning(name) {
+			continue
+		}
+		if err := service.StopService(name); err != nil {
+			return err
+		}
+		if err := service.DisableService(name); err != nil {
+			return err
+		}
+		stopped = append(stopped, t.Tag)
+	}
+	if len(stopped) > 0 {
+		out.Status("Stopped tunnels that single mode does not run: " + strings.Join(stopped, ", "))
 	}
 	return nil
 }

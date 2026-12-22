@@ -3,12 +3,14 @@ package system
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/net2share/dnstm/internal/syscmd"
 )
@@ -45,6 +47,57 @@ func useraddArgs(username string, groupExists bool) []string {
 		group = "--gid=" + username
 	}
 	return []string{"--system", "--no-create-home", "--shell", "/usr/sbin/nologin", group, username}
+}
+
+// RepairDnstmGroup makes the dnstm group the dnstm user's primary group,
+// creating the group if it is missing, and moves the files under root that
+// the user owns with its old primary group to it. Older versions created the
+// user without the group where USERGROUPS_ENAB is no, so its services, which
+// run with Group=dnstm, never started. It reports false if there was nothing
+// to do: no dnstm user, or the group is its primary group already.
+func RepairDnstmGroup(root string) (bool, error) {
+	u, err := user.Lookup(DnstmUser)
+	if err != nil {
+		return false, nil
+	}
+	g, err := user.LookupGroup(DnstmUser)
+	if err == nil && g.Gid == u.Gid {
+		return false, nil
+	}
+	if err != nil {
+		if err := run("groupadd", "--system", DnstmUser); err != nil {
+			return false, err
+		}
+		if g, err = user.LookupGroup(DnstmUser); err != nil {
+			return false, err
+		}
+	}
+	if err := run("usermod", "-g", DnstmUser, DnstmUser); err != nil {
+		return false, err
+	}
+	uid, _ := strconv.Atoi(u.Uid)
+	oldGid, _ := strconv.Atoi(u.Gid)
+	newGid, _ := strconv.Atoi(g.Gid)
+	return true, regroup(root, uid, oldGid, newGid, os.Lchown)
+}
+
+// regroup gives newGid to the files under root owned by uid and oldGid,
+// without following symlinks.
+func regroup(root string, uid, oldGid, newGid int, chown func(string, int, int) error) error {
+	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		st, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || int(st.Uid) != uid || int(st.Gid) != oldGid {
+			return nil
+		}
+		return chown(path, -1, newGid)
+	})
 }
 
 // UserExists checks if a system user exists.
