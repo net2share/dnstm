@@ -14,6 +14,8 @@ Every other command runs without prompts, except `ssh-users`, which opens the in
 
 A missing required flag or argument is an error.
 
+Tags given with `-t` or `--backend` match ignoring case, so `-t MyTunnel` finds `mytunnel`. If several tags differ from the one given only in case (possible in a loaded config), the exact tag is needed. `tunnel add` and `backend add` lowercase new tags, and refuse one that differs from an existing tag only in case.
+
 ## Install Command
 
 Install all components and configure the system.
@@ -42,8 +44,6 @@ This command:
 - Configures firewall rules (port 53 UDP/TCP)
 
 Running `dnstm install` again after an install that failed or was interrupted part way finishes it, keeping the configuration and mode.
-
-**Tags:** `-t` and `--backend` match tags ignoring case, so `-t MyTunnel` finds `mytunnel`. New tags are lowercased, and a tag that differs from an existing one only in case is refused.
 
 **Note:** Other commands need dnstm installed first. While a transport binary is missing, only the commands that look or clean up run (`list`, `status`, `logs`, `share`, `config export`, `tunnel stop` and `remove`, `router stop`, showing the mode); `dnstm install` or `dnstm update` puts the binary back.
 

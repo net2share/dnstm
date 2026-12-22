@@ -330,7 +330,7 @@ func TestResolveTunnelTag(t *testing.T) {
 		{"mytunnel", "MyTunnel", ""},
 		{"OTHER", "other", ""},
 		{"dup", "dup", ""}, // an exact match wins
-		{"DUP", "", "tunnel tag 'DUP' matches 'Dup' and 'dup'; use the exact tag"},
+		{"DUP", "", "tunnel tag 'DUP' matches 'Dup', 'dup'; use the exact tag"},
 		{"missing", "missing", ""}, // left for the caller to report
 	} {
 		got, err := cfg.ResolveTunnelTag(c.in)
@@ -340,6 +340,9 @@ func TestResolveTunnelTag(t *testing.T) {
 	}
 	if got := cfg.TunnelTagTaken("mytunnel"); got != "MyTunnel" {
 		t.Errorf("TunnelTagTaken(mytunnel) = %q", got)
+	}
+	if got := cfg.TunnelTagTaken("dup"); got != "dup" {
+		t.Errorf("TunnelTagTaken(dup) = %q, want the exact tag", got)
 	}
 	if got := cfg.TunnelTagTaken("new"); got != "" {
 		t.Errorf("TunnelTagTaken(new) = %q", got)

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -237,43 +238,53 @@ func (c *Config) ResolveBackendTag(tag string) (string, error) {
 }
 
 // TunnelTagTaken returns the tag of a tunnel whose tag equals tag ignoring
-// case, or "" if there is none.
+// case (that tag itself if a tunnel has it), or "" if there is none.
 func (c *Config) TunnelTagTaken(tag string) string {
-	for _, t := range c.Tunnels {
-		if strings.EqualFold(t.Tag, tag) {
-			return t.Tag
-		}
+	tags := make([]string, len(c.Tunnels))
+	for i, t := range c.Tunnels {
+		tags[i] = t.Tag
 	}
-	return ""
+	return tagTaken(tag, tags)
 }
 
 // BackendTagTaken is TunnelTagTaken for backends.
 func (c *Config) BackendTagTaken(tag string) string {
-	for _, b := range c.Backends {
-		if strings.EqualFold(b.Tag, tag) {
-			return b.Tag
+	tags := make([]string, len(c.Backends))
+	for i, b := range c.Backends {
+		tags[i] = b.Tag
+	}
+	return tagTaken(tag, tags)
+}
+
+func tagTaken(tag string, tags []string) string {
+	if slices.Contains(tags, tag) {
+		return tag
+	}
+	for _, t := range tags {
+		if strings.EqualFold(t, tag) {
+			return t
 		}
 	}
 	return ""
 }
 
 func resolveTag(kind, tag string, tags []string) (string, error) {
+	if slices.Contains(tags, tag) {
+		return tag, nil
+	}
 	var folded []string
 	for _, t := range tags {
-		if t == tag {
-			return t, nil
-		}
 		if strings.EqualFold(t, tag) {
-			folded = append(folded, "'"+t+"'")
+			folded = append(folded, t)
 		}
 	}
 	switch len(folded) {
 	case 0:
 		return tag, nil
 	case 1:
-		return strings.Trim(folded[0], "'"), nil
+		return folded[0], nil
 	}
-	return "", fmt.Errorf("%s tag '%s' matches %s; use the exact tag", kind, tag, strings.Join(folded, " and "))
+	return "", fmt.Errorf("%s tag '%s' matches '%s'; use the exact tag", kind, tag, strings.Join(folded, "', '"))
 }
 
 // GetTunnelByTag returns a tunnel by its tag.
