@@ -101,7 +101,7 @@ func (t *Tunnel) RemoveService() error {
 
 // SetPermissions sets the correct permissions for the tunnel files.
 func (t *Tunnel) SetPermissions() error {
-	configDir := filepath.Join(ConfigDir, "tunnels", t.Tag)
+	configDir := t.GetConfigDir()
 
 	// Set ownership of tunnel config directory
 	if err := syscmd.Command("chown", "-R", system.DnstmUser+":"+system.DnstmUser, configDir).Run(); err != nil {
@@ -116,7 +116,7 @@ func (t *Tunnel) SetPermissions() error {
 
 // GetConfigDir returns the tunnel-specific config directory.
 func (t *Tunnel) GetConfigDir() string {
-	return filepath.Join(ConfigDir, "tunnels", t.Tag)
+	return filepath.Join(config.TunnelsDir, t.Tag)
 }
 
 // RemoveConfigDir removes the tunnel-specific config directory.

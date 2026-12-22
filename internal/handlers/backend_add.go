@@ -74,7 +74,7 @@ func HandleBackendAdd(ctx *actions.Context) error {
 
 		method := ctx.GetString("method")
 		if method == "" {
-			method = "aes-256-gcm"
+			method = config.DefaultShadowsocksMethod
 		}
 
 		backend.Shadowsocks = &config.ShadowsocksConfig{

@@ -2,6 +2,7 @@ package dnsrouter
 
 import (
 	"github.com/net2share/dnstm/internal/binary"
+	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/notice"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/system"
@@ -33,7 +34,7 @@ func (s *Service) CreateService() error {
 		User:             system.DnstmUser,
 		Group:            system.DnstmUser,
 		Command:          []string{s.binaryPath, "dnsrouter", "serve"},
-		ReadOnlyPaths:    []string{"/etc/dnstm"},
+		ReadOnlyPaths:    []string{config.ConfigDir},
 		BindToPrivileged: true,
 	}
 

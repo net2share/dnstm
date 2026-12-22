@@ -2,6 +2,7 @@ package actions
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/router"
@@ -302,7 +303,7 @@ func init() {
 				Name:    "mtu",
 				Label:   "MTU",
 				Type:    InputTypeNumber,
-				Default: "1232",
+				Default: strconv.Itoa(config.DefaultMTU),
 				ShowIf:  func(ctx *Context) bool { return !ctx.IsInteractive },
 			},
 			{
