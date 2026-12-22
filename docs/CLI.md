@@ -10,7 +10,7 @@ Run without arguments for the interactive menu:
 sudo dnstm
 ```
 
-Every other command runs without prompts, except `ssh-users`, which opens the interactive SSH user manager. Group commands (`dnstm tunnel`, `dnstm backend`, `dnstm router`, `dnstm config`) list their subcommands. A mistyped subcommand, or an argument a command does not take (such as a tag without `--tag`), is an error. Boolean flags take no separate value: `--force` or `--force=true`, not `--force true`. Commands that remove things (`tunnel remove`, `backend remove`, `uninstall`) need `--force`. `update` without `--force` only lists the available updates.
+Every other command runs without prompts, except `ssh-users`, which opens the interactive SSH user manager. Group commands (`dnstm tunnel`, `dnstm backend`, `dnstm router`, `dnstm config`) list their subcommands. A mistyped subcommand, or an argument a command does not take (such as a tag without `--tag`), is an error. A boolean flag on its own means true; it also takes `true` or `false`, as in `--force false`, `--force=false` or `-f false`. Commands that remove things (`tunnel remove`, `backend remove`, `uninstall`) need `--force`. `update` without `--force` only lists the available updates.
 
 A missing required flag or argument is an error.
 
@@ -27,7 +27,7 @@ dnstm install --force --mode multi         # Reinstall and switch to multi-tunne
 
 | Flag            | Description                                                                                       |
 | --------------- | ------------------------------------------------------------------------------------------------- |
-| `--force`       | Reinstall over an existing install                                                                |
+| `--force`, `-f` | Reinstall over an existing install                                                                |
 | `--mode`, `-m`  | Operating mode: `single` (default for a new install) or `multi`. A reinstall keeps the current mode; a different `--mode` switches it, as `dnstm router mode` does |
 
 This command:
@@ -283,12 +283,12 @@ dnstm update --self                    # Only dnstm itself (add --force to insta
 dnstm update --binaries                # Only transport binaries (add --force to install)
 ```
 
-| Flag         | Description                                        |
-| ------------ | -------------------------------------------------- |
-| `--check`    | Dry-run: show available updates without installing |
-| `--force`    | Install the updates (without it, only list them)   |
-| `--self`     | Only update dnstm itself                           |
-| `--binaries` | Only update transport binaries                     |
+| Flag            | Description                                        |
+| --------------- | -------------------------------------------------- |
+| `--check`       | Dry-run: show available updates without installing |
+| `--force`, `-f` | Install the updates (without it, only list them)   |
+| `--self`        | Only update dnstm itself                           |
+| `--binaries`    | Only update transport binaries                     |
 
 The update process:
 

@@ -29,12 +29,16 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 		if input.InteractiveOnly {
 			continue
 		}
+		usage := input.Description
+		if usage == "" {
+			usage = input.Label
+		}
 		switch input.Type {
 		case actions.InputTypeText, actions.InputTypePassword:
 			if input.ShortFlag != 0 {
-				cmd.Flags().StringP(input.Name, string(input.ShortFlag), input.Default, input.Label)
+				cmd.Flags().StringP(input.Name, string(input.ShortFlag), input.Default, usage)
 			} else {
-				cmd.Flags().String(input.Name, input.Default, input.Label)
+				cmd.Flags().String(input.Name, input.Default, usage)
 			}
 		case actions.InputTypeNumber:
 			defaultVal := 0
@@ -44,19 +48,23 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 				}
 			}
 			if input.ShortFlag != 0 {
-				cmd.Flags().IntP(input.Name, string(input.ShortFlag), defaultVal, input.Label)
+				cmd.Flags().IntP(input.Name, string(input.ShortFlag), defaultVal, usage)
 			} else {
-				cmd.Flags().Int(input.Name, defaultVal, input.Label)
+				cmd.Flags().Int(input.Name, defaultVal, usage)
 			}
 		case actions.InputTypeSelect:
 			if input.ShortFlag != 0 {
-				cmd.Flags().StringP(input.Name, string(input.ShortFlag), input.Default, input.Label)
+				cmd.Flags().StringP(input.Name, string(input.ShortFlag), input.Default, usage)
 			} else {
-				cmd.Flags().String(input.Name, input.Default, input.Label)
+				cmd.Flags().String(input.Name, input.Default, usage)
 			}
 		case actions.InputTypeBool:
 			// Boolean flags are CLI-only (not shown in interactive mode)
-			cmd.Flags().Bool(input.Name, false, input.Label)
+			if input.ShortFlag != 0 {
+				cmd.Flags().BoolP(input.Name, string(input.ShortFlag), false, usage)
+			} else {
+				cmd.Flags().Bool(input.Name, false, usage)
+			}
 		}
 	}
 
@@ -84,6 +92,9 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 	// the help and exit 0 for a typo.)
 	if action.IsSubmenu {
 		cmd.DisableFlagsInUseLine = true
+		// Flags after "help <command>" are that command's, so they are
+		// parsed in submenuHelpTarget rather than against the submenu.
+		cmd.DisableFlagParsing = true
 		cmd.ValidArgsFunction = func(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
 			if len(args) == 1 && args[0] == "help" {
 				var names []cobra.Completion
@@ -317,27 +328,33 @@ func positionalArgs(use string) (required, total int) {
 }
 
 // submenuHelpTarget returns the command whose help a submenu invoked with
-// args shows: the submenu itself, or with "help <command>" that command.
+// args shows: the submenu itself (also for -h or --help), or with
+// "help <command> [flags]" that command.
 func submenuHelpTarget(cmd *cobra.Command, args []string) (*cobra.Command, error) {
 	if len(args) == 0 {
 		return cmd, nil
 	}
-	name, rest := args[0], args[1:]
-	if name == "help" {
-		if len(rest) == 0 || (len(rest) == 1 && rest[0] == "help") {
+	if args[0] == "help" {
+		rest := args[1:]
+		if len(rest) == 0 {
 			return cmd, nil
 		}
-		name, rest = rest[0], rest[1:]
-		for _, c := range cmd.Commands() {
-			if c.Name() == name || c.HasAlias(name) {
-				if len(rest) > 0 {
-					return nil, fmt.Errorf("unexpected argument %q for %q", rest[0], cmd.CommandPath()+" help")
-				}
-				return c, nil
-			}
+		target, flags, err := helpTarget(cmd, rest)
+		if err != nil {
+			return nil, err
 		}
+		if err := parseHelpFlags(target, flags, cmd.CommandPath()+" help"); err != nil {
+			return nil, err
+		}
+		return target, nil
 	}
-	return nil, fmt.Errorf("unknown command %q for %q%s", name, cmd.CommandPath(), suggestionsFor(cmd, name))
+	if slices.Contains(args, "-h") || slices.Contains(args, "--help") {
+		return cmd, nil
+	}
+	if strings.HasPrefix(args[0], "-") {
+		return nil, fmt.Errorf("unknown flag: %s", args[0])
+	}
+	return nil, fmt.Errorf("unknown command %q for %q%s", args[0], cmd.CommandPath(), suggestionsFor(cmd, args[0]))
 }
 
 // argChoices returns the values a usage line lists for its argument, as in
