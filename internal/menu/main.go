@@ -153,17 +153,14 @@ func buildTunnelSummary() string {
 
 func runMainMenu() error {
 	for {
-		// Installed means the transport binaries exist and install has
-		// created the configuration.
 		binariesInstalled := transport.IsInstalled()
-		installed := binariesInstalled && router.IsInitialized()
 
 		var options []tui.MenuOption
 		var header string
 		var description string
 
-		if !installed {
-			// Not installed - show install option first and limited menu
+		if !router.IsInitialized() {
+			// Not set up: only Install.
 			if binariesInstalled {
 				description = "⚠ dnstm is not set up: Install creates its configuration"
 			} else {
@@ -176,12 +173,17 @@ func runMainMenu() error {
 			// Build tunnel summary for header
 			header = buildTunnelSummary()
 
-			// Check for updates (async, cached)
-			if updateBanner := checkForUpdatesBanner(); updateBanner != "" {
+			if !binariesInstalled {
+				// Set up, but a binary has gone: everything is shown, and
+				// what needs every binary is refused when chosen.
+				description = "⚠ Missing: " + strings.Join(transport.GetMissingBinaries(), ", ") +
+					"\nInstall puts it back; until then, only what looks or cleans up runs"
+				options = append(options, tui.MenuOption{Label: "Install (puts back missing binaries)", Value: actions.ActionInstall})
+			} else if updateBanner := checkForUpdatesBanner(); updateBanner != "" {
+				// Check for updates (async, cached)
 				description = updateBanner
 			}
 
-			// Fully installed - show all options
 			options = append(options, tui.MenuOption{Label: "Tunnels →", Value: actions.ActionTunnel})
 			options = append(options, tui.MenuOption{Label: "Backends →", Value: actions.ActionBackend})
 			options = append(options, tui.MenuOption{Label: "Router →", Value: actions.ActionRouter})
