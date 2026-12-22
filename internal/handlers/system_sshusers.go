@@ -14,15 +14,13 @@ func init() {
 
 // HandleSSHUsers launches the sshtun-user binary.
 func HandleSSHUsers(ctx *actions.Context) error {
-	if !transport.IsSSHTunUserInstalled() {
+	binary, err := transport.SSHTunUserBinaryPath()
+	if err != nil {
 		return actions.NewActionError(
 			"sshtun-user is not installed",
 			"Run 'dnstm install' first",
 		)
 	}
-
-	// Get the binary path
-	binary := transport.SSHTunUserBinaryPath()
 
 	// Use syscall.Exec to replace the current process with sshtun-user
 	// This allows sshtun-user to run in fully interactive mode

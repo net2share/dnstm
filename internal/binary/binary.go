@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
+	"testing"
 
 	"github.com/net2share/go-corelib/binman"
 	"golang.org/x/sys/cpu"
@@ -265,14 +265,9 @@ func NewDefaultManager() *Manager {
 	return NewManager(DefaultInstallDir)
 }
 
-// isTestEnvironment detects if we're running in a test environment.
+// isTestEnvironment reports whether this is a test binary built by go test.
 func isTestEnvironment() bool {
-	for _, arg := range os.Args {
-		if strings.HasPrefix(arg, "-test.") {
-			return true
-		}
-	}
-	return strings.HasSuffix(os.Args[0], ".test")
+	return testing.Testing()
 }
 
 // getTestBinDir finds the test binary directory by looking for go.mod.

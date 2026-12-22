@@ -85,7 +85,7 @@ func runDNSRouterServe(cmd *cobra.Command, args []string) error {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
-	log.Printf("DNS router running. Press Ctrl+C to stop.")
+	log.Printf("DNS router running")
 	<-sigCh
 
 	log.Printf("Shutting down...")

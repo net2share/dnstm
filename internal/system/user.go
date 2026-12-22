@@ -1,6 +1,7 @@
 package system
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -23,12 +24,8 @@ func CreateSystemUser(username string) error {
 		return nil
 	}
 
-	cmd := syscmd.Command("useradd",
-		"--system",
-		"--no-create-home",
-		"--shell", "/usr/sbin/nologin",
-		username,
-	)
+	_, err := user.LookupGroup(username)
+	cmd := syscmd.Command("useradd", useraddArgs(username, err == nil)...)
 
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("failed to create user: %s: %w", string(output), err)
@@ -37,24 +34,79 @@ func CreateSystemUser(username string) error {
 	return nil
 }
 
+// useraddArgs returns the useradd arguments for a system user with no home
+// and no login shell. The units run with Group=<username>, so the user's
+// primary group must be that group, whatever USERGROUPS_ENAB says. A group
+// that already exists (left by a userdel that keeps it) is reused, since
+// --user-group refuses one.
+func useraddArgs(username string, groupExists bool) []string {
+	group := "--user-group"
+	if groupExists {
+		group = "--gid=" + username
+	}
+	return []string{"--system", "--no-create-home", "--shell", "/usr/sbin/nologin", group, username}
+}
+
 // UserExists checks if a system user exists.
 func UserExists(username string) bool {
 	_, err := user.Lookup(username)
 	return err == nil
 }
 
-// RemoveSystemUser removes a system user, if it exists.
+// RemoveSystemUser removes a system user, if it exists, and then its own
+// group: the group of the same name that was its primary group, unless that
+// group has other members or is another user's primary group. userdel does
+// the same only when USERGROUPS_ENAB is yes.
 func RemoveSystemUser(username string) error {
-	if _, err := user.Lookup(username); err != nil {
+	u, err := user.Lookup(username)
+	if err != nil {
 		return nil
 	}
-	if out, err := syscmd.Command("userdel", username).CombinedOutput(); err != nil {
-		if msg := strings.TrimSpace(string(out)); msg != "" {
-			return fmt.Errorf("%s (%w)", msg, err)
-		}
-		return fmt.Errorf("userdel %s: %w", username, err)
+	g, err := user.LookupGroup(username)
+	ownGroup := err == nil && g.Gid == u.Gid
+	if err := run("userdel", username); err != nil {
+		return err
+	}
+	if !ownGroup {
+		return nil
+	}
+	// The user is gone now, so a rerun would not retry the group.
+	if err := removeOwnGroup(username); err != nil {
+		return fmt.Errorf("user removed, but not its group (remove it with 'groupdel %s'): %w", username, err)
 	}
 	return nil
+}
+
+// removeOwnGroup removes the group name if it is still there and has no
+// members.
+func removeOwnGroup(name string) error {
+	out, err := syscmd.Command("getent", "group", name).Output()
+	if err != nil {
+		return nil // gone (userdel removed it), or it cannot be read
+	}
+	if fields := strings.Split(strings.TrimSpace(string(out)), ":"); len(fields) == 4 && fields[3] != "" {
+		return nil
+	}
+	err = run("groupdel", name)
+	// Exit 8: another user's primary group.
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && exitErr.ExitCode() == 8 {
+		return nil
+	}
+	return err
+}
+
+// run runs a command, returning its output as the error if it fails.
+func run(name string, args ...string) error {
+	out, err := syscmd.Command(name, args...).CombinedOutput()
+	switch msg := strings.TrimSpace(string(out)); {
+	case err == nil:
+		return nil
+	case msg != "":
+		return fmt.Errorf("%s (%w)", msg, err)
+	case errors.Is(err, exec.ErrNotFound):
+		return err // it names the command
+	}
+	return fmt.Errorf("%s: %w", name, err)
 }
 
 // CreateDnstmUser creates the shared dnstm system user.
