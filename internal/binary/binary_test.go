@@ -168,3 +168,19 @@ func TestEveryPlaceholderIsMapped(t *testing.T) {
 		}
 	}
 }
+
+// Every server binary is pinned to a release, so install records it and
+// update can replace it, and its URLs name that release.
+func TestServerBinariesArePinned(t *testing.T) {
+	for typ, def := range DefaultBinaries {
+		if !strings.Contains(def.URLPattern, "{version}") || (def.ChecksumURL != "" && !strings.Contains(def.ChecksumURL, "{version}")) {
+			t.Errorf("%s: URLs do not name the pinned release: %s %s", typ, def.URLPattern, def.ChecksumURL)
+		}
+		if def.PinnedVersion == "" || def.PinnedVersion == "latest" {
+			t.Errorf("%s: not pinned (%q)", typ, def.PinnedVersion)
+		}
+	}
+	if DefaultBinaries[BinaryDNSTTServer].ChecksumURL == "" {
+		t.Error("dnstt-server has no checksum URL")
+	}
+}

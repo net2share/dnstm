@@ -39,7 +39,6 @@ type BinaryDef struct {
 	PinnedVersion string              // Expected version for this dnstm release
 	Archive       bool                // If true, URL points to a tar.xz archive
 	Platforms     map[string][]string // Supported os -> []arch
-	SkipUpdate    bool                // If true, skip in update process
 	ChecksumURL   string              // URL pattern for checksum file (empty = skip verification)
 
 	// archMappings is populated at init() for custom placeholder expansion.
@@ -75,11 +74,11 @@ var releaseArchMappings = map[string]binman.ArchMapping{
 var DefaultBinaries = map[BinaryType]BinaryDef{
 	// Server binaries - versions pinned per dnstm release
 	BinaryDNSTTServer: {
-		Type:        BinaryDNSTTServer,
-		EnvVar:      "DNSTM_DNSTT_SERVER_PATH",
-		URLPattern:  "https://github.com/net2share/dnstt/releases/download/latest/dnstt-server-{os}-{arch}{ext}",
-		ChecksumURL: "https://github.com/net2share/dnstt/releases/download/latest/checksums.sha256",
-		SkipUpdate:  true,
+		Type:          BinaryDNSTTServer,
+		EnvVar:        "DNSTM_DNSTT_SERVER_PATH",
+		URLPattern:    "https://github.com/net2share/dnstt/releases/download/{version}/dnstt-server-{os}-{arch}{ext}",
+		ChecksumURL:   "https://github.com/net2share/dnstt/releases/download/{version}/checksums.sha256",
+		PinnedVersion: "v1.20260501.0",
 		Platforms: map[string][]string{
 			"linux":   {"amd64", "arm64"},
 			"darwin":  {"amd64", "arm64"},
@@ -134,9 +133,9 @@ var DefaultBinaries = map[BinaryType]BinaryDef{
 	BinaryDNSTTClient: {
 		Type:          BinaryDNSTTClient,
 		EnvVar:        "DNSTM_TEST_DNSTT_CLIENT_PATH",
-		URLPattern:    "https://github.com/net2share/dnstt/releases/download/latest/dnstt-client-{os}-{arch}{ext}",
-		ChecksumURL:   "https://github.com/net2share/dnstt/releases/download/latest/checksums.sha256",
-		PinnedVersion: "latest",
+		URLPattern:    "https://github.com/net2share/dnstt/releases/download/{version}/dnstt-client-{os}-{arch}{ext}",
+		ChecksumURL:   "https://github.com/net2share/dnstt/releases/download/{version}/checksums.sha256",
+		PinnedVersion: "v1.20260501.0",
 		Platforms: map[string][]string{
 			"linux":   {"amd64", "arm64"},
 			"darwin":  {"amd64", "arm64"},
@@ -231,7 +230,6 @@ func toBinmanDef(def BinaryDef) binman.BinaryDef {
 		ArchiveType:   archiveType,
 		ChecksumURL:   def.ChecksumURL,
 		Platforms:     def.Platforms,
-		SkipUpdate:    def.SkipUpdate,
 		ArchMappings:  def.archMappings,
 	}
 }

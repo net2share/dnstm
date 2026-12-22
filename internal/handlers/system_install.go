@@ -269,7 +269,7 @@ func recordInstalledBinaries(ctx *actions.Context, downloaded map[binary.BinaryT
 	}
 	mgr := binary.NewDefaultManager()
 	for _, def := range binary.ServerBinaries() {
-		if def.SkipUpdate || def.PinnedVersion == "" {
+		if def.PinnedVersion == "" {
 			continue
 		}
 		name := string(def.Type)

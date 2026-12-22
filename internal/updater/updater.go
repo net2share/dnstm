@@ -97,7 +97,7 @@ func checkBinaryUpdates(manifest *VersionManifest) []BinaryUpdate {
 
 	for _, def := range binary.ServerBinaries() {
 		binType := def.Type
-		if def.SkipUpdate || def.PinnedVersion == "" {
+		if def.PinnedVersion == "" {
 			continue
 		}
 

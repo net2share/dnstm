@@ -198,7 +198,7 @@ func formatUpdateSummary(report *updater.UpdateReport) string {
 	for _, u := range report.BinaryUpdates {
 		current := u.CurrentVersion
 		if current == "" {
-			current = "?"
+			current = "(unknown)"
 		}
 		lines = append(lines, fmt.Sprintf("%s: %s → %s", u.Binary, current, u.LatestVersion))
 	}
