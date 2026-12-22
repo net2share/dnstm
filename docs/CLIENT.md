@@ -46,7 +46,7 @@ This shows:
 - Domain
 - Certificate fingerprint (Slipstream)
 - Public key (DNSTT, VayDNS)
-- User and password (SOCKS backend; generated at install)
+- User (SOCKS backend; generated at install). The password is hidden here: `dnstm backend status -t socks` shows it, and `dnstm tunnel share` puts it in the URL.
 
 ## Certificate/Key Files
 
