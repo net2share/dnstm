@@ -38,10 +38,6 @@ func HandleRouterMode(ctx *actions.Context) error {
 		)
 	}
 
-	// Showing the mode needs no binaries; switching rebuilds every unit.
-	if err := CheckRequirements(ctx, true, false); err != nil {
-		return err
-	}
 	return switchMode(ctx, cfg, modeStr)
 }
 
@@ -82,6 +78,10 @@ func switchMode(ctx *actions.Context, cfg *config.Config, newMode string) error 
 	if cfg.Route.Mode == newMode {
 		reportNoChange(ctx, fmt.Sprintf("Already in %s mode", newModeName))
 		return nil
+	}
+	// Showing the mode needs no binaries; switching rebuilds every unit.
+	if err := CheckRequirements(ctx, true, false); err != nil {
+		return err
 	}
 
 	oldModeName := GetModeDisplayName(cfg.Route.Mode)

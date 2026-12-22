@@ -167,7 +167,7 @@ func runMainMenu() error {
 			if binariesInstalled {
 				description = "⚠ dnstm is not set up: Install creates its configuration"
 			} else {
-				description = fmt.Sprintf("⚠ dnstm not installed\nMissing: %v", transport.GetMissingBinaries())
+				description = "⚠ dnstm not installed\nMissing: " + strings.Join(transport.GetMissingBinaries(), ", ")
 			}
 
 			options = append(options, tui.MenuOption{Label: "Install (Required)", Value: actions.ActionInstall})
