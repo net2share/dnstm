@@ -21,14 +21,8 @@ func NewTestEnv(t *testing.T) *TestEnv {
 	// Create temp directories
 	tmpDir := t.TempDir()
 	configDir := filepath.Join(tmpDir, "config")
-	for _, dir := range []string{configDir} {
-		if err := os.MkdirAll(dir, 0755); err != nil {
-			t.Fatalf("failed to create dir %s: %v", dir, err)
-		}
-	}
-
-	// Create subdirectories that config expects
-	for _, subdir := range []string{"tunnels"} {
+	// The config directory and the subdirectories config expects
+	for _, subdir := range []string{"", "tunnels"} {
 		if err := os.MkdirAll(filepath.Join(configDir, subdir), 0755); err != nil {
 			t.Fatalf("failed to create subdir %s: %v", subdir, err)
 		}
