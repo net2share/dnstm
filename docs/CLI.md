@@ -109,7 +109,7 @@ dnstm tunnel add -t my-tunnel \
 | `--log-level`       | VayDNS: server log level (debug, info, warning, error)             |
 | `--record-type`     | VayDNS: DNS record type (txt, cname, a, aaaa, mx, ns, srv)         |
 
-In the menu, Tunnels → Add asks for the VayDNS settings above. It asks for `--fallback`, `--kcp-window-size`, `--queue-overflow` and `--log-level` only if you answer Yes to "Advanced options?" (default No); otherwise they keep vaydns-server's defaults.
+In the menu, Tunnels → Add asks for the VayDNS settings. It asks for `--fallback`, `--kcp-window-size`, `--queue-overflow` and `--log-level` only if you answer Yes to "Advanced options?" (default No); otherwise they keep vaydns-server's defaults.
 
 ### Tunnel Share Flags
 

@@ -771,7 +771,7 @@ func promptVayDNSAdvanced(queueSize int) (adv vaydnsAdvanced, ok bool, err error
 	adv.fallback, ok, err = promptUntilValid("Fallback Address",
 		"UDP endpoint (host:port) that gets the packets that are not DNS queries; leave empty for none", "",
 		func(v string) error {
-			if v == "" {
+			if v = strings.TrimSpace(v); v == "" {
 				return nil
 			}
 			return config.ValidateHostPort(v)
@@ -779,6 +779,7 @@ func promptVayDNSAdvanced(queueSize int) (adv vaydnsAdvanced, ok bool, err error
 	if err != nil || !ok {
 		return adv, false, err
 	}
+	adv.fallback = strings.TrimSpace(adv.fallback)
 
 	window, ok, err := promptUntilValid("KCP Window Size",
 		fmt.Sprintf("Send and receive window in packets (1-%d); leave empty for half the queue size", queueSize), "",
