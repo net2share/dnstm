@@ -61,3 +61,14 @@ func TestCheckNotHidden(t *testing.T) {
 		})
 	}
 }
+
+func TestUseraddArgs(t *testing.T) {
+	got := strings.Join(useraddArgs("dnstm", false), " ")
+	if want := "--system --no-create-home --shell /usr/sbin/nologin --user-group dnstm"; got != want {
+		t.Errorf("no group: %q, want %q", got, want)
+	}
+	got = strings.Join(useraddArgs("dnstm", true), " ")
+	if want := "--system --no-create-home --shell /usr/sbin/nologin --gid=dnstm dnstm"; got != want {
+		t.Errorf("group exists: %q, want %q", got, want)
+	}
+}

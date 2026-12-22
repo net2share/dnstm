@@ -1,6 +1,7 @@
 package system
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -23,12 +24,8 @@ func CreateSystemUser(username string) error {
 		return nil
 	}
 
-	cmd := syscmd.Command("useradd",
-		"--system",
-		"--no-create-home",
-		"--shell", "/usr/sbin/nologin",
-		username,
-	)
+	_, err := user.LookupGroup(username)
+	cmd := syscmd.Command("useradd", useraddArgs(username, err == nil)...)
 
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("failed to create user: %s: %w", string(output), err)
@@ -37,22 +34,53 @@ func CreateSystemUser(username string) error {
 	return nil
 }
 
+// useraddArgs returns the useradd arguments for a system user with no home
+// and no login shell. The units run with Group=<username>, so the user's
+// primary group must be that group, whatever USERGROUPS_ENAB says. A group
+// that already exists (left by a userdel that keeps it) is reused, since
+// --user-group refuses one.
+func useraddArgs(username string, groupExists bool) []string {
+	group := "--user-group"
+	if groupExists {
+		group = "--gid=" + username
+	}
+	return []string{"--system", "--no-create-home", "--shell", "/usr/sbin/nologin", group, username}
+}
+
 // UserExists checks if a system user exists.
 func UserExists(username string) bool {
 	_, err := user.Lookup(username)
 	return err == nil
 }
 
-// RemoveSystemUser removes a system user, if it exists.
+// RemoveSystemUser removes a system user, if it exists, and the group of the
+// same name. userdel removes that group itself only when USERGROUPS_ENAB is
+// yes, and refuses (as groupdel does) while it is another user's primary
+// group.
 func RemoveSystemUser(username string) error {
-	if _, err := user.Lookup(username); err != nil {
-		return nil
+	if _, err := user.Lookup(username); err == nil {
+		if err := run("userdel", username); err != nil {
+			return err
+		}
 	}
-	if out, err := syscmd.Command("userdel", username).CombinedOutput(); err != nil {
+	if _, err := user.LookupGroup(username); err == nil {
+		err := run("groupdel", username)
+		// Exit 8: another user's primary group, which userdel also keeps.
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && exitErr.ExitCode() == 8 {
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+
+// run runs a command, returning its output as the error if it fails.
+func run(name string, args ...string) error {
+	if out, err := syscmd.Command(name, args...).CombinedOutput(); err != nil {
 		if msg := strings.TrimSpace(string(out)); msg != "" {
 			return fmt.Errorf("%s (%w)", msg, err)
 		}
-		return fmt.Errorf("userdel %s: %w", username, err)
+		return fmt.Errorf("%s: %w", name, err)
 	}
 	return nil
 }

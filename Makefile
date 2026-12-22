@@ -14,7 +14,7 @@ build:
 
 # Install the binary
 install: build
-	sudo cp dnstm /usr/local/bin/dnstm
+	sudo install -m 0755 dnstm /usr/local/bin/dnstm
 
 # Run all tests (mocked systemd)
 test: test-unit test-integration

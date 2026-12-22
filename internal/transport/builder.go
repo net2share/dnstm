@@ -32,33 +32,28 @@ func getBinManager() *binary.Manager {
 }
 
 // SlipstreamBinaryPath returns the path to slipstream-server.
-func SlipstreamBinaryPath() string {
-	path, _ := getBinManager().GetPath(binary.BinarySlipstreamServer)
-	return path
+func SlipstreamBinaryPath() (string, error) {
+	return getBinManager().GetPath(binary.BinarySlipstreamServer)
 }
 
 // DNSTTBinaryPath returns the path to dnstt-server.
-func DNSTTBinaryPath() string {
-	path, _ := getBinManager().GetPath(binary.BinaryDNSTTServer)
-	return path
+func DNSTTBinaryPath() (string, error) {
+	return getBinManager().GetPath(binary.BinaryDNSTTServer)
 }
 
 // SSServerBinaryPath returns the path to ssserver.
-func SSServerBinaryPath() string {
-	path, _ := getBinManager().GetPath(binary.BinarySSServer)
-	return path
+func SSServerBinaryPath() (string, error) {
+	return getBinManager().GetPath(binary.BinarySSServer)
 }
 
 // SSHTunUserBinaryPath returns the path to sshtun-user.
-func SSHTunUserBinaryPath() string {
-	path, _ := getBinManager().GetPath(binary.BinarySSHTunUser)
-	return path
+func SSHTunUserBinaryPath() (string, error) {
+	return getBinManager().GetPath(binary.BinarySSHTunUser)
 }
 
 // VayDNSBinaryPath returns the path to vaydns-server.
-func VayDNSBinaryPath() string {
-	path, _ := getBinManager().GetPath(binary.BinaryVayDNSServer)
-	return path
+func VayDNSBinaryPath() (string, error) {
+	return getBinManager().GetPath(binary.BinaryVayDNSServer)
 }
 
 // GeneratedConfigFile is the file the builder writes in a tunnel directory for
@@ -180,7 +175,11 @@ func (b *Builder) buildSlipstreamTunnel(tunnel *config.TunnelConfig, backend *co
 		"--key", keyPath,
 	}
 
-	result.Command = append([]string{SlipstreamBinaryPath()}, args...)
+	bin, err := SlipstreamBinaryPath()
+	if err != nil {
+		return nil, err
+	}
+	result.Command = append([]string{bin}, args...)
 	return result, nil
 }
 
@@ -188,6 +187,15 @@ func (b *Builder) buildSlipstreamTunnel(tunnel *config.TunnelConfig, backend *co
 func (b *Builder) buildSlipstreamShadowsocksTunnel(tunnel *config.TunnelConfig, backend *config.BackendConfig, certPath, keyPath string, opts *BuildOptions, result *TunnelBuildResult) (*TunnelBuildResult, error) {
 	if backend.Shadowsocks == nil {
 		return nil, fmt.Errorf("shadowsocks backend missing configuration")
+	}
+
+	ssserver, err := SSServerBinaryPath()
+	if err != nil {
+		return nil, err
+	}
+	plugin, err := SlipstreamBinaryPath()
+	if err != nil {
+		return nil, err
 	}
 
 	method := backend.Shadowsocks.Method
@@ -211,7 +219,7 @@ func (b *Builder) buildSlipstreamShadowsocksTunnel(tunnel *config.TunnelConfig, 
 		"password":    backend.Shadowsocks.Password,
 		"method":      method,
 		"mode":        "tcp_only",
-		"plugin":      SlipstreamBinaryPath(),
+		"plugin":      plugin,
 		"plugin_opts": pluginOpts,
 		"plugin_mode": "tcp_only",
 	}
@@ -231,7 +239,7 @@ func (b *Builder) buildSlipstreamShadowsocksTunnel(tunnel *config.TunnelConfig, 
 		return nil, fmt.Errorf("failed to set config file ownership: %w", err)
 	}
 
-	result.Command = []string{SSServerBinaryPath(), "-c", configPath}
+	result.Command = []string{ssserver, "-c", configPath}
 	result.ReadPaths = append(result.ReadPaths, configPath)
 
 	return result, nil
@@ -266,7 +274,11 @@ func (b *Builder) buildDNSTTTunnel(tunnel *config.TunnelConfig, backend *config.
 		targetAddr,
 	}
 
-	result.Command = append([]string{DNSTTBinaryPath()}, args...)
+	bin, err := DNSTTBinaryPath()
+	if err != nil {
+		return nil, err
+	}
+	result.Command = append([]string{bin}, args...)
 	return result, nil
 }
 
@@ -323,7 +335,11 @@ func (b *Builder) buildVayDNSTunnel(tunnel *config.TunnelConfig, backend *config
 		args = append(args, "-record-type", tunnel.VayDNS.RecordType)
 	}
 
-	result.Command = append([]string{VayDNSBinaryPath()}, args...)
+	bin, err := VayDNSBinaryPath()
+	if err != nil {
+		return nil, err
+	}
+	result.Command = append([]string{bin}, args...)
 	return result, nil
 }
 
@@ -331,6 +347,12 @@ func (b *Builder) buildVayDNSTunnel(tunnel *config.TunnelConfig, backend *config
 // This is used when switching active tunnels in single mode.
 func (b *Builder) RegenerateTunnelService(tunnel *config.TunnelConfig, backend *config.BackendConfig, opts *BuildOptions) error {
 	serviceName := fmt.Sprintf("dnstm-%s", tunnel.Tag)
+
+	// Build first: a tunnel that cannot be built keeps its current unit.
+	result, err := b.BuildTunnelService(tunnel, backend, opts)
+	if err != nil {
+		return fmt.Errorf("failed to build service: %w", err)
+	}
 
 	// Stop the service if it is running or about to (a crash loop), so it
 	// cannot restart on the old unit.
@@ -345,12 +367,6 @@ func (b *Builder) RegenerateTunnelService(tunnel *config.TunnelConfig, backend *
 		if err := service.RemoveService(serviceName); err != nil {
 			return fmt.Errorf("failed to remove old service: %w", err)
 		}
-	}
-
-	// Build and create the new service
-	result, err := b.BuildTunnelService(tunnel, backend, opts)
-	if err != nil {
-		return fmt.Errorf("failed to build service: %w", err)
 	}
 
 	if err := result.CreateService(serviceName); err != nil {
