@@ -745,8 +745,15 @@ func intBetween(what string, lo, hi int) func(string) error {
 }
 
 // confirmOrCancel asks a yes/no question, like tui.RunConfirm, but tells
-// cancelling (esc or q) apart from answering No: ok is false when cancelled.
+// cancelling (esc, q or Ctrl+C) apart from answering No: ok is false when
+// cancelled.
 func confirmOrCancel(cfg tui.ConfirmConfig) (yes, ok bool, err error) {
+	if cfg.Affirmative == "" {
+		cfg.Affirmative = "Yes"
+	}
+	if cfg.Negative == "" {
+		cfg.Negative = "No"
+	}
 	selected := 0
 	if !cfg.Default {
 		selected = 1
@@ -755,8 +762,8 @@ func confirmOrCancel(cfg tui.ConfirmConfig) (yes, ok bool, err error) {
 		Title:       cfg.Title,
 		Description: cfg.Description,
 		Options: []tui.MenuOption{
-			{Label: "Yes", Value: "yes"},
-			{Label: "No", Value: "no"},
+			{Label: cfg.Affirmative, Value: "yes"},
+			{Label: cfg.Negative, Value: "no"},
 		},
 		Selected: selected,
 	})

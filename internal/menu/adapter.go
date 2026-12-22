@@ -337,11 +337,12 @@ func collectInputs(ctx *actions.Context, action *actions.Action) error {
 					Value: opt.Value,
 				})
 			}
-			// Add back option if not required
+			// An optional field can be skipped. Skip has its own value, so
+			// esc (an empty value) cancels instead.
 			if !input.Required {
 				tuiOptions = append(tuiOptions, tui.MenuOption{
 					Label: "Skip",
-					Value: "",
+					Value: skipValue,
 				})
 			}
 			// Get description (static or dynamic)
@@ -357,13 +358,11 @@ func collectInputs(ctx *actions.Context, action *actions.Action) error {
 			if err != nil {
 				return err
 			}
-			// For required fields, empty value means user cancelled (no Skip option available)
-			// For optional fields, empty value means user selected Skip
 			if val == "" {
-				if input.Required {
-					return errCancelled
-				}
-				continue // Skip this optional field
+				return errCancelled
+			}
+			if val == skipValue {
+				continue
 			}
 			value = val
 
@@ -378,6 +377,9 @@ func collectInputs(ctx *actions.Context, action *actions.Action) error {
 	}
 	return nil
 }
+
+// skipValue is the value of the Skip option of an optional select.
+const skipValue = "\x00skip"
 
 // runPickerForAction shows a picker for an action's argument.
 func runPickerForAction(ctx *actions.Context, action *actions.Action) (string, error) {
