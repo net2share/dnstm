@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/fsutil"
 	"golang.org/x/crypto/curve25519"
 )
 
@@ -60,7 +61,7 @@ func PublicKeyFromPrivate(privateKey [32]byte) (string, error) {
 // ReadPrivateKey reads and parses a hex-encoded private key file.
 func ReadPrivateKey(privateKeyPath string) ([32]byte, error) {
 	var key [32]byte
-	data, err := os.ReadFile(privateKeyPath)
+	data, err := fsutil.ReadRegularFile(privateKeyPath)
 	if err != nil {
 		return key, err
 	}
@@ -84,7 +85,7 @@ func PublicKeyForFile(privateKeyPath string) (string, error) {
 
 // ReadPublicKey reads and validates a hex-encoded public key file.
 func ReadPublicKey(publicKeyPath string) (string, error) {
-	data, err := os.ReadFile(publicKeyPath)
+	data, err := fsutil.ReadRegularFile(publicKeyPath)
 	if err != nil {
 		return "", err
 	}

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -237,5 +238,43 @@ func TestConfigLoadKeepsSocksCredentials(t *testing.T) {
 	}
 	if cfg.GetBackendByTag("socks").HasSocksAuth() {
 		t.Error("credentials added to a socks backend defined without them")
+	}
+}
+
+// tunnel remove keeps a directory when a remaining tunnel's configured key
+// is in it, also through a symlink.
+func TestKeysInDir(t *testing.T) {
+	td := t.TempDir()
+	dir := filepath.Join(td, "a")
+	if err := os.MkdirAll(dir, 0750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir, filepath.Join(td, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "server.key"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := func(keys ...string) *config.Config {
+		c := &config.Config{}
+		for i, k := range keys {
+			c.Tunnels = append(c.Tunnels, dnsttTunnel(fmt.Sprintf("t%d", i), k))
+		}
+		return c
+	}
+	cases := []struct {
+		cfg  *config.Config
+		want bool
+	}{
+		{cfg(), false},
+		{cfg(""), false}, // a managed key lives in its own directory
+		{cfg(filepath.Join(td, "other", "server.key")), false},
+		{cfg(filepath.Join(dir, "server.key")), true},
+		{cfg(filepath.Join(td, "alias", "server.key")), true},
+	}
+	for i, c := range cases {
+		if got := keysInDir(c.cfg, dir); got != c.want {
+			t.Errorf("case %d: keysInDir = %v, want %v", i, got, c.want)
+		}
 	}
 }

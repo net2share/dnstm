@@ -577,13 +577,6 @@ func orphanTunnelDirs(prevCfg, newCfg *config.Config) []string {
 		return nil
 	}
 
-	var inUse []string
-	for i := range newCfg.Tunnels {
-		for _, p := range configuredKeyPaths(&newCfg.Tunnels[i]) {
-			inUse = append(inUse, filepath.Clean(p), resolvePath(p))
-		}
-	}
-
 	var dirs []string
 	for i := range prevCfg.Tunnels {
 		t := &prevCfg.Tunnels[i]
@@ -595,19 +588,27 @@ func orphanTunnelDirs(prevCfg, newCfg *config.Config) []string {
 		if err != nil || !fi.IsDir() {
 			continue // missing, or a symlink or file: leave it alone
 		}
-		resolved := resolvePath(dir)
-		used := false
-		for _, p := range inUse {
-			if pathWithin(p, dir) || pathWithin(p, resolved) {
-				used = true
-				break
-			}
-		}
-		if !used {
+		if !keysInDir(newCfg, dir) {
 			dirs = append(dirs, dir)
 		}
 	}
 	return dirs
+}
+
+// keysInDir reports whether a tunnel in cfg has a configured key file
+// inside dir.
+func keysInDir(cfg *config.Config, dir string) bool {
+	resolved := resolvePath(dir)
+	for i := range cfg.Tunnels {
+		for _, p := range configuredKeyPaths(&cfg.Tunnels[i]) {
+			for _, q := range []string{filepath.Clean(p), resolvePath(p)} {
+				if pathWithin(q, dir) || pathWithin(q, resolved) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func removeDirs(dirs []string) {

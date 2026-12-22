@@ -1,13 +1,21 @@
 package certs
 
 import (
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -220,33 +228,6 @@ func TestReadCertificateFingerprint_InvalidPEM(t *testing.T) {
 	}
 }
 
-func TestCertsExist(t *testing.T) {
-	tmpDir := t.TempDir()
-	certPath := filepath.Join(tmpDir, "test_cert.pem")
-	keyPath := filepath.Join(tmpDir, "test_key.pem")
-
-	// Neither exists
-	if CertsExist(certPath, keyPath) {
-		t.Error("CertsExist should return false when files don't exist")
-	}
-
-	// Only cert exists
-	if err := os.WriteFile(certPath, []byte("test"), 0644); err != nil {
-		t.Fatalf("failed to write test file: %v", err)
-	}
-	if CertsExist(certPath, keyPath) {
-		t.Error("CertsExist should return false when only cert exists")
-	}
-
-	// Both exist
-	if err := os.WriteFile(keyPath, []byte("test"), 0644); err != nil {
-		t.Fatalf("failed to write test file: %v", err)
-	}
-	if !CertsExist(certPath, keyPath) {
-		t.Error("CertsExist should return true when both files exist")
-	}
-}
-
 func TestGetOrCreateInDir(t *testing.T) {
 	tmpDir := t.TempDir()
 	domain := "test.example.com"
@@ -405,4 +386,204 @@ func TestGetOrCreateInDir_InvalidKeyIsNotOverwritten(t *testing.T) {
 	if data, _ := os.ReadFile(keyPath); string(data) != "garbage" {
 		t.Error("malformed key.pem was replaced")
 	}
+}
+
+// A pair that does not belong together, or an empty key next to a valid
+// certificate, is an error; nothing is replaced.
+func TestGetOrCreateInDir_BrokenPairIsRefused(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	if _, err := GenerateInDir(a, "a.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := GenerateInDir(b, "b.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	keyB, _ := os.ReadFile(filepath.Join(b, KeyFile))
+	certA, _ := os.ReadFile(filepath.Join(a, CertFile))
+
+	for name, key := range map[string][]byte{"another key": keyB, "empty key": nil} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, CertFile), certA, 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, KeyFile), key, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if GetFromDir(dir) != nil {
+			t.Errorf("%s: GetFromDir reused the pair", name)
+		}
+		if _, err := GetOrCreateInDir(dir, "a.example.com"); err == nil {
+			t.Errorf("%s: GetOrCreateInDir accepted the pair", name)
+		}
+		gotCert, _ := os.ReadFile(filepath.Join(dir, CertFile))
+		gotKey, _ := os.ReadFile(filepath.Join(dir, KeyFile))
+		if string(gotCert) != string(certA) || string(gotKey) != string(key) {
+			t.Errorf("%s: a file was replaced", name)
+		}
+	}
+}
+
+// The fingerprint is the certificate's, even when its key comes first in
+// the file.
+func TestReadCertificateFingerprint_KeyFirst(t *testing.T) {
+	dir := t.TempDir()
+	info, err := GenerateInDir(dir, "a.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := os.ReadFile(info.KeyPath)
+	cert, _ := os.ReadFile(info.CertPath)
+	combined := filepath.Join(dir, "combined.pem")
+	if err := os.WriteFile(combined, append(key, cert...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadCertificateFingerprint(combined)
+	if err != nil || got != info.Fingerprint {
+		t.Errorf("fingerprint = %q, %v; want %q", got, err, info.Fingerprint)
+	}
+	if _, err := ReadCertificateFingerprint(info.KeyPath); err == nil {
+		t.Error("a key file gave a certificate fingerprint")
+	}
+}
+
+// Pairs made outside dnstm are reused as they are, whatever the key type or
+// form, as slipstream accepts them: RSA (slipstream's own docs use openssl
+// req -newkey rsa), Ed25519, PKCS #8 EC, a key after an EC PARAMETERS
+// block, and a certificate followed by its chain.
+func TestGetOrCreateInDir_ReusesOtherPairs(t *testing.T) {
+	rsaKey, _ := rsa.GenerateKey(rand.Reader, 2048)
+	_, edKey, _ := ed25519.GenerateKey(rand.Reader)
+	ecKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	pkcs8 := func(k any) *pem.Block {
+		der, err := x509.MarshalPKCS8PrivateKey(k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &pem.Block{Type: "PRIVATE KEY", Bytes: der}
+	}
+	ecDER, _ := x509.MarshalECPrivateKey(ecKey)
+	cases := map[string]struct {
+		signer crypto.Signer
+		key    []*pem.Block
+		chain  bool
+	}{
+		"rsa pkcs1":        {rsaKey, []*pem.Block{{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(rsaKey)}}, false},
+		"ed25519":          {edKey, []*pem.Block{pkcs8(edKey)}, false},
+		"ec pkcs8 + chain": {ecKey, []*pem.Block{pkcs8(ecKey)}, true},
+		"ec parameters":    {ecKey, []*pem.Block{{Type: "EC PARAMETERS", Bytes: []byte{0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07}}, {Type: "EC PRIVATE KEY", Bytes: ecDER}}, false},
+	}
+	for name, c := range cases {
+		dir := t.TempDir()
+		tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour)}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, c.signer.Public(), c.signer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+		if c.chain {
+			certPEM = append(certPEM, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("issuer")})...)
+		}
+		var keyPEM []byte
+		for _, b := range c.key {
+			keyPEM = append(keyPEM, pem.EncodeToMemory(b)...)
+		}
+		os.WriteFile(filepath.Join(dir, CertFile), certPEM, 0644)
+		os.WriteFile(filepath.Join(dir, KeyFile), keyPEM, 0600)
+		info, err := GetOrCreateInDir(dir, "a.example.com")
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if want := fingerprintOf(der); info.Fingerprint != want {
+			t.Errorf("%s: fingerprint %s, want %s", name, info.Fingerprint, want)
+		}
+		if got, _ := os.ReadFile(filepath.Join(dir, CertFile)); string(got) != string(certPEM) {
+			t.Errorf("%s: cert.pem was replaced", name)
+		}
+	}
+}
+
+// A FIFO in place of cert.pem is an error, not a hang.
+func TestGetOrCreateInDir_FIFO(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := GenerateInDir(dir, "a.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	certPath := filepath.Join(dir, CertFile)
+	os.Remove(certPath)
+	if err := syscall.Mkfifo(certPath, 0644); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := GetOrCreateInDir(dir, "a.example.com"); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("a FIFO cert.pem was accepted")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("GetOrCreateInDir blocked on a FIFO")
+	}
+}
+
+// A certificate block Go cannot parse is kept, with its key; a key that is
+// encrypted, or an RSA or Ed25519 key without a certificate, gets a clear
+// error or a new certificate.
+func TestGetOrCreateInDir_KeyForms(t *testing.T) {
+	ecKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	ecDER, _ := x509.MarshalECPrivateKey(ecKey)
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: ecDER})
+
+	dir := t.TempDir()
+	garbage := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("not DER")})
+	os.WriteFile(filepath.Join(dir, CertFile), garbage, 0644)
+	os.WriteFile(filepath.Join(dir, KeyFile), keyPEM, 0600)
+	if info, err := GetOrCreateInDir(dir, "a.example.com"); err != nil || info.Fingerprint != fingerprintOf([]byte("not DER")) {
+		t.Errorf("unparseable cert: %v, %v", info, err)
+	}
+
+	dir = t.TempDir()
+	os.WriteFile(filepath.Join(dir, KeyFile), pem.EncodeToMemory(&pem.Block{Type: "ENCRYPTED PRIVATE KEY", Bytes: []byte{1}}), 0600)
+	if _, err := GetOrCreateInDir(dir, "a.example.com"); err == nil || !strings.Contains(err.Error(), "encrypted") {
+		t.Errorf("encrypted key: %v", err)
+	}
+
+	for name, signer := range map[string]crypto.Signer{"rsa": mustRSA(t), "ed25519": mustEd25519(t)} {
+		dir := t.TempDir()
+		der, _ := x509.MarshalPKCS8PrivateKey(signer)
+		os.WriteFile(filepath.Join(dir, KeyFile), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0600)
+		info, err := GetOrCreateInDir(dir, "a.example.com")
+		if err != nil {
+			t.Errorf("%s key without a cert: %v", name, err)
+			continue
+		}
+		if again := GetFromDir(dir); again == nil || again.Fingerprint != info.Fingerprint {
+			t.Errorf("%s: the new certificate does not match its key", name)
+		}
+	}
+
+	// A symlinked key.pem is followed.
+	dir = t.TempDir()
+	target := filepath.Join(t.TempDir(), "key.pem")
+	os.WriteFile(target, keyPEM, 0600)
+	os.Symlink(target, filepath.Join(dir, KeyFile))
+	if _, err := GetOrCreateInDir(dir, "a.example.com"); err != nil {
+		t.Errorf("symlinked key: %v", err)
+	}
+}
+
+func mustRSA(t *testing.T) crypto.Signer {
+	k, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+func mustEd25519(t *testing.T) crypto.Signer {
+	_, k, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
 }
