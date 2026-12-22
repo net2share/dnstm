@@ -23,26 +23,32 @@ func sshTestServer(t *testing.T) string {
 // only public-key login (accepting no key); maxTries > 0 limits the failed
 // logins before it disconnects.
 func sshTestServerWith(t *testing.T, passwords bool, maxTries int) string {
+	return sshTestServerCfg(t, func(cfg *ssh.ServerConfig) {
+		cfg.MaxAuthTries = maxTries
+		cfg.PublicKeyCallback = func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) {
+			return nil, errors.New("no")
+		}
+		if passwords {
+			cfg.PasswordCallback = func(_ ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
+				if string(p) == "good" {
+					return nil, nil
+				}
+				return nil, errors.New("no")
+			}
+		}
+	})
+}
+
+// sshTestServerCfg serves SSH on 127.0.0.1 with the auth set up by setup.
+func sshTestServerCfg(t *testing.T, setup func(*ssh.ServerConfig)) string {
 	t.Helper()
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
 	signer, err := ssh.NewSignerFromKey(priv)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := &ssh.ServerConfig{
-		MaxAuthTries: maxTries,
-		PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) {
-			return nil, errors.New("no")
-		},
-	}
-	if passwords {
-		cfg.PasswordCallback = func(_ ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
-			if string(p) == "good" {
-				return nil, nil
-			}
-			return nil, errors.New("no")
-		}
-	}
+	cfg := &ssh.ServerConfig{}
+	setup(cfg)
 	cfg.AddHostKey(signer)
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -128,7 +134,7 @@ func TestValidateSSHAuth_Methods(t *testing.T) {
 	}
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
 	signer, _ := ssh.NewSignerFromKey(priv)
-	if err := validateSSHAuth(keysOnly, "u", "publickey", ssh.PublicKeys(signer)); !errors.Is(err, errSSHAuth) {
+	if err := validateSSHAuth(keysOnly, "u", keyCredential(signer)); !errors.Is(err, errSSHAuth) {
 		t.Errorf("unknown key: %v, want errSSHAuth", err)
 	}
 
@@ -149,10 +155,49 @@ func TestSSHCheckError(t *testing.T) {
 		{errSSHAuth, "SSH authentication failed for 'u'"},
 		{fmt.Errorf("%w: ssh: disconnect, reason 2: too many", errSSHAuth), "SSH authentication failed for 'u': ssh: disconnect"},
 		{errSSHMethod, "does not accept password login for 'u'"},
-		{fmt.Errorf("%w: refused", errSSHConnect), "could not check the SSH credentials: no SSH server answered: refused"},
+		{fmt.Errorf("%w: refused", errSSHConnect), "could not check the SSH credentials: no SSH session could be set up: refused"},
+		{errSSHTimeout, "did not finish the login in time"},
 	} {
-		if got := sshCheckError("a:22", "u", "password", c.err, "hint").Error(); !strings.Contains(got, c.want) {
+		if got := sshCheckError("a:22", "u", "password", false, c.err, "hint").Error(); !strings.Contains(got, c.want) {
 			t.Errorf("%v: got %q, want %q", c.err, got, c.want)
 		}
+	}
+}
+
+func TestValidateSSHAuth_KeyboardInteractiveAndPartial(t *testing.T) {
+	// A server that asks for the password through keyboard-interactive only,
+	// as sshd with PAM does: the password works there, as it does in dnstc.
+	ki := sshTestServerCfg(t, func(cfg *ssh.ServerConfig) {
+		cfg.KeyboardInteractiveCallback = func(_ ssh.ConnMetadata, c ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+			a, err := c("", "", []string{"Password: "}, []bool{false})
+			if err != nil || len(a) != 1 || a[0] != "good" {
+				return nil, errors.New("no")
+			}
+			return nil, nil
+		}
+	})
+	if err := validateSSHPassword(ki, "u", "good"); err != nil {
+		t.Errorf("keyboard-interactive, good password: %v", err)
+	}
+	if err := validateSSHPassword(ki, "u", "bad"); !errors.Is(err, errSSHAuth) {
+		t.Errorf("keyboard-interactive, bad password: %v, want errSSHAuth", err)
+	}
+
+	// A server that wants a password and then a key: the right password
+	// alone is not called a method the server does not offer.
+	both := sshTestServerCfg(t, func(cfg *ssh.ServerConfig) {
+		cfg.PasswordCallback = func(_ ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
+			if string(p) != "good" {
+				return nil, errors.New("no")
+			}
+			return nil, &ssh.PartialSuccessError{Next: ssh.ServerAuthCallbacks{
+				PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) {
+					return nil, errors.New("no")
+				},
+			}}
+		}
+	})
+	if err := validateSSHPassword(both, "u", "good"); errors.Is(err, errSSHMethod) || err == nil {
+		t.Errorf("password then key: %v, want a failed login", err)
 	}
 }

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 
@@ -48,6 +49,8 @@ func HandleConfigExport(ctx *actions.Context) error {
 // chmod that fails leaves the file as it was. A device such as /dev/stdout
 // is written as it is.
 func writeExport(path string, data []byte) error {
+	_, statErr := os.Stat(path)
+	created := errors.Is(statErr, os.ErrNotExist)
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0640)
 	if err != nil {
 		return err
@@ -60,6 +63,9 @@ func writeExport(path string, data []byte) error {
 	if fi.Mode().IsRegular() {
 		if perm := fi.Mode().Perm(); perm&^0640 != 0 {
 			if err := f.Chmod(perm & 0640); err != nil {
+				if created { // a file system that fixes modes, such as FAT
+					os.Remove(path)
+				}
 				return fmt.Errorf("cannot restrict the file's mode (the export holds passwords): %w", err)
 			}
 		}
