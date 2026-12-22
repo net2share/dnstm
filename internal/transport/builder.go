@@ -350,9 +350,9 @@ func (b *Builder) PlanTunnelService(tunnel *config.TunnelConfig, backend *config
 }
 
 // ReplaceService puts a planned service in place of serviceName: it creates
-// the tunnel's directory and config file, stops the service if it is running
-// or about to (a crash loop, which would restart it on the old unit), and
-// writes the new unit.
+// the tunnel's directory (and a Shadowsocks tunnel's config file), stops the
+// service if it is running or about to (a crash loop, which would restart it
+// on the old unit), removes the old unit and writes the new one.
 func (r *TunnelBuildResult) ReplaceService(serviceName string) error {
 	if err := r.apply(); err != nil {
 		return fmt.Errorf("failed to build service: %w", err)
