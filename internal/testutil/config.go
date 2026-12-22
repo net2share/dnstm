@@ -6,14 +6,12 @@ import (
 	"testing"
 
 	"github.com/net2share/dnstm/internal/config"
-	"github.com/net2share/dnstm/internal/service"
 )
 
-// TestEnv provides a test environment with isolated config and mock services.
+// TestEnv provides a test environment with an isolated config directory.
 type TestEnv struct {
-	T           *testing.T
-	ConfigDir   string
-	MockSystemd *service.MockSystemdManager
+	T         *testing.T
+	ConfigDir string
 }
 
 // NewTestEnv creates a new isolated test environment.
@@ -23,10 +21,7 @@ func NewTestEnv(t *testing.T) *TestEnv {
 	// Create temp directories
 	tmpDir := t.TempDir()
 	configDir := filepath.Join(tmpDir, "config")
-	binDir := filepath.Join(tmpDir, "bin")
-	stateDir := filepath.Join(tmpDir, "state")
-
-	for _, dir := range []string{configDir, binDir, stateDir} {
+	for _, dir := range []string{configDir} {
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			t.Fatalf("failed to create dir %s: %v", dir, err)
 		}
@@ -39,22 +34,7 @@ func NewTestEnv(t *testing.T) *TestEnv {
 		}
 	}
 
-	// Create mock systemd manager
-	mockSystemd := service.NewMockSystemdManager(stateDir)
-
-	env := &TestEnv{
-		T:           t,
-		ConfigDir:   configDir,
-		MockSystemd: mockSystemd,
-	}
-
-	// Set the default manager to our mock
-	service.SetDefaultManager(mockSystemd)
-
-	// Register cleanup with testing framework
-	t.Cleanup(service.ResetDefaultManager)
-
-	return env
+	return &TestEnv{T: t, ConfigDir: configDir}
 }
 
 // WriteConfig writes a config to the test environment's config directory.

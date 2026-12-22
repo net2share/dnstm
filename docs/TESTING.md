@@ -9,14 +9,14 @@ dnstm uses a three-tier testing approach:
 | Level       | Purpose                               | Dependencies    | Speed        |
 | ----------- | ------------------------------------- | --------------- | ------------ |
 | Unit        | Test individual functions             | None            | Fast (~1s)   |
-| Integration | Config round-trips and the systemd mock | None          | Fast (~1s)   |
+| Integration | Config round-trips                    | None            | Fast (~1s)   |
 | E2E         | Test actual tunnel connectivity       | Auto-downloaded | Slow (~15s+) |
 
 ## Test File Naming
 
 - `*_test.go` - Test files live alongside the code they test
 - `internal/testutil/` - Shared test utilities
-- `tests/integration/` - Integration tests: config round-trips and the in-memory systemd mock (they do not run CLI commands)
+- `tests/integration/` - Integration tests: config round-trips (they do not run CLI commands or systemd)
 - `tests/e2e/` - End-to-end tests with real binaries
 
 ## Running Tests
@@ -46,7 +46,7 @@ go test -v ./internal/keys/...
 make test-integration
 ```
 
-Uses `MockSystemdManager` - no root privileges or external binaries required.
+No root privileges or external binaries required.
 
 ### E2E Tests
 

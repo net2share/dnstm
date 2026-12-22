@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/net2share/dnstm/internal/config"
-	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/testutil"
 )
 
@@ -105,49 +104,6 @@ func TestSingleMode_TunnelSwitch(t *testing.T) {
 			t.Errorf("expected active tunnel 'tunnel-a', got '%s'", cfg.Route.Active)
 		}
 	})
-}
-
-// TestSingleMode_SwitchWithMockSystemd tests the full switch flow with mock systemd.
-func TestSingleMode_SwitchWithMockSystemd(t *testing.T) {
-	env := testutil.NewTestEnv(t)
-	mock := env.MockSystemd
-
-	// Create mock services for two tunnels
-	mock.CreateService("dnstm-tunnel-a", service.ServiceConfig{
-		Name:    "dnstm-tunnel-a",
-		Command: []string{"/usr/local/bin/slipstream-server"},
-	})
-	mock.CreateService("dnstm-tunnel-b", service.ServiceConfig{
-		Name:    "dnstm-tunnel-b",
-		Command: []string{"/usr/local/bin/dnstt-server"},
-	})
-
-	// Initially tunnel-a is active and running
-	if err := mock.StartService("dnstm-tunnel-a"); err != nil {
-		t.Fatalf("failed to start tunnel-a: %v", err)
-	}
-
-	// Verify tunnel-a is running
-	if !mock.IsServiceActive("dnstm-tunnel-a") {
-		t.Error("expected tunnel-a to be active")
-	}
-
-	// Simulate switch: stop tunnel-a, start tunnel-b
-	if err := mock.StopService("dnstm-tunnel-a"); err != nil {
-		t.Fatalf("failed to stop tunnel-a: %v", err)
-	}
-
-	if err := mock.StartService("dnstm-tunnel-b"); err != nil {
-		t.Fatalf("failed to start tunnel-b: %v", err)
-	}
-
-	// Verify tunnel-a is stopped and tunnel-b is running
-	if mock.IsServiceActive("dnstm-tunnel-a") {
-		t.Error("expected tunnel-a to be inactive")
-	}
-	if !mock.IsServiceActive("dnstm-tunnel-b") {
-		t.Error("expected tunnel-b to be active")
-	}
 }
 
 // TestModeSwitch_ServiceRegeneration tests that switching modes updates configuration.

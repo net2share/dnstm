@@ -271,14 +271,12 @@ func SocksBackendPicker(ctx *Context) (string, error) {
 func BackendTypeOptions() []SelectOption {
 	return []SelectOption{
 		{
-			Label:       "Shadowsocks (SIP003)",
-			Value:       string(config.BackendShadowsocks),
-			Description: "Shadowsocks proxy with plugin support",
+			Label: "Shadowsocks (SIP003)",
+			Value: string(config.BackendShadowsocks),
 		},
 		{
-			Label:       "Custom",
-			Value:       string(config.BackendCustom),
-			Description: "Custom TCP service",
+			Label: "Custom",
+			Value: string(config.BackendCustom),
 		},
 	}
 }
