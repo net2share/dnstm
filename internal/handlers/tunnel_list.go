@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"fmt"
+
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/router"
@@ -46,12 +48,12 @@ func HandleTunnelList(ctx *actions.Context) error {
 			marker = " (default)"
 		}
 
-		port := t.Port // what it listens on in multi mode
-		if cfg.IsSingleMode() && cfg.Route.Active == t.Tag {
-			port = 53
+		port := "-" // not running in single mode
+		if p, ok := tunnelPort(cfg, t.Tag, t.Port); ok {
+			port = fmt.Sprintf("%d", p)
 		}
 		transportName := config.GetTransportTypeDisplayName(t.Transport)
-		ctx.Output.Printf("%-16s %-12s %-16s %-8d %-20s %s%s\n",
+		ctx.Output.Printf("%-16s %-12s %-16s %-8s %-20s %s%s\n",
 			t.Tag, transportName, t.Backend, port, t.Domain, status, marker)
 	}
 

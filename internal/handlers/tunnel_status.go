@@ -179,15 +179,3 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 
 	return nil
 }
-
-// tunnelPortRow is the Port row of tunnel status: the port the tunnel
-// listens on, and in single mode the one it would use in multi mode.
-func tunnelPortRow(cfg *config.Config, t *config.TunnelConfig) string {
-	if cfg == nil || !cfg.IsSingleMode() {
-		return fmt.Sprintf("%d", t.Port)
-	}
-	if cfg.Route.Active == t.Tag {
-		return fmt.Sprintf("53 (%d in multi mode)", t.Port)
-	}
-	return fmt.Sprintf("%d in multi mode (not active)", t.Port)
-}

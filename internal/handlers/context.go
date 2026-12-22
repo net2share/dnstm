@@ -148,16 +148,38 @@ func invalidConfigError(err error) error {
 	)
 }
 
-// TunnelListen says where the tunnel tag, with port port, takes its
-// queries: in single mode the active tunnel listens on port 53 of the
-// external address and the others do not run; in multi mode each listens
-// on 127.0.0.1 at its port, behind the DNS router.
-func TunnelListen(cfg *config.Config, tag string, port int) string {
+// tunnelPort returns the port the tunnel tag, configured with port, listens
+// on now, and whether it runs at all: in single mode only the active tunnel
+// runs, on port 53 of the external address; in multi mode each listens on
+// 127.0.0.1 at its port, behind the DNS router.
+func tunnelPort(cfg *config.Config, tag string, port int) (int, bool) {
 	if cfg.IsSingleMode() {
-		if cfg.Route.Active == tag {
-			return "port 53"
-		}
-		return "not active"
+		return 53, cfg.Route.Active == tag
 	}
-	return fmt.Sprintf("127.0.0.1:%d", port)
+	return port, true
+}
+
+// TunnelListen says where the tunnel tag, configured with port, takes its
+// queries (see tunnelPort).
+func TunnelListen(cfg *config.Config, tag string, port int) string {
+	p, ok := tunnelPort(cfg, tag, port)
+	switch {
+	case !ok:
+		return "not active"
+	case cfg.IsSingleMode():
+		return "port 53"
+	}
+	return fmt.Sprintf("127.0.0.1:%d", p)
+}
+
+// tunnelPortRow is the Port line of a tunnel's details: the port it listens
+// on, and in single mode the one it would use in multi mode.
+func tunnelPortRow(cfg *config.Config, t *config.TunnelConfig) string {
+	if cfg == nil || !cfg.IsSingleMode() {
+		return fmt.Sprintf("%d", t.Port)
+	}
+	if _, ok := tunnelPort(cfg, t.Tag, t.Port); ok {
+		return fmt.Sprintf("53 (%d in multi mode)", t.Port)
+	}
+	return fmt.Sprintf("%d in multi mode (not active)", t.Port)
 }
