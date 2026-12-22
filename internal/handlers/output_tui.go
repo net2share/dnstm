@@ -134,9 +134,7 @@ func (t *TUIOutput) Separator(length int) {
 func (t *TUIOutput) ShowInfo(cfg actions.InfoConfig) error {
 	// Convert actions.InfoConfig to tui.InfoConfig
 	tuiCfg := tui.InfoConfig{
-		Title:       cfg.Title,
-		Description: cfg.Description,
-		CopyText:    cfg.CopyText,
+		Title: cfg.Title,
 	}
 	for _, section := range cfg.Sections {
 		tuiSection := tui.InfoSection{

@@ -46,10 +46,8 @@ type OutputWriter interface {
 
 // InfoConfig configures an info display.
 type InfoConfig struct {
-	Title       string
-	Description string
-	Sections    []InfoSection
-	CopyText    string // If set, enables copy-to-clipboard in TUI mode
+	Title    string
+	Sections []InfoSection
 }
 
 // InfoSection represents a section in the info view.

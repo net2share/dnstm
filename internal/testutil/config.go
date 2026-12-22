@@ -13,7 +13,6 @@ import (
 type TestEnv struct {
 	T           *testing.T
 	ConfigDir   string
-	BinDir      string
 	MockSystemd *service.MockSystemdManager
 }
 
@@ -46,7 +45,6 @@ func NewTestEnv(t *testing.T) *TestEnv {
 	env := &TestEnv{
 		T:           t,
 		ConfigDir:   configDir,
-		BinDir:      binDir,
 		MockSystemd: mockSystemd,
 	}
 

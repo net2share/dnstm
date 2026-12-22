@@ -190,3 +190,15 @@ func TestTunnelsKeepConfigOrder(t *testing.T) {
 		t.Fatal("GetTunnel lookup is wrong")
 	}
 }
+
+// Generated tags are saved without validation, so every name the generators
+// can produce must be a valid tag.
+func TestGeneratedNamesAreValidTags(t *testing.T) {
+	for _, adj := range adjectives {
+		for _, noun := range nouns {
+			if name := adj + "-" + noun; ValidateTag(name) != nil {
+				t.Errorf("generated name %q is not a valid tag: %v", name, ValidateTag(name))
+			}
+		}
+	}
+}
