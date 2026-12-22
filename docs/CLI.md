@@ -290,7 +290,7 @@ dnstm update --binaries                # Only transport binaries (add --force to
 | `--self`        | Only update dnstm itself                           |
 | `--binaries`    | Only update transport binaries                     |
 
-`--self` and `--binaries` cannot be used together. If the check for a new dnstm release fails, update says so; with nothing else to update, it then exits with an error.
+`--self` and `--binaries` cannot be used together. If the check for a new dnstm release fails, update says so, whatever else it finds.
 
 The update process:
 

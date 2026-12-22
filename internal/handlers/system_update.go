@@ -62,9 +62,10 @@ func HandleUpdate(ctx *actions.Context) error {
 
 	if !report.HasUpdates() {
 		if checkFailed {
-			return failProgress(ctx, errors.New("could not check for updates"))
+			ctx.Output.Warning("Could not check for updates")
+		} else {
+			ctx.Output.Status("Everything is up to date")
 		}
-		ctx.Output.Status("Everything is up to date")
 		if ctx.IsInteractive {
 			ctx.Output.EndProgress()
 		}
@@ -92,6 +93,10 @@ func HandleUpdate(ctx *actions.Context) error {
 			summary := formatUpdateSummary(report)
 			if report.DnstmUpdate != nil && !binariesOnly && !selfOnly {
 				summary += "\n\n" + newPinsNote
+			}
+			// The progress view with the warnings closes for the dialog.
+			if checkFailed {
+				summary += "\n\n" + strings.Join(report.Warnings, "\n")
 			}
 			confirm, err := tui.RunConfirm(tui.ConfirmConfig{
 				Title:       "Install updates?",
@@ -174,7 +179,8 @@ func HandleUpdate(ctx *actions.Context) error {
 	}
 
 	if checkFailed {
-		ctx.Output.Warning("The updates found were installed, but the check was incomplete (see above): run 'dnstm update' again later")
+		ctx.Output.Warning("The updates found were installed, but the check was incomplete: " +
+			strings.Join(report.Warnings, "; ") + ". Run 'dnstm update' again later")
 	} else {
 		ctx.Output.Success("Update completed successfully")
 	}
