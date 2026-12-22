@@ -13,10 +13,6 @@ func init() {
 
 // HandleRouterLogs shows logs from the DNS router.
 func HandleRouterLogs(ctx *actions.Context) error {
-	if err := CheckRequirements(ctx, true, false); err != nil {
-		return err
-	}
-
 	lines := ctx.GetInt("lines")
 	if lines == 0 {
 		lines = 50 // default

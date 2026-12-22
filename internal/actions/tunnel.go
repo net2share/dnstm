@@ -31,7 +31,7 @@ func init() {
 		Long:              "List all configured DNS tunnels",
 		MenuLabel:         "List",
 		RequiresRoot:      true,
-		RequiresInstalled: true,
+		RequiresInstalled: false,
 	})
 
 	// Register tunnel.status action
@@ -43,7 +43,7 @@ func init() {
 		Long:              "Show status and configuration for a tunnel",
 		MenuLabel:         "Status",
 		RequiresRoot:      true,
-		RequiresInstalled: true,
+		RequiresInstalled: false,
 		Args: &ArgsSpec{
 			Name:        "tag",
 			Description: "Tunnel tag",
@@ -61,7 +61,7 @@ func init() {
 		Long:              "Show recent logs from a tunnel",
 		MenuLabel:         "Logs",
 		RequiresRoot:      true,
-		RequiresInstalled: true,
+		RequiresInstalled: false,
 		Args: &ArgsSpec{
 			Name:        "tag",
 			Description: "Tunnel tag",
@@ -106,7 +106,7 @@ func init() {
 		Long:              "Stop and disable a tunnel",
 		MenuLabel:         "Stop",
 		RequiresRoot:      true,
-		RequiresInstalled: true,
+		RequiresInstalled: false,
 		Args: &ArgsSpec{
 			Name:        "tag",
 			Description: "Tunnel tag",
@@ -142,7 +142,7 @@ func init() {
 		Long:              "Remove a tunnel and its configuration",
 		MenuLabel:         "Remove",
 		RequiresRoot:      true,
-		RequiresInstalled: true,
+		RequiresInstalled: false,
 		Args: &ArgsSpec{
 			Name:        "tag",
 			Description: "Tunnel tag",
@@ -171,7 +171,7 @@ func init() {
 		Long:              "Generate a dnst:// URL containing all client-needed connection info",
 		MenuLabel:         "Share",
 		RequiresRoot:      true,
-		RequiresInstalled: true,
+		RequiresInstalled: false,
 		Args: &ArgsSpec{
 			Name:        "tag",
 			Description: "Tunnel tag",
