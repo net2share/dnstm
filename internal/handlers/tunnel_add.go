@@ -141,6 +141,7 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 	var vaydnsDnsttCompat bool
 	var vaydnsClientIDSize, vaydnsQueueSize int
 	var vaydnsIdleTimeout, vaydnsKeepAlive, vaydnsRecordType string
+	var vaydnsAdv vaydnsAdvanced
 	if config.TransportType(transportType) == config.TransportVayDNS {
 		confirm, ok, err := confirmOrCancel(tui.ConfirmConfig{
 			Title:       "DNSTT-compatible wire format?",
@@ -225,6 +226,11 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 			}
 			vaydnsRecordType = rtValue
 		}
+
+		vaydnsAdv, ok, err = promptVayDNSAdvanced(vaydnsQueueSize)
+		if err != nil || !ok {
+			return err
+		}
 	}
 
 	// Build tunnel config
@@ -241,13 +247,17 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 	}
 	if tunnelCfg.Transport == config.TransportVayDNS {
 		tunnelCfg.VayDNS = &config.VayDNSConfig{
-			MTU:          mtu,
-			DnsttCompat:  vaydnsDnsttCompat,
-			ClientIDSize: vaydnsClientIDSize,
-			IdleTimeout:  vaydnsIdleTimeout,
-			KeepAlive:    vaydnsKeepAlive,
-			QueueSize:    vaydnsQueueSize,
-			RecordType:   vaydnsRecordType,
+			MTU:           mtu,
+			DnsttCompat:   vaydnsDnsttCompat,
+			ClientIDSize:  vaydnsClientIDSize,
+			IdleTimeout:   vaydnsIdleTimeout,
+			KeepAlive:     vaydnsKeepAlive,
+			QueueSize:     vaydnsQueueSize,
+			RecordType:    vaydnsRecordType,
+			Fallback:      vaydnsAdv.fallback,
+			KCPWindowSize: vaydnsAdv.kcpWindowSize,
+			QueueOverflow: vaydnsAdv.queueOverflow,
+			LogLevel:      vaydnsAdv.logLevel,
 		}
 	}
 
@@ -735,6 +745,88 @@ func promptUntilValid(title, description, def string, check func(string) error) 
 			return value, true, nil
 		}
 	}
+}
+
+// vaydnsAdvanced holds the VayDNS settings the menu asks for only on
+// request. Empty or zero means vaydns-server's default.
+type vaydnsAdvanced struct {
+	fallback      string
+	kcpWindowSize int
+	queueOverflow string
+	logLevel      string
+}
+
+// promptVayDNSAdvanced asks whether to set VayDNS's advanced options, the
+// ones most servers leave at their defaults, and if so asks for each. ok is
+// false if the user cancelled.
+func promptVayDNSAdvanced(queueSize int) (adv vaydnsAdvanced, ok bool, err error) {
+	yes, ok, err := confirmOrCancel(tui.ConfirmConfig{
+		Title:       "Advanced options?",
+		Description: "Fallback address, KCP window size, queue overflow mode and log level. The defaults suit most servers.",
+	})
+	if err != nil || !ok || !yes {
+		return adv, ok, err
+	}
+
+	adv.fallback, ok, err = promptUntilValid("Fallback Address",
+		"UDP endpoint (host:port) that gets the packets that are not DNS queries; leave empty for none", "",
+		func(v string) error {
+			if v = strings.TrimSpace(v); v == "" {
+				return nil
+			}
+			return config.ValidateHostPort(v)
+		})
+	if err != nil || !ok {
+		return adv, false, err
+	}
+	adv.fallback = strings.TrimSpace(adv.fallback)
+
+	window, ok, err := promptUntilValid("KCP Window Size",
+		fmt.Sprintf("Send and receive window in packets (1-%d); leave empty for half the queue size", queueSize), "",
+		func(v string) error {
+			if v == "" {
+				return nil
+			}
+			return intBetween("KCP window size", 1, queueSize)(v)
+		})
+	if err != nil || !ok {
+		return adv, false, err
+	}
+	if window != "" {
+		adv.kcpWindowSize, _ = strconv.Atoi(window)
+	}
+
+	// The first option of each is vaydns-server's default, saved as empty.
+	overflow, err := tui.RunMenu(tui.MenuConfig{
+		Title: "Queue Overflow",
+		Options: []tui.MenuOption{
+			{Label: "Drop packets when the queue is full (default)", Value: "default"},
+			{Label: "Block senders until there is room", Value: "block"},
+		},
+	})
+	if err != nil || overflow == "" {
+		return adv, false, err
+	}
+	if overflow != "default" {
+		adv.queueOverflow = overflow
+	}
+
+	level, err := tui.RunMenu(tui.MenuConfig{
+		Title: "Log Level",
+		Options: []tui.MenuOption{
+			{Label: "Info (default)", Value: "default"},
+			{Label: "Debug", Value: "debug"},
+			{Label: "Warning", Value: "warning"},
+			{Label: "Error", Value: "error"},
+		},
+	})
+	if err != nil || level == "" {
+		return adv, false, err
+	}
+	if level != "default" {
+		adv.logLevel = level
+	}
+	return adv, true, nil
 }
 
 // intBetween accepts a whole number from lo to hi.

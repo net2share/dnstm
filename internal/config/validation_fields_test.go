@@ -28,13 +28,13 @@ func TestValidateHostPort(t *testing.T) {
 		"127.0.0.1:22\nExecStartPre=+/bin/sh", "bad host:22",
 		"[fe80::1%\nExecStartPre=+/bin/sh -c id]:22", "[fe80::1%a b]:22", "[::1%]:22", "127.0.0.1%eth0:22"}
 	for _, a := range ok {
-		if err := validateHostPort(a); err != nil {
-			t.Errorf("validateHostPort(%q) = %v", a, err)
+		if err := ValidateHostPort(a); err != nil {
+			t.Errorf("ValidateHostPort(%q) = %v", a, err)
 		}
 	}
 	for _, a := range bad {
-		if err := validateHostPort(a); err == nil {
-			t.Errorf("validateHostPort(%q) accepted", a)
+		if err := ValidateHostPort(a); err == nil {
+			t.Errorf("ValidateHostPort(%q) accepted", a)
 		}
 	}
 }
