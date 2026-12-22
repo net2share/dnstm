@@ -72,7 +72,7 @@ func GetDefaultSSHAddress() string {
 
 // RequireConfig checks that dnstm is set up and loads the config. Whether the
 // transport binaries must all be there is the action's RequiresInstalled,
-// which the CLI checks; the menu offers only Install while one is missing.
+// which the CLI and the menu check before running it.
 func RequireConfig(ctx *actions.Context) (*config.Config, error) {
 	if err := CheckRequirements(ctx, false, true); err != nil {
 		return nil, err

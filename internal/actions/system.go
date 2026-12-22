@@ -65,7 +65,7 @@ func init() {
 		Long:              "Check for available updates to dnstm and transport binaries.\n\nThis will:\n  - Check for a newer version of dnstm\n  - Check for updates to dnstt-server, slipstream-server, ssserver, sshtun-user, vaydns-server\n  - Download and verify new versions, replacing each binary in place\n  - Restart the running services that use an updated binary (the DNS router and SOCKS proxy after a dnstm update)",
 		MenuLabel:         "Update",
 		RequiresRoot:      true,
-		RequiresInstalled: true,
+		RequiresInstalled: false,
 		Inputs: []InputField{
 			{
 				Name:      "force",

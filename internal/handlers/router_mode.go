@@ -38,6 +38,10 @@ func HandleRouterMode(ctx *actions.Context) error {
 		)
 	}
 
+	// Showing the mode needs no binaries; switching rebuilds every unit.
+	if err := CheckRequirements(ctx, true, false); err != nil {
+		return err
+	}
 	return switchMode(ctx, cfg, modeStr)
 }
 

@@ -90,7 +90,7 @@ func init() {
 		Long:              "Show or set the operating mode of dnstm.\n\nModes:\n  single  Single-tunnel mode with direct port 53 binding\n  multi   Multi-tunnel mode with DNS router\n\nWithout arguments, shows the current mode.",
 		MenuLabel:         "Mode",
 		RequiresRoot:      true,
-		RequiresInstalled: true,
+		RequiresInstalled: false,
 		Inputs: []InputField{
 			{
 				Name:            "mode",

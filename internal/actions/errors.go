@@ -3,6 +3,7 @@ package actions
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/net2share/dnstm/internal/config"
 )
@@ -133,7 +134,7 @@ func NotInitializedError() *ActionError {
 // NotInstalledError creates a transport binaries not installed error.
 func NotInstalledError(missing []string) *ActionError {
 	return &ActionError{
-		Message: fmt.Sprintf("transport binaries not installed. Missing: %v", missing),
+		Message: "transport binaries not installed. Missing: " + strings.Join(missing, ", "),
 		Hint:    "Run 'dnstm install' first",
 		Err:     ErrNotInstalled,
 	}
