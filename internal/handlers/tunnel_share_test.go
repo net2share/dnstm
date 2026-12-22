@@ -4,16 +4,25 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
 	"golang.org/x/crypto/ssh"
 )
 
-// sshTestServer accepts one SSH connection on 127.0.0.1 and accepts the
-// password "good" for any user.
+// sshTestServer serves SSH on 127.0.0.1 and accepts the password "good"
+// for any user.
 func sshTestServer(t *testing.T) string {
+	return sshTestServerWith(t, true, 0)
+}
+
+// sshTestServerWith serves SSH on 127.0.0.1. With passwords false it offers
+// only public-key login (accepting no key); maxTries > 0 limits the failed
+// logins before it disconnects.
+func sshTestServerWith(t *testing.T, passwords bool, maxTries int) string {
 	t.Helper()
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
 	signer, err := ssh.NewSignerFromKey(priv)
@@ -21,12 +30,18 @@ func sshTestServer(t *testing.T) string {
 		t.Fatal(err)
 	}
 	cfg := &ssh.ServerConfig{
-		PasswordCallback: func(_ ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
+		MaxAuthTries: maxTries,
+		PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) {
+			return nil, errors.New("no")
+		},
+	}
+	if passwords {
+		cfg.PasswordCallback = func(_ ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
 			if string(p) == "good" {
 				return nil, nil
 			}
 			return nil, errors.New("no")
-		},
+		}
 	}
 	cfg.AddHostKey(signer)
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -67,7 +82,10 @@ func TestValidateSSHAuth(t *testing.T) {
 	}
 
 	// Nothing listening.
-	l, _ := net.Listen("tcp", "127.0.0.1:0")
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
 	closed := l.Addr().String()
 	l.Close()
 	if err := validateSSHPassword(closed, "u", "good"); !errors.Is(err, errSSHConnect) {
@@ -75,7 +93,10 @@ func TestValidateSSHAuth(t *testing.T) {
 	}
 
 	// A listener that never answers: the probe gives up instead of hanging.
-	silent, _ := net.Listen("tcp", "127.0.0.1:0")
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer silent.Close()
 	go func() {
 		for {
@@ -95,5 +116,43 @@ func TestValidateSSHAuth(t *testing.T) {
 	}
 	if d := time.Since(start); d > 3*time.Second {
 		t.Errorf("silent server took %v", d)
+	}
+}
+
+func TestValidateSSHAuth_Methods(t *testing.T) {
+	// A server that takes no passwords: the password is not tried, so it is
+	// not called wrong.
+	keysOnly := sshTestServerWith(t, false, 0)
+	if err := validateSSHPassword(keysOnly, "u", "good"); !errors.Is(err, errSSHMethod) {
+		t.Errorf("password to a keys-only server: %v, want errSSHMethod", err)
+	}
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	signer, _ := ssh.NewSignerFromKey(priv)
+	if err := validateSSHAuth(keysOnly, "u", "publickey", ssh.PublicKeys(signer)); !errors.Is(err, errSSHAuth) {
+		t.Errorf("unknown key: %v, want errSSHAuth", err)
+	}
+
+	// A server that disconnects after one failure: a refused login, not an
+	// unreachable server.
+	strict := sshTestServerWith(t, true, 1)
+	err := validateSSHPassword(strict, "u", "bad")
+	if !errors.Is(err, errSSHAuth) {
+		t.Errorf("wrong password, MaxAuthTries 1: %v, want errSSHAuth", err)
+	}
+}
+
+func TestSSHCheckError(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{errSSHAuth, "SSH authentication failed for 'u'"},
+		{fmt.Errorf("%w: ssh: disconnect, reason 2: too many", errSSHAuth), "SSH authentication failed for 'u': ssh: disconnect"},
+		{errSSHMethod, "does not accept password login for 'u'"},
+		{fmt.Errorf("%w: refused", errSSHConnect), "could not check the SSH credentials: no SSH server answered: refused"},
+	} {
+		if got := sshCheckError("a:22", "u", "password", c.err, "hint").Error(); !strings.Contains(got, c.want) {
+			t.Errorf("%v: got %q, want %q", c.err, got, c.want)
+		}
 	}
 }

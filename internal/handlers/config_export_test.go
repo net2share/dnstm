@@ -38,6 +38,16 @@ func TestWriteExport(t *testing.T) {
 		t.Errorf("symlink target mode %o", fi.Mode().Perm())
 	}
 
+	// A stricter mode is kept.
+	strict := filepath.Join(dir, "strict.json")
+	os.WriteFile(strict, []byte("old"), 0600)
+	if err := writeExport(strict, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Stat(strict); fi.Mode().Perm() != 0600 {
+		t.Errorf("0600 file became %o", fi.Mode().Perm())
+	}
+
 	// A new file is created 0640 (under a umask of at most 027).
 	n := filepath.Join(dir, "new.json")
 	if err := writeExport(n, []byte("{}")); err != nil {

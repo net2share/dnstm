@@ -83,25 +83,15 @@ func HandleTunnelShare(ctx *actions.Context) error {
 
 		if opts.Password != "" {
 			if err := validateSSHPassword(addr, opts.User, opts.Password); err != nil {
-				if !errors.Is(err, errSSHAuth) {
-					return sshUnreachableError(addr, err)
-				}
-				return actions.NewActionError(
-					fmt.Sprintf("SSH authentication failed for '%s'", opts.User),
-					"Check the password and try again",
-				)
+				return sshCheckError(addr, opts.User, "password", err,
+					"Check the password and try again")
 			}
 		}
 
 		if opts.PrivateKey != "" {
 			if err := validateSSHKey(addr, opts.User, opts.PrivateKey); err != nil {
-				if errors.Is(err, errSSHConnect) {
-					return sshUnreachableError(addr, err)
-				}
-				return actions.NewActionError(
-					fmt.Sprintf("SSH key authentication failed for '%s': %v", opts.User, err),
-					"Check the private key path and ensure its public key is in authorized_keys",
-				)
+				return sshCheckError(addr, opts.User, "key", err,
+					"Check the private key path and ensure its public key is in authorized_keys")
 			}
 		}
 	}
@@ -148,10 +138,14 @@ func HandleTunnelShare(ctx *actions.Context) error {
 }
 
 var (
-	// errSSHAuth means the SSH server refused the credentials.
+	// errSSHAuth means the SSH server answered and the login failed: it
+	// refused the credentials or ended the login.
 	errSSHAuth = errors.New("authentication failed")
-	// errSSHConnect means no SSH session could be set up to try them.
-	errSSHConnect = errors.New("cannot reach the SSH server")
+	// errSSHMethod means the SSH server does not offer the login method
+	// (password or public key) for this user, so it was never tried.
+	errSSHMethod = errors.New("login method not accepted")
+	// errSSHConnect means no SSH server answered at the address.
+	errSSHConnect = errors.New("no SSH server answered")
 )
 
 // sshProbeTimeout bounds the whole credential check: connecting, the SSH
@@ -159,43 +153,79 @@ var (
 // never answers cannot hang share.
 var sshProbeTimeout = 10 * time.Second
 
-// validateSSHAuth attempts an SSH connection with the given auth methods.
-// It returns an error wrapping errSSHAuth when the server refuses them, and
-// one wrapping errSSHConnect when the check could not be made.
-func validateSSHAuth(addr, user string, methods ...ssh.AuthMethod) error {
-	conn, err := net.DialTimeout("tcp", addr, sshProbeTimeout)
+// validateSSHAuth logs in at addr as user with auth, whose method is named
+// method as SSH names it ("password" or "publickey"), and closes the
+// session. Its errors wrap errSSHAuth, errSSHMethod or errSSHConnect.
+func validateSSHAuth(addr, user, method string, auth ssh.AuthMethod) error {
+	deadline := time.Now().Add(sshProbeTimeout)
+	conn, err := (&net.Dialer{Deadline: deadline}).Dial("tcp", addr)
 	if err != nil {
 		return fmt.Errorf("%w: %v", errSSHConnect, err)
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(sshProbeTimeout))
+	_ = conn.SetDeadline(deadline)
+	answered := false // the server took part in the key exchange
 	c, chans, reqs, err := ssh.NewClientConn(conn, addr, &ssh.ClientConfig{
-		User:            user,
-		Auth:            methods,
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
+		User: user,
+		Auth: []ssh.AuthMethod{auth},
+		HostKeyCallback: func(string, net.Addr, ssh.PublicKey) error {
+			answered = true
+			return nil
+		},
 	})
 	if err != nil {
-		// x/crypto reports refused credentials only in this message.
-		if strings.Contains(err.Error(), "unable to authenticate") {
+		msg := err.Error()
+		switch {
+		case !answered:
+			return fmt.Errorf("%w: %v", errSSHConnect, err)
+		// x/crypto reports a login no method could complete only in this
+		// message, which lists the methods it tried; a method the server
+		// does not offer is not tried.
+		case strings.Contains(msg, "unable to authenticate") && !strings.Contains(msg, method):
+			return errSSHMethod
+		case strings.Contains(msg, "unable to authenticate"):
 			return errSSHAuth
+		default: // a disconnect, such as too many failures, or a timeout
+			return fmt.Errorf("%w: %v", errSSHAuth, err)
 		}
-		return fmt.Errorf("%w: %v", errSSHConnect, err)
 	}
 	ssh.NewClient(c, chans, reqs).Close()
 	return nil
 }
 
-// sshUnreachableError reports a credential check that could not be made.
-func sshUnreachableError(addr string, err error) error {
-	return actions.NewActionError(
-		fmt.Sprintf("could not check the SSH credentials: %v", err),
-		fmt.Sprintf("Check that an SSH server is running at %s (the ssh backend's address)", addr),
-	)
+// sshCheckError reports a failed credential check for kind ("password" or
+// "key") with the hint for refused credentials.
+func sshCheckError(addr, user, kind string, err error, refusedHint string) error {
+	switch {
+	case errors.Is(err, errSSHConnect):
+		return actions.NewActionError(
+			fmt.Sprintf("could not check the SSH credentials: %v", err),
+			fmt.Sprintf("Check that an SSH server is running at %s (the ssh backend's address)", addr),
+		)
+	case errors.Is(err, errSSHMethod):
+		other := "a private key"
+		if kind == "key" {
+			other = "a password"
+		}
+		return actions.NewActionError(
+			fmt.Sprintf("the SSH server does not accept %s login for '%s'", kind, user),
+			fmt.Sprintf("Share with %s instead, or allow %s login for this user", other, kind),
+		)
+	}
+	title := "SSH authentication failed"
+	if kind == "key" {
+		title = "SSH key authentication failed"
+	}
+	msg := fmt.Sprintf("%s for '%s'", title, user)
+	if err != errSSHAuth { // a reason beyond refused credentials
+		msg += ": " + strings.TrimPrefix(err.Error(), errSSHAuth.Error()+": ")
+	}
+	return actions.NewActionError(msg, refusedHint)
 }
 
 // validateSSHPassword attempts an SSH connection with password auth.
 func validateSSHPassword(addr, user, password string) error {
-	return validateSSHAuth(addr, user, ssh.Password(password))
+	return validateSSHAuth(addr, user, "password", ssh.Password(password))
 }
 
 // validateSSHKey attempts an SSH connection with private key auth.
@@ -210,5 +240,5 @@ func validateSSHKey(addr, user, keyPath string) error {
 		return fmt.Errorf("invalid private key: %w", err)
 	}
 
-	return validateSSHAuth(addr, user, ssh.PublicKeys(signer))
+	return validateSSHAuth(addr, user, "publickey", ssh.PublicKeys(signer))
 }
