@@ -132,6 +132,7 @@ func (t *TUIOutput) Separator(length int) {
 
 // ShowInfo displays information in a fullscreen TUI view.
 func (t *TUIOutput) ShowInfo(cfg actions.InfoConfig) error {
+	releaseLock()
 	// Convert actions.InfoConfig to tui.InfoConfig
 	tuiCfg := tui.InfoConfig{
 		Title: cfg.Title,
@@ -172,6 +173,7 @@ func (t *TUIOutput) EndProgress() {
 	if t.progressView == nil {
 		return
 	}
+	releaseLock()
 	if !signalHeld() {
 		t.progressView.Done()
 		t.progressView, t.lines = nil, nil

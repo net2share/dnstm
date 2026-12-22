@@ -67,6 +67,7 @@ func init() {
 	// Inputs are ordered for interactive flow: type → tag → type-specific fields
 	Register(&Action{
 		ID:                ActionBackendAdd,
+		Exclusive:         true,
 		Parent:            ActionBackend,
 		Use:               "add",
 		Short:             "Add a new backend",
@@ -136,6 +137,7 @@ func init() {
 	// Register backend.auth action
 	Register(&Action{
 		ID:                ActionBackendAuth,
+		Exclusive:         true,
 		Parent:            ActionBackend,
 		Use:               "auth",
 		Short:             "Configure SOCKS5 authentication",
@@ -183,6 +185,7 @@ func init() {
 	// Register backend.remove action
 	Register(&Action{
 		ID:                ActionBackendRemove,
+		Exclusive:         true,
 		Parent:            ActionBackend,
 		Use:               "remove",
 		Short:             "Remove a backend",

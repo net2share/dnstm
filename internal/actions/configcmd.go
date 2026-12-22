@@ -15,6 +15,7 @@ func init() {
 	// Register config.load action
 	Register(&Action{
 		ID:                ActionConfigLoad,
+		Exclusive:         true,
 		Parent:            ActionConfig,
 		Use:               "load <file>",
 		Short:             "Load configuration from file",

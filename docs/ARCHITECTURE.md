@@ -128,6 +128,8 @@ Each tunnel stores its cryptographic material in `/etc/dnstm/tunnels/<tag>/`:
 
 Servers upgrade in place. When a new dnstm needs to change what an older one set up (services, config, files), it does so in upgrade steps: each runs once, in order, and `/etc/dnstm/upgrade.json` records how many have run. `dnstm update` runs the new version's steps right after updating dnstm, and any dnstm command run as root runs those still pending. A new install records them all as run.
 
+Commands that change the server hold an exclusive lock on `/run/dnstm.lock` (flock, released when the process exits), so two never act on the same config at once; a second fails at once. Upgrade steps wait for it. `update` passes it to the new version it runs, through `DNSTM_LOCK_HELD=1`.
+
 The steps so far:
 - **The dnstm user gets its own `dnstm` group.** Servers set up where `USERGROUPS_ENAB` is `no` lacked it, so no service started.
 - **Reserved tags are renamed.** A tunnel whose tag is now reserved (`socks`, `dnsrouter`) becomes `<tag>-tunnel`.

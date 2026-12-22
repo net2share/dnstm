@@ -84,6 +84,7 @@ func init() {
 	// Register tunnel.start action
 	Register(&Action{
 		ID:                ActionTunnelStart,
+		Exclusive:         true,
 		Parent:            ActionTunnel,
 		Use:               "start",
 		Short:             "Start a tunnel (enables and starts)",
@@ -103,6 +104,7 @@ func init() {
 	// Register tunnel.stop action
 	Register(&Action{
 		ID:                ActionTunnelStop,
+		Exclusive:         true,
 		Parent:            ActionTunnel,
 		Use:               "stop",
 		Short:             "Stop a tunnel (stops and disables)",
@@ -122,6 +124,7 @@ func init() {
 	// Register tunnel.restart action
 	Register(&Action{
 		ID:                ActionTunnelRestart,
+		Exclusive:         true,
 		Parent:            ActionTunnel,
 		Use:               "restart",
 		Short:             "Restart a tunnel",
@@ -141,6 +144,7 @@ func init() {
 	// Register tunnel.remove action
 	Register(&Action{
 		ID:                ActionTunnelRemove,
+		Exclusive:         true,
 		Parent:            ActionTunnel,
 		Use:               "remove",
 		Short:             "Remove a tunnel",
@@ -225,6 +229,7 @@ func init() {
 	// Register tunnel.add action
 	Register(&Action{
 		ID:                ActionTunnelAdd,
+		Exclusive:         true,
 		Parent:            ActionTunnel,
 		Use:               "add",
 		Short:             "Add a new tunnel",

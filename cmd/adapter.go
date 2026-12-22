@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/net2share/dnstm/internal/actions"
+	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/handlers"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/go-corelib/osdetect"
@@ -164,6 +165,15 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 			if err := requireInstalled(); err != nil {
 				return err
 			}
+		}
+
+		// Before the config is read: what is read must not change meanwhile.
+		if action.Exclusive && !looksOnly(action, cmd, args) {
+			unlock, err := config.Lock(false, nil)
+			if err != nil {
+				return err
+			}
+			defer unlock()
 		}
 
 		// Build context
@@ -386,4 +396,17 @@ func suggestionsFor(cmd *cobra.Command, typed string) string {
 		return ""
 	}
 	return "\n\nDid you mean this?\n\t" + strings.Join(s, "\n\t")
+}
+
+// looksOnly reports whether this run of an exclusive action only shows
+// something, so it needs no lock.
+func looksOnly(action *actions.Action, cmd *cobra.Command, args []string) bool {
+	switch action.ID {
+	case actions.ActionRouterMode:
+		return len(args) == 0
+	case actions.ActionUpdate:
+		check, _ := cmd.Flags().GetBool("check")
+		return check
+	}
+	return false
 }
