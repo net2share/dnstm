@@ -333,6 +333,12 @@ func (m *Manager) DownloadVersion(binType BinaryType, version string) error {
 	return m.bm.Download(bd, version, nil)
 }
 
+// InstalledPath is where DownloadVersion and EnsureInstalled put binType,
+// whatever its environment override names.
+func (m *Manager) InstalledPath(binType BinaryType) string {
+	return filepath.Join(m.bm.BinDir(), string(binType))
+}
+
 // EnsureDir creates the binary directory if it doesn't exist.
 func (m *Manager) EnsureDir() error {
 	return m.bm.EnsureDir()

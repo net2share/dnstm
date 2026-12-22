@@ -3,6 +3,7 @@ package updater
 import (
 	"errors"
 	"fmt"
+	"os"
 	"runtime"
 	"slices"
 	"strings"
@@ -184,25 +185,32 @@ func InstallBinaryUpdates(updates []BinaryUpdate, statusFn StatusFunc) (affected
 	return affected, errors.Join(append(errs, saveErr)...)
 }
 
-// RefreshSSHTunUser has the installed sshtun-user bring the sshd
+// RefreshSSHTunUser has the sshtun-user dnstm just installed bring the sshd
 // configuration and users it set up to its own version, as its installer
 // does after an update. On a server where sshtun-user never configured sshd
 // it changes nothing.
 func RefreshSSHTunUser(statusFn StatusFunc) error {
-	path, err := binary.NewDefaultManager().GetPath(binary.BinarySSHTunUser)
+	path := binary.NewDefaultManager().InstalledPath(binary.BinarySSHTunUser)
+	// Its output goes to a file, not a pipe, and it runs in its own process
+	// group: if dnstm is interrupted, it still reloads sshd and repairs the
+	// users. Writing to a pipe dnstm no longer reads would kill it.
+	out, err := os.CreateTemp("", "dnstm-sshtun-user-*.log")
 	if err != nil {
 		return err
 	}
-	// In its own process group, like every child: a held signal must not
-	// reach it.
-	out, err := syscmd.Command(path, "configure", "--refresh").CombinedOutput()
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+	defer os.Remove(out.Name())
+	defer out.Close()
+	cmd := syscmd.Command(path, "configure", "--refresh")
+	cmd.Stdout, cmd.Stderr = out, out
+	runErr := cmd.Run()
+	output, _ := os.ReadFile(out.Name())
+	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
 		if line != "" {
 			status(statusFn, "sshtun-user: %s", line)
 		}
 	}
-	if err != nil {
-		return fmt.Errorf("sshtun-user could not bring its sshd configuration up to date (%v); fix the cause, then run 'sshtun-user configure --refresh'", err)
+	if runErr != nil {
+		return fmt.Errorf("sshtun-user was updated, but could not bring its sshd configuration up to date (%v); fix the cause, then run 'sshtun-user configure --refresh'", runErr)
 	}
 	return nil
 }
