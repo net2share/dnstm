@@ -3,6 +3,7 @@ package menu
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
@@ -62,7 +63,7 @@ func handleConfirmation(ctx *actions.Context, action *actions.Action, titleSuffi
 
 	title := action.Confirm.Message
 	if titleSuffix != "" {
-		title = fmt.Sprintf("%s '%s'?", title, titleSuffix)
+		title = fmt.Sprintf("%s '%s'?", strings.TrimSuffix(title, "?"), titleSuffix)
 	}
 
 	confirm, err := tui.RunConfirm(tui.ConfirmConfig{
@@ -336,11 +337,12 @@ func collectInputs(ctx *actions.Context, action *actions.Action) error {
 					Value: opt.Value,
 				})
 			}
-			// Add back option if not required
+			// An optional field can be skipped. Skip has its own value, so
+			// esc (an empty value) cancels instead.
 			if !input.Required {
 				tuiOptions = append(tuiOptions, tui.MenuOption{
 					Label: "Skip",
-					Value: "",
+					Value: skipValue,
 				})
 			}
 			// Get description (static or dynamic)
@@ -356,13 +358,11 @@ func collectInputs(ctx *actions.Context, action *actions.Action) error {
 			if err != nil {
 				return err
 			}
-			// For required fields, empty value means user cancelled (no Skip option available)
-			// For optional fields, empty value means user selected Skip
 			if val == "" {
-				if input.Required {
-					return errCancelled
-				}
-				continue // Skip this optional field
+				return errCancelled
+			}
+			if val == skipValue {
+				continue
 			}
 			value = val
 
@@ -378,6 +378,9 @@ func collectInputs(ctx *actions.Context, action *actions.Action) error {
 	return nil
 }
 
+// skipValue is the value of the Skip option of an optional select.
+const skipValue = "\x00skip"
+
 // runPickerForAction shows a picker for an action's argument.
 func runPickerForAction(ctx *actions.Context, action *actions.Action) (string, error) {
 	// Call the picker function to populate options
@@ -388,8 +391,8 @@ func runPickerForAction(ctx *actions.Context, action *actions.Action) (string, e
 
 	// Get options from context using shared helper
 	options := actions.GetPickerOptions(ctx)
-	if len(options) == 0 {
-		return "", actions.NoTunnelsError()
+	if len(options) == 0 { // the pickers report an empty list themselves
+		return "", fmt.Errorf("nothing to select")
 	}
 
 	// Convert to tui options

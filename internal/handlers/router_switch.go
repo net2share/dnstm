@@ -32,8 +32,8 @@ func HandleRouterSwitch(ctx *actions.Context) error {
 
 	tunnelTag := ctx.GetString("tag")
 
-	// If only one tunnel, just make sure it's active
-	if len(cfg.Tunnels) == 1 {
+	// Without a tag, the only tunnel is the one to make active.
+	if tunnelTag == "" && len(cfg.Tunnels) == 1 {
 		tunnelTag = cfg.Tunnels[0].Tag
 	}
 

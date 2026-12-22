@@ -143,12 +143,12 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 	var vaydnsClientIDSize, vaydnsQueueSize int
 	var vaydnsIdleTimeout, vaydnsKeepAlive, vaydnsRecordType string
 	if config.TransportType(transportType) == config.TransportVayDNS {
-		confirm, confirmErr := tui.RunConfirm(tui.ConfirmConfig{
+		confirm, ok, err := confirmOrCancel(tui.ConfirmConfig{
 			Title:       "DNSTT-compatible wire format?",
 			Description: "Enable only if clients use dnstt-client and don't have vaydns-client. Uses 8-byte client IDs. May not work on some highly restricted UDP resolvers.",
 		})
-		if confirmErr != nil {
-			return confirmErr
+		if err != nil || !ok {
+			return err
 		}
 		vaydnsDnsttCompat = confirm
 
@@ -378,11 +378,12 @@ func addTunnelNonInteractive(ctx *actions.Context, cfg *config.Config) error {
 }
 
 // confirmModeSwitch asks whether to switch from single to multi mode when
-// adding a second tunnel. Returns true if the user agreed.
-func confirmModeSwitch(cfg *config.Config, newTunnel *config.TunnelConfig) (bool, error) {
+// adding a second tunnel. It returns whether the user agreed, and ok false
+// if they cancelled the add.
+func confirmModeSwitch(cfg *config.Config, newTunnel *config.TunnelConfig) (yes, ok bool, err error) {
 	existingTunnel := cfg.Tunnels[0].Tag
 
-	confirm, err := tui.RunConfirm(tui.ConfirmConfig{
+	confirm, ok, err := confirmOrCancel(tui.ConfirmConfig{
 		Title: "Switch to multi mode?",
 		Description: fmt.Sprintf(
 			"You already have tunnel '%s'. Single mode only allows one active tunnel.\nMulti mode allows running multiple tunnels simultaneously with DNS-based routing.",
@@ -390,22 +391,22 @@ func confirmModeSwitch(cfg *config.Config, newTunnel *config.TunnelConfig) (bool
 		),
 		Default: true,
 	})
-	if err != nil {
-		return false, err
+	if err != nil || !ok {
+		return false, false, err
 	}
 
 	if !confirm {
 		_ = tui.ShowMessage(tui.AppMessage{Type: "info", Message: "Staying in single mode. New tunnel will be added but only one can be active."})
-		return false, nil
+		return false, true, nil
 	}
 
 	// Check if the new tunnel's domain conflicts with existing tunnels before switching
 	for _, t := range cfg.Tunnels {
 		if strings.EqualFold(t.Domain, newTunnel.Domain) {
-			return false, fmt.Errorf("cannot switch to multi mode: new tunnel '%s' and existing tunnel '%s' share domain '%s'", newTunnel.Tag, t.Tag, newTunnel.Domain)
+			return false, false, fmt.Errorf("cannot switch to multi mode: new tunnel '%s' and existing tunnel '%s' share domain '%s'", newTunnel.Tag, t.Tag, newTunnel.Domain)
 		}
 	}
-	return true, nil
+	return true, true, nil
 }
 
 // switchToMultiForAdd switches to multi mode as one transaction and reloads
@@ -446,16 +447,16 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	switchToMulti := false
 	if cfg.IsSingleMode() && len(cfg.Tunnels) > 0 {
 		if ctx.IsInteractive {
-			ok, err := confirmModeSwitch(cfg, tunnelCfg)
-			if err != nil {
+			yes, ok, err := confirmModeSwitch(cfg, tunnelCfg)
+			if err != nil || !ok {
 				return err
 			}
-			switchToMulti = ok
+			switchToMulti = yes
 		} else if cfg.Route.Active != "" {
 			// Non-interactive mode: just inform the user
 			existingTunnel := cfg.Route.Active
 			ctx.Output.Info("Adding tunnel to single mode. Existing active tunnel: " + existingTunnel)
-			ctx.Output.Info("New tunnel will be added but not activated. Use 'dnstm router switch' to activate it.")
+			ctx.Output.Info(fmt.Sprintf("New tunnel will be added but not activated. Use 'dnstm router switch -t %s' to activate it.", tunnelCfg.Tag))
 			ctx.Output.Println()
 		}
 	}
@@ -741,4 +742,33 @@ func intBetween(what string, lo, hi int) func(string) error {
 		}
 		return nil
 	}
+}
+
+// confirmOrCancel asks a yes/no question, like tui.RunConfirm, but tells
+// cancelling (esc, q or Ctrl+C) apart from answering No: ok is false when
+// cancelled.
+func confirmOrCancel(cfg tui.ConfirmConfig) (yes, ok bool, err error) {
+	if cfg.Affirmative == "" {
+		cfg.Affirmative = "Yes"
+	}
+	if cfg.Negative == "" {
+		cfg.Negative = "No"
+	}
+	selected := 0
+	if !cfg.Default {
+		selected = 1
+	}
+	v, err := tui.RunMenu(tui.MenuConfig{
+		Title:       cfg.Title,
+		Description: cfg.Description,
+		Options: []tui.MenuOption{
+			{Label: cfg.Affirmative, Value: "yes"},
+			{Label: cfg.Negative, Value: "no"},
+		},
+		Selected: selected,
+	})
+	if err != nil || v == "" {
+		return false, false, err
+	}
+	return v == "yes", true, nil
 }
