@@ -282,8 +282,8 @@ func configuredPrivateKeyPath(t *config.TunnelConfig) string {
 }
 
 // planTunnels runs the pre-flight checks that need the system: block_private
-// must be possible, user-provided
-// key files must exist and be readable, and listen addresses must resolve.
+// must be possible, user-provided key files must exist and be readable, and
+// listen addresses must resolve.
 func planTunnels(cfg *config.Config) (map[string]*tunnelPlan, error) {
 	sg := router.NewServiceGenerator()
 	plans := make(map[string]*tunnelPlan, len(cfg.Tunnels))

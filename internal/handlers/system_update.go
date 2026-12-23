@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/router"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/binary"
@@ -185,7 +187,7 @@ func HandleUpdate(ctx *actions.Context) error {
 		}
 	}
 	restarted, err := updater.RestartRunning(restart, statusFn)
-	errs = append(errs, err, checkRunning(restarted))
+	errs = append(errs, err, checkRestarted(restarted))
 	release()
 
 	if err := errors.Join(errs...); err != nil {
@@ -363,4 +365,21 @@ func streamLines(r io.Reader, fn func(string)) {
 			return
 		}
 	}
+}
+
+// checkRestarted checks the services an update restarted. With the SOCKS
+// proxy among them, that includes the running tunnels that need it.
+func checkRestarted(names []string) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return checkRunning(names)
+	}
+	if slices.Contains(names, proxy.ServiceName) {
+		for _, t := range proxiedTunnels(cfg, servicesToRun(cfg)) {
+			if name := router.GetServiceName(t.Tag); !slices.Contains(names, name) && isServiceActive(name) {
+				names = append(names, name)
+			}
+		}
+	}
+	return checkTunnels(cfg, names)
 }

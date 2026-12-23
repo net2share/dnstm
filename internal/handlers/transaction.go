@@ -138,7 +138,7 @@ func checkTunnels(cfg *config.Config, names []string) error {
 			errs = append(errs, fmt.Errorf("tunnel '%s' still runs, without block_private: %w", t.Tag, err))
 			continue
 		}
-		errs = append(errs, fmt.Errorf("tunnel '%s' was stopped: its backend has block_private, which needs the SOCKS proxy; another program may hold port %d", t.Tag, cfg.Proxy.Port))
+		errs = append(errs, fmt.Errorf("tunnel '%s' was stopped: its backend has block_private, which needs the SOCKS proxy; if another program holds port %d, stop it, then run 'dnstm tunnel start -t %s'", t.Tag, cfg.Proxy.Port, t.Tag))
 	}
 	return errors.Join(errs...)
 }

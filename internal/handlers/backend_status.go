@@ -5,7 +5,9 @@ import (
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/router"
+	"github.com/net2share/dnstm/internal/service"
 )
 
 func init() {
@@ -182,8 +184,11 @@ func getBackendCategory(b *config.BackendConfig) string {
 // privateDestinations says whether clients reach the server itself and its
 // private networks.
 func privateDestinations(s *config.ShadowsocksConfig) string {
-	if s.BlockPrivate {
-		return "refused"
+	switch {
+	case !s.BlockPrivate:
+		return "allowed"
+	case !service.IsServiceActive(proxy.ServiceName):
+		return "not enforced: the SOCKS proxy (" + proxy.ServiceName + ") is not running"
 	}
-	return "allowed"
+	return "refused"
 }
