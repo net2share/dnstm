@@ -7,6 +7,10 @@ var (
 	BuildTime = "unknown"
 )
 
+// Major is this dnstm's major version, also in development builds. Update
+// stays within it: a new major version needs its own upgrade path.
+const Major = 0
+
 // Set sets the version and build time.
 func Set(version, buildTime string) {
 	Version = version
