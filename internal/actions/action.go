@@ -148,6 +148,8 @@ type Context struct {
 	Output OutputWriter
 	// IsInteractive indicates if running in interactive mode.
 	IsInteractive bool
+	// Given holds the names of the flags set on the command line.
+	Given map[string]bool
 }
 
 // Run runs the action's handler, with warnings from the system packages

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"time"
 )
 
@@ -39,6 +40,15 @@ func (t *TunnelConfig) CheckUsable() error {
 	if t.Transport != TransportVayDNS || t.VayDNS == nil {
 		return nil
 	}
+	if err := t.checkVayDNSRoom(); err != nil {
+		return err
+	}
+	if t.VayDNS.KCPWindowSize > maxKCPWindow {
+		return fmt.Errorf("vaydns.kcp_window_size must be at most %d", maxKCPWindow)
+	}
+	if t.VayDNS.KCPWindowSize == 0 && t.VayDNS.QueueSize/2 > maxKCPWindow {
+		return fmt.Errorf("vaydns.queue_size %d needs a vaydns.kcp_window_size of at most %d: the default is half the queue", t.VayDNS.QueueSize, maxKCPWindow)
+	}
 	if err := CheckInterval(t.VayDNS.ResolvedVayDNSIdleTimeout()); err != nil {
 		return fmt.Errorf("invalid vaydns.idle_timeout: %w", err)
 	}
@@ -46,6 +56,32 @@ func (t *TunnelConfig) CheckUsable() error {
 		return fmt.Errorf("invalid vaydns.keep_alive: %w", err)
 	}
 	return nil
+}
+
+// maxKCPWindow: KCP sends the window in 16 bits. A window of 65536 reads as 0,
+// and no client gets any data.
+const maxKCPWindow = 65535
+
+// checkVayDNSRoom refuses a client ID or domain too long for any client. A
+// query's DNS name has 253 bytes for the domain and, in base32, the client ID,
+// the framing and at least 25 bytes of data (vaydns client.DNSNameCapacity and
+// WireConfig.DataOverhead).
+func (t *TunnelConfig) checkVayDNSRoom() error {
+	const minData = 25
+	room := (253 - len(strings.TrimSuffix(t.Domain, ".")) - 1) * 63 / 64 * 5 / 8
+	id, framing := t.VayDNS.VayDNSClientIDSizeForFlag(), 1
+	if t.VayDNS.DnsttCompat {
+		id, framing = 8, 5
+	}
+	most := room - framing - minData
+	switch {
+	case id <= most:
+		return nil
+	case most < 1 || t.VayDNS.DnsttCompat || t.VayDNS.ClientIDSize == 0:
+		return fmt.Errorf("the domain %s is too long for VayDNS: a DNS name has no room left for data", t.Domain)
+	default:
+		return fmt.Errorf("vaydns.clientid_size must be at most %d with the domain %s: a DNS name has no room for more", most, t.Domain)
+	}
 }
 
 // CheckInterval checks a VayDNS timeout: with one of zero or less every
