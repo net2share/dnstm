@@ -47,7 +47,7 @@ var upgradeSteps = []upgradeStep{
 func recordOlderBinaries(UpgradeOutput) error {
 	manifest, err := updater.LoadManifest()
 	if err != nil {
-		return fmt.Errorf("the version manifest is unreadable: %w", err)
+		return fmt.Errorf("%s is unreadable; 'dnstm install --force' writes a new one: %w", updater.GetManifestPath(), err)
 	}
 	mgr := binary.NewDefaultManager()
 	changed := false

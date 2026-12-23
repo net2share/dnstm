@@ -159,6 +159,7 @@ func HandleInstall(ctx *actions.Context) error {
 		// A copy found is kept as it is; a new one may meet sshd settings
 		// an older one left.
 		if got {
+			recordInstalledBinaries(ctx, downloaded)
 			if err := updater.RefreshSSHTunUser(statusFn); err != nil {
 				ctx.Output.Warning(err.Error())
 			}

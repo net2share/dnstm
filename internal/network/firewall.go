@@ -14,6 +14,7 @@ import (
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/fsutil"
+	"github.com/net2share/dnstm/internal/notice"
 	"github.com/net2share/dnstm/internal/syscmd"
 )
 
@@ -102,6 +103,11 @@ func RemovePort53Rules() (unmarked []string, err error) {
 		kept, err := removeFirewalld()
 		unmarked = append(unmarked, kept...)
 		errs = append(errs, err)
+	} else if _, err := exec.LookPath("firewall-offline-cmd"); err == nil {
+		// Installed but stopped: it would open the ports when it starts.
+		for _, port := range markedFirewalld() {
+			errs = append(errs, run("firewall-offline-cmd", "--remove-port="+port))
+		}
 	}
 	if ufwInstalled() {
 		kept, err := removeUFW()
@@ -143,6 +149,8 @@ func allowUFW() error {
 			errs = append(errs, run("ufw", "allow", port))
 		case rule == "":
 			errs = append(errs, run("ufw", "allow", port, "comment", ruleComment))
+		case strings.HasPrefix(rule, "limit "):
+			notice.Warnf("ufw limits how often a client may connect to port %s, which slows tunnels down or breaks them; to lift that: ufw allow %s", port, port)
 		}
 	}
 	return errors.Join(errs...)
@@ -156,7 +164,7 @@ func removeUFW() (unmarked []string, err error) {
 		case err != nil:
 			errs = append(errs, err)
 		case rule != "" && comment == ruleComment:
-			errs = append(errs, run("ufw", "delete", "allow", port))
+			errs = append(errs, run("ufw", append([]string{"delete"}, strings.Fields(rule)...)...))
 		case rule != "":
 			unmarked = append(unmarked, "ufw delete "+rule)
 		}
@@ -175,18 +183,21 @@ func markedFirewalld() []string {
 	return strings.Fields(string(data))
 }
 
-// firewalldHas reports whether port is in firewalld's permanent config.
-// firewall-cmd exits 1 if it is not.
+// firewalldHas reports whether port is open in firewalld, now or in its
+// permanent config. firewall-cmd exits 1 if it is not.
 func firewalldHas(port string) (bool, error) {
-	err := syscmd.Command("firewall-cmd", "--permanent", "--query-port="+port).Run()
-	var exit *exec.ExitError
-	if errors.As(err, &exit) && exit.ExitCode() == 1 {
-		return false, nil
+	for _, args := range [][]string{{"--permanent"}, nil} {
+		err := syscmd.Command("firewall-cmd", append(args, "--query-port="+port)...).Run()
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 {
+			continue
+		}
+		if err != nil {
+			return false, fmt.Errorf("firewall-cmd --query-port=%s: %w", port, err)
+		}
+		return true, nil
 	}
-	if err != nil {
-		return false, fmt.Errorf("firewall-cmd --query-port=%s: %w", port, err)
-	}
-	return true, nil
+	return false, nil
 }
 
 // allowFirewalld opens the ports, and records those that were not open.
@@ -261,6 +272,8 @@ func unmarkedIptables() []string {
 	if len(cmds) > 0 {
 		if _, err := exec.LookPath("netfilter-persistent"); err == nil {
 			cmds = append(cmds, "netfilter-persistent save")
+		} else if saved := filepath.Join(sysconfigDir, "iptables"); fileExists(saved) {
+			cmds = append(cmds, "iptables-save > "+saved)
 		}
 	}
 	return cmds
@@ -695,4 +708,9 @@ func processNames(users string) string {
 		return ""
 	}
 	return "(" + strings.Join(names, ", ") + ")"
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }

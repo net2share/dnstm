@@ -57,7 +57,7 @@ esac
 // fakeFirewalld keeps its permanent ports in $FAKE_DIR/firewalld.ports.
 const fakeFirewalld = `#!/bin/sh
 printf '%s\n' "firewall-cmd $*" >> "$FAKE_DIR/calls"
-[ "$1" = --permanent ] || exit 0
+case "$*" in --permanent*) ;; *--query-port*) exit 1 ;; *) exit 0 ;; esac
 state="$FAKE_DIR/firewalld.ports"
 [ -f "$state" ] || : > "$state"
 shift
