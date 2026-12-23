@@ -40,6 +40,7 @@ type BinaryDef struct {
 	Archive       bool                // If true, URL points to a tar.xz archive
 	Platforms     map[string][]string // Supported os -> []arch
 	ChecksumURL   string              // URL pattern for checksum file (empty = skip verification)
+	SHA256        map[string]string   // "os/arch" -> hash of the PinnedVersion download, used instead of ChecksumURL
 
 	// archMappings is populated at init() for custom placeholder expansion.
 	archMappings map[string]binman.ArchMapping
@@ -54,6 +55,17 @@ var shadowsocksArchMappings = map[string]binman.ArchMapping{
 		"darwin/amd64": "x86_64-apple-darwin",
 		"darwin/arm64": "aarch64-apple-darwin",
 	},
+}
+
+// shadowsocksSHA256 are the hashes of the v1.25.0 archives. shadowsocks-rust
+// is the one project here that is not net2share's: with these, a release
+// replaced after the version was chosen is refused, even with new checksums.
+// They change with PinnedVersion; see docs/DEVELOPMENT.md.
+var shadowsocksSHA256 = map[string]string{
+	"linux/amd64":  "8439bf43c324b0fc273e663d0b1f8926fd8f666cbd1e0fd59b35096f0e778e92",
+	"linux/arm64":  "2c24915b56a05effdab5898848bacfbcb625bc277b18febafc7a3aa45f87f3b0",
+	"darwin/amd64": "f4d7e8d9e3fe905c5c4a28e05593f2bcbd247e1618454c7996b81d951556282a",
+	"darwin/arm64": "58e0caf0cc9266c4ea226f38aa20fb28c1be12efc87a73cf5903197867555208",
 }
 
 // releaseArchMappings names architectures as net2share's own releases do:
@@ -101,6 +113,7 @@ var DefaultBinaries = map[BinaryType]BinaryDef{
 		URLPattern:    "https://github.com/shadowsocks/shadowsocks-rust/releases/download/{version}/shadowsocks-{version}.{ssarch}.tar.xz",
 		ChecksumURL:   "https://github.com/shadowsocks/shadowsocks-rust/releases/download/{version}/shadowsocks-{version}.{ssarch}.tar.xz.sha256",
 		PinnedVersion: "v1.25.0",
+		SHA256:        shadowsocksSHA256,
 		Archive:       true,
 		Platforms: map[string][]string{
 			"linux":  {"amd64", "arm64"},
@@ -159,6 +172,7 @@ var DefaultBinaries = map[BinaryType]BinaryDef{
 		URLPattern:    "https://github.com/shadowsocks/shadowsocks-rust/releases/download/{version}/shadowsocks-{version}.{ssarch}.tar.xz",
 		ChecksumURL:   "https://github.com/shadowsocks/shadowsocks-rust/releases/download/{version}/shadowsocks-{version}.{ssarch}.tar.xz.sha256",
 		PinnedVersion: "v1.25.0",
+		SHA256:        shadowsocksSHA256,
 		Archive:       true,
 		Platforms: map[string][]string{
 			"linux":  {"amd64", "arm64"},
@@ -230,6 +244,7 @@ func toBinmanDef(def BinaryDef) binman.BinaryDef {
 		PinnedVersion: def.PinnedVersion,
 		ArchiveType:   archiveType,
 		ChecksumURL:   def.ChecksumURL,
+		SHA256:        def.SHA256,
 		Platforms:     def.Platforms,
 		ArchMappings:  def.archMappings,
 	}
