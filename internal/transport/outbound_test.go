@@ -3,7 +3,6 @@ package transport
 import (
 	"encoding/json"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 
@@ -26,8 +25,8 @@ func TestBlockPrivate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if on := ss.Shadowsocks.BlockPrivate; slices.Contains(r.wants, "dnstm-socks") != on {
-			t.Errorf("wants %v with block_private %v", r.wants, on)
+		if on := ss.Shadowsocks.BlockPrivate; (r.proxyAddr == socks.Address) != on {
+			t.Errorf("proxy address %q with block_private %v", r.proxyAddr, on)
 		}
 		var m map[string]any
 		if err := json.Unmarshal(r.configFile, &m); err != nil {
@@ -82,6 +81,18 @@ func TestCheckSSServerVersion(t *testing.T) {
 	for out, ok := range map[string]bool{"shadowsocks 1.25.0\n": true, "shadowsocks 1.26.1": true, "shadowsocks 1.24.0\n": false, "": false} {
 		if err := checkSSServerVersion("/x", out); (err == nil) != ok {
 			t.Errorf("%q: %v", strings.TrimSpace(out), err)
+		}
+	}
+}
+
+func TestParseBind(t *testing.T) {
+	b, err := parseBind([]byte(`{"server": "192.0.2.1", "server_port": 53, "password": "x"}`))
+	if err != nil || b.BindHost != "192.0.2.1" || b.BindPort != 53 {
+		t.Errorf("got %+v, %v", b, err)
+	}
+	for _, bad := range []string{`{}`, `{"server": "192.0.2.1"}`, `not json`} {
+		if _, err := parseBind([]byte(bad)); err == nil {
+			t.Errorf("%s accepted", bad)
 		}
 	}
 }

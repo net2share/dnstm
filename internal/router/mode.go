@@ -165,17 +165,7 @@ func (r *Router) switchToMultiMode() error {
 			return fmt.Errorf("failed to create DNS router service: %w", err)
 		}
 	}
-	// Tunnels first, then the DNS router that forwards to them.
-	var errs []error
-	for _, tunnel := range r.tunnels {
-		if err := tunnel.Start(); err != nil {
-			errs = append(errs, fmt.Errorf("failed to start tunnel %s: %w", tunnel.Tag, err))
-		}
-	}
-	if err := r.dnsrouter.Start(); err != nil {
-		errs = append(errs, fmt.Errorf("failed to start DNS router: %w", err))
-	}
-	return errors.Join(errs...)
+	return r.startTunnelsAndDNSRouter() // all are enabled above
 }
 
 // SwitchActiveTunnel makes tag the active tunnel in single mode. Switching to

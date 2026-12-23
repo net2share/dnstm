@@ -100,19 +100,31 @@ func (r *Router) startMultiMode() error {
 		return err
 	}
 
-	// Start all enabled tunnels first, then the DNS router. One broken tunnel
-	// must not keep the others or the router down.
+	return r.startTunnelsAndDNSRouter()
+}
+
+// startTunnelsAndDNSRouter starts all enabled tunnels and the DNS router that
+// forwards to them. One broken tunnel must not keep the others or the router
+// down. Tunnels that need the SOCKS proxy come after the router: without the
+// proxy, each takes seconds to fail.
+func (r *Router) startTunnelsAndDNSRouter() error {
 	var errs []error
-	for _, tunnel := range r.tunnels {
-		if tunnel.Config.IsEnabled() {
+	start := func(needProxy bool) {
+		for _, tunnel := range r.tunnels {
+			b := r.config.GetBackendByTag(tunnel.Config.Backend)
+			if !tunnel.Config.IsEnabled() || (b != nil && b.BlocksPrivate()) != needProxy {
+				continue
+			}
 			if err := tunnel.Start(); err != nil {
 				errs = append(errs, fmt.Errorf("failed to start tunnel %s: %w", tunnel.Tag, err))
 			}
 		}
 	}
+	start(false)
 	if err := r.dnsrouter.Start(); err != nil {
 		errs = append(errs, fmt.Errorf("failed to start DNS router: %w", err))
 	}
+	start(true)
 	return errors.Join(errs...)
 }
 

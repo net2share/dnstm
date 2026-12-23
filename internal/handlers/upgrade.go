@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/system"
+	"github.com/net2share/dnstm/internal/transport"
 	"github.com/net2share/dnstm/internal/updater"
 )
 
@@ -37,6 +39,58 @@ var upgradeSteps = []upgradeStep{
 	{"run the services the mode runs", matchServicesToMode},
 	{"replace microsocks with the built-in SOCKS proxy", replaceMicrosocks},
 	{"record the binaries older versions installed", recordOlderBinaries},
+	{"have tunnels with block_private wait for the SOCKS proxy", gateProxiedTunnels},
+}
+
+// gateProxiedTunnels rewrites the units of the tunnels that connect out
+// through the SOCKS proxy, which v0.8.0 let run while another program held
+// the proxy's port, and restarts the running ones.
+func gateProxiedTunnels(out UpgradeOutput) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	var errs []error
+	var restarted []string
+	for i := range cfg.Tunnels {
+		t := &cfg.Tunnels[i]
+		b, unit := cfg.GetBackendByTag(t.Backend), router.GetServiceName(t.Tag)
+		if b == nil || !b.BlocksPrivate() || !service.IsServiceInstalled(unit) {
+			continue
+		}
+		before, _ := os.ReadFile(service.GetServicePath(unit))
+		// Keep the address it listens on: its clients may use one that
+		// dnstm would not choose now.
+		bind, err := transport.GeneratedBind(t)
+		if err == nil {
+			bind.Proxy = cfg.GetBackendByTag(config.BuiltinSocksTag)
+			err = writeTunnelUnit(t, b, bind)
+		} else { // no usable config file: it cannot run as it is
+			err = createTunnelService(cfg, t, b, tunnelServiceMode(cfg, t))
+		}
+		if err != nil { // the others still get theirs
+			errs = append(errs, fmt.Errorf("tunnel %s: %w", t.Tag, err))
+			continue
+		}
+		// Unchanged when the step runs again after it failed for another.
+		after, err := os.ReadFile(service.GetServicePath(unit))
+		if (err == nil && bytes.Equal(before, after)) || !service.IsServiceRunning(unit) {
+			continue
+		}
+		restarted = append(restarted, unit)
+		// Without the proxy it does not start, and systemd keeps trying.
+		if err := service.RestartService(unit); err != nil {
+			out.Info(fmt.Sprintf("tunnel %s did not start: %v", t.Tag, err))
+		}
+	}
+	if len(restarted) == 0 {
+		return errors.Join(errs...)
+	}
+	out.Status("Restarted the Shadowsocks tunnels with block_private: they now run only while the SOCKS proxy does")
+	if err := checkRunning(restarted); err != nil {
+		out.Info(err.Error())
+	}
+	return errors.Join(errs...)
 }
 
 // recordOlderBinaries lists in versions.json the binaries on disk that are

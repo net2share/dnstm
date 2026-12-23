@@ -4,12 +4,16 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/netip"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/ratelog"
+	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/socks"
 	"github.com/spf13/cobra"
 )
@@ -29,9 +33,33 @@ destinations on this server and in private and special-purpose ranges.`,
 	RunE: runSocksServe,
 }
 
+// proxyWait is how long a tunnel's start waits for the proxy, which systemd
+// starts just before it. systemd retries a tunnel whose check fails. It must
+// end well before systemd restarts a proxy that cannot start: that restarts
+// the tunnel too (PartOf=), and a 'systemctl start' of it would never return.
+const proxyWait = service.RestartDelay - 2*time.Second
+
+var socksCheckCmd = &cobra.Command{
+	Use:   "check <address>",
+	Args:  cobra.ExactArgs(1),
+	Short: "Check that the built-in SOCKS5 proxy listens",
+	Long: `Wait until the built-in SOCKS5 proxy listens on the address, and fail if it
+does not, or if a program of another user does. It runs as the proxy's user,
+before a tunnel that connects out through that address starts.`,
+	RunE: runSocksCheck,
+}
+
 func init() {
 	rootCmd.AddCommand(socksCmd)
-	socksCmd.AddCommand(socksServeCmd)
+	socksCmd.AddCommand(socksServeCmd, socksCheckCmd)
+}
+
+func runSocksCheck(cmd *cobra.Command, args []string) error {
+	addr, err := netip.ParseAddrPort(args[0])
+	if err != nil {
+		return err
+	}
+	return proxy.WaitListening(addr, os.Geteuid(), proxyWait)
 }
 
 func runSocksServe(cmd *cobra.Command, args []string) error {
