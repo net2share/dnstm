@@ -1,5 +1,76 @@
 # Changelog
 
+## [0.8.0](https://github.com/net2share/dnstm/compare/v0.7.1...v0.8.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* refuse options and values that have no effect ([#158](https://github.com/net2share/dnstm/issues/158))
+* **share:** clients must read the dnst-url-spec format (net2share/dnstc#12)
+
+### Features
+
+* **binary:** check Shadowsocks downloads against built-in hashes ([#159](https://github.com/net2share/dnstm/issues/159)) ([7d8de9a](https://github.com/net2share/dnstm/commit/7d8de9a7c02f8564d911a0b86b37517f0615382c))
+* **install:** add --redownload to replace broken binaries ([#160](https://github.com/net2share/dnstm/issues/160)) ([c4d0f96](https://github.com/net2share/dnstm/commit/c4d0f9672488a2df7d05aff51c646186e0884947))
+* keep updates within the major version ([#145](https://github.com/net2share/dnstm/issues/145)) ([d078ac0](https://github.com/net2share/dnstm/commit/d078ac0f41c932a603a69eb3e2a1468aadcfca55))
+* refuse options and values that have no effect ([#158](https://github.com/net2share/dnstm/issues/158)) ([feef8a3](https://github.com/net2share/dnstm/commit/feef8a368e575b1d3656566a64e17074cb289842))
+* **shadowsocks:** keep clients of new backends off the server's private addresses ([#156](https://github.com/net2share/dnstm/issues/156)) ([ab869b5](https://github.com/net2share/dnstm/commit/ab869b5d2eb79cfc32cce6b0d41ff37d7745856a))
+* **share:** emit dnst:// URLs per dnst-url-spec v1.0 ([#114](https://github.com/net2share/dnstm/issues/114)) ([74350e5](https://github.com/net2share/dnstm/commit/74350e54bc05426b3362ffe90ee001d3d6b982f3))
+* **socks:** replace microsocks with a built-in SOCKS5 proxy ([#97](https://github.com/net2share/dnstm/issues/97)) ([f519070](https://github.com/net2share/dnstm/commit/f5190709ba145b63a81454e701671cac502e0852))
+* **tui:** ask for VayDNS advanced options on request when adding a tunnel ([#141](https://github.com/net2share/dnstm/issues/141)) ([0800059](https://github.com/net2share/dnstm/commit/08000593214f7d32c2d6791d8458f9a23b0673be))
+
+
+### Bug Fixes
+
+* **backend:** only the socks and ssh backends are built in, not every backend of their types ([#123](https://github.com/net2share/dnstm/issues/123)) ([31ca51f](https://github.com/net2share/dnstm/commit/31ca51f747475c7162c1fe6444873ef9e9a64ad0))
+* **binary:** pin dnstt to v1.20260501.0 with checksums ([#116](https://github.com/net2share/dnstm/issues/116)) ([cabef64](https://github.com/net2share/dnstm/commit/cabef64eb26a842160355abff72c80d44f148641))
+* **build:** add CGO_ENABLED=0 for static binaries ([9e1ec7f](https://github.com/net2share/dnstm/commit/9e1ec7fe972ff96362930e50667d19a40041c9c2))
+* **cli:** accept true/false after a boolean flag; reject unknown help topics ([#119](https://github.com/net2share/dnstm/issues/119)) ([3727c3d](https://github.com/net2share/dnstm/commit/3727c3d0733888055e85559ec9bc3ac3a609df66))
+* **cli:** keep the mode on reinstall, compare domains ignoring case, quieter errors ([#100](https://github.com/net2share/dnstm/issues/100)) ([00fccd4](https://github.com/net2share/dnstm/commit/00fccd48cdafb1b79062f5621fe5796f867e0a8b))
+* **cli:** match -t and --backend tags ignoring case ([#134](https://github.com/net2share/dnstm/issues/134)) ([d4738d6](https://github.com/net2share/dnstm/commit/d4738d6a0ef8f0a0cf22008472d11c2ee0bf2df2))
+* **cli:** reject unknown subcommands and unexpected arguments ([#112](https://github.com/net2share/dnstm/issues/112)) ([68afbd8](https://github.com/net2share/dnstm/commit/68afbd827ba7d014149da554af8bd51927f02dad))
+* **cli:** run read-only and teardown commands when a transport binary is missing ([#128](https://github.com/net2share/dnstm/issues/128)) ([0dc42c3](https://github.com/net2share/dnstm/commit/0dc42c3ecf61130d84e5eced5cb737119ba8b90e))
+* **config:** preserve tunnel keys and roll back failed config load ([#90](https://github.com/net2share/dnstm/issues/90)) ([7080aa1](https://github.com/net2share/dnstm/commit/7080aa18678b7761cbbc9d77eb66728699bef68c))
+* **config:** validate every config write and tunnel add up front ([#92](https://github.com/net2share/dnstm/issues/92)) ([98baefb](https://github.com/net2share/dnstm/commit/98baefbc6136e37de11ad3b53e11dee11fb0b0d0))
+* **config:** warn about unknown keys and reject key files services cannot read ([#108](https://github.com/net2share/dnstm/issues/108)) ([c507bd2](https://github.com/net2share/dnstm/commit/c507bd2213273c5107a8eb5ed693de636b0b1670))
+* **deps:** bump golang.org/x/crypto to v0.62.0 ([#101](https://github.com/net2share/dnstm/issues/101)) ([f732b77](https://github.com/net2share/dnstm/commit/f732b771a5c2e2f9bd813a0ccd4b764fe2a18aae))
+* **deps:** bump vaydns to v0.2.8, slipstream to v2026.04.22.1 and shadowsocks-rust to v1.25.0 ([#99](https://github.com/net2share/dnstm/issues/99)) ([bccfb4f](https://github.com/net2share/dnstm/commit/bccfb4f29cd82722ffd80ea3d18aca74e5a097d5))
+* **dnsrouter:** bound per-query state and route by longest suffix ([#94](https://github.com/net2share/dnstm/issues/94)) ([54ee5d7](https://github.com/net2share/dnstm/commit/54ee5d7c8662537c8f0152f2aeb69f2abfb11e71))
+* finish a change when the session drops, and write files in one step ([#150](https://github.com/net2share/dnstm/issues/150)) ([fc0d525](https://github.com/net2share/dnstm/commit/fc0d52576c58950a5e1ffdddecbed9705c44e917))
+* **install:** finish an install that was never set up ([#147](https://github.com/net2share/dnstm/issues/147)) ([a8ca365](https://github.com/net2share/dnstm/commit/a8ca36514e8eb3b718938722da8fa73583065797))
+* **install:** finish failed installs and record only what is on disk ([#110](https://github.com/net2share/dnstm/issues/110)) ([78d6df2](https://github.com/net2share/dnstm/commit/78d6df2e24e9095350629c537ad98d8d62ff1a72))
+* **install:** warn when the SOCKS proxy does not stay running ([#151](https://github.com/net2share/dnstm/issues/151)) ([37741f3](https://github.com/net2share/dnstm/commit/37741f3e39cd2ffd3070f68e338d32c2837701e0))
+* **keys:** keep keys other tunnels use, refuse FIFOs and mismatched cert pairs ([#117](https://github.com/net2share/dnstm/issues/117)) ([5887de8](https://github.com/net2share/dnstm/commit/5887de8ad7b51cda36e140f7fd85fca137f1f6b0))
+* **menu:** scroll logs and long menus, and check answers where they are typed ([#149](https://github.com/net2share/dnstm/issues/149)) ([ce594b0](https://github.com/net2share/dnstm/commit/ce594b0db22b9985a5b8b6f567cdec18d7b44398))
+* **menu:** show the full menu while a transport binary is missing ([#138](https://github.com/net2share/dnstm/issues/138)) ([357f3bb](https://github.com/net2share/dnstm/commit/357f3bb7d6a26fc6f002c13bd5d2abcfcaed86ea))
+* **network:** count CGNAT addresses as private when picking the external IP ([#113](https://github.com/net2share/dnstm/issues/113)) ([4fc1fe5](https://github.com/net2share/dnstm/commit/4fc1fe57b6ac79e8369282fd12b456bce5cbf711))
+* **network:** stop flushing NAT chains; enable the DNS router at boot ([#93](https://github.com/net2share/dnstm/issues/93)) ([9fee08f](https://github.com/net2share/dnstm/commit/9fee08fdbcda1a4fa918be642c01ccc3a466af9c))
+* **platforms:** support 386 and armv7 where builds exist ([#98](https://github.com/net2share/dnstm/issues/98)) ([b382b4d](https://github.com/net2share/dnstm/commit/b382b4d1495a6fb0c8f123dc67b437e44c56dc58))
+* replace linked tunnel files, and refuse values that cannot work ([#152](https://github.com/net2share/dnstm/issues/152)) ([2e7ace9](https://github.com/net2share/dnstm/commit/2e7ace9180430f97cbe61a61a408b3bd7be2e639))
+* **router:** follow the server's address in single mode ([#153](https://github.com/net2share/dnstm/issues/153)) ([4a11a2b](https://github.com/net2share/dnstm/commit/4a11a2b4a05db6678d3dbdcec18f52b5e572fcc2))
+* **router:** make switch, mode change and start transactional ([#95](https://github.com/net2share/dnstm/issues/95)) ([4e1d91c](https://github.com/net2share/dnstm/commit/4e1d91cb41b3b3199e954d7a7e0fa7628dd080ff))
+* **router:** plan every unit before a mode or tunnel switch stops anything ([#132](https://github.com/net2share/dnstm/issues/132)) ([40c1d25](https://github.com/net2share/dnstm/commit/40c1d253d8171e856720fee082b8f54a0c173134))
+* **router:** start, stop and list tunnels in config order ([#115](https://github.com/net2share/dnstm/issues/115)) ([a22b313](https://github.com/net2share/dnstm/commit/a22b3133e990a67b42c3fffce6641a4bfc6d65d0))
+* run commands that change the server one at a time ([#139](https://github.com/net2share/dnstm/issues/139)) ([4359a7f](https://github.com/net2share/dnstm/commit/4359a7f1d96cf630101a56e8cf466a7e130fa83f))
+* **service:** quote unit command lines and validate unit-bound fields ([#91](https://github.com/net2share/dnstm/issues/91)) ([44b06ef](https://github.com/net2share/dnstm/commit/44b06ef45bf1dceeaf79896ed636a05b908ae13b))
+* **share:** bound the SSH credential check and tell an unreachable server from refused credentials ([#120](https://github.com/net2share/dnstm/issues/120)) ([eef9020](https://github.com/net2share/dnstm/commit/eef902080353a32c37eb9b8b736de3a7e4d29607))
+* **share:** check a password and a key together when both are given ([#136](https://github.com/net2share/dnstm/issues/136)) ([114d58c](https://github.com/net2share/dnstm/commit/114d58cc0b702982e062754d6662cfd3850ed1a7))
+* start the DNS router when adding or starting a tunnel in multi mode ([#143](https://github.com/net2share/dnstm/issues/143)) ([7f4724e](https://github.com/net2share/dnstm/commit/7f4724e077da0b5c0f25f4be64a0b7ebdd4b682e))
+* **status:** show port 53 for the active tunnel in single mode ([#124](https://github.com/net2share/dnstm/issues/124)) ([9ba4322](https://github.com/net2share/dnstm/commit/9ba4322c8a9b47a37a564dfa92ea4c8165b90ca6))
+* **system:** give the dnstm user its own group; build a unit before replacing it ([#125](https://github.com/net2share/dnstm/issues/125)) ([49a455b](https://github.com/net2share/dnstm/commit/49a455b61cb96493e4c66183d0d336e7b9002e60))
+* **tui:** cancel tunnel add on esc; correct router switch hints and confirm titles ([#122](https://github.com/net2share/dnstm/issues/122)) ([1ba3b6a](https://github.com/net2share/dnstm/commit/1ba3b6adf67e44fb80f788d4a6c9571706c87a9e))
+* **tui:** mask passwords and keep messages readable ([#107](https://github.com/net2share/dnstm/issues/107)) ([4bc75ca](https://github.com/net2share/dnstm/commit/4bc75ca2dc12e7999a13f4a2779118dd0ab14c6e))
+* **tunnel:** hide the SOCKS password in tunnel status ([#135](https://github.com/net2share/dnstm/issues/135)) ([2e0a20e](https://github.com/net2share/dnstm/commit/2e0a20ed4b2b6f1a7e856f24631790b3f0de4644))
+* **tunnel:** report a tunnel that does not stay running after start ([#118](https://github.com/net2share/dnstm/issues/118)) ([43490b4](https://github.com/net2share/dnstm/commit/43490b4dbec064530fd78254baf3d1dc09070845))
+* **tunnel:** stop crash-looping tunnels and refresh routes on remove ([#105](https://github.com/net2share/dnstm/issues/105)) ([60053ce](https://github.com/net2share/dnstm/commit/60053ce2a79b3348b2acf9f80aa1ddca06072d89))
+* **uninstall:** keep binaries and firewall rules dnstm did not add ([#155](https://github.com/net2share/dnstm/issues/155)) ([4976f63](https://github.com/net2share/dnstm/commit/4976f63737cbdc351cb61fcc938906ea8b873248))
+* **uninstall:** remove every unit without a config and report failures ([#111](https://github.com/net2share/dnstm/issues/111)) ([02f69a0](https://github.com/net2share/dnstm/commit/02f69a05ee480e416d8e7cbf6f71028dabe56933))
+* **update:** exit non-zero when the check fails and nothing else was found ([#133](https://github.com/net2share/dnstm/issues/133)) ([97220d2](https://github.com/net2share/dnstm/commit/97220d2a1703f341c2279be58aa3d50ce547f055))
+* **update:** refuse --self with --binaries; report a failed check ([#121](https://github.com/net2share/dnstm/issues/121)) ([031e917](https://github.com/net2share/dnstm/commit/031e917a2e72840a3aa9bf405c0a36ca478c7f66))
+* **update:** verify downloads and replace binaries in place ([#96](https://github.com/net2share/dnstm/issues/96)) ([cffb251](https://github.com/net2share/dnstm/commit/cffb251b2719a477fd49562afa4a0ca5cb36a34d))
+* **upgrade:** give the dnstm user its group; make services match the mode ([#131](https://github.com/net2share/dnstm/issues/131)) ([aa817ac](https://github.com/net2share/dnstm/commit/aa817acfb25bdcc030989c9201ff9fed747cd835))
+* warn when an older dnstm runs on a newer server ([#154](https://github.com/net2share/dnstm/issues/154)) ([c45ef1f](https://github.com/net2share/dnstm/commit/c45ef1fcae4b43879e254ecd71acbbac2659e15f))
+
 ## [0.7.1](https://github.com/net2share/dnstm/compare/v0.7.0...v0.7.1) (2026-04-02)
 
 
