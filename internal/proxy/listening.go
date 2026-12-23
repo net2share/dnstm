@@ -17,8 +17,9 @@ import (
 var socketTables = []string{"/proc/net/tcp", "/proc/net/tcp6"}
 
 // WaitListening waits until a process of user uid listens on addr, for at
-// most timeout. It fails at once if another user's process does. Connecting to addr would not tell the proxy from another
-// program: any SOCKS proxy may accept its login.
+// most timeout. It fails at once if another user's process does. Connecting
+// to addr would not tell the proxy from another program: any SOCKS proxy may
+// accept its login.
 func WaitListening(addr netip.AddrPort, uid int, timeout time.Duration) error {
 	addr = netip.AddrPortFrom(addr.Addr().Unmap(), addr.Port())
 	for deadline := time.Now().Add(timeout); ; time.Sleep(100 * time.Millisecond) {

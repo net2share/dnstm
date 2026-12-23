@@ -369,7 +369,8 @@ func streamLines(r io.Reader, fn func(string)) {
 }
 
 // checkRestarted checks the services an update restarted. With the SOCKS
-// proxy among them, that includes the running tunnels that need it.
+// proxy among them, that includes the running tunnels that need it. It stops
+// none that wait for the proxy: they start by themselves once it runs.
 func checkRestarted(names []string) error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -382,5 +383,5 @@ func checkRestarted(names []string) error {
 			}
 		}
 	}
-	return checkTunnels(cfg, names)
+	return checkRunning(names)
 }

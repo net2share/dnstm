@@ -236,7 +236,11 @@ func startTunnel(cfg *config.Config, tunnel *router.Tunnel) error {
 	}
 	err := start()
 	if names := []string{tunnel.ServiceName}; err != nil && len(proxiedTunnels(cfg, names)) > 0 {
-		return errors.Join(err, checkTunnels(cfg, names))
+		down := checkTunnels(cfg, names)
+		if down == nil { // a retry worked: the port became free
+			return nil
+		}
+		return errors.Join(err, down)
 	}
 	return err
 }

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,6 +50,7 @@ func gateProxiedTunnels(out UpgradeOutput) error {
 	if err != nil {
 		return err
 	}
+	var errs []error
 	var restarted []string
 	for i := range cfg.Tunnels {
 		t := &cfg.Tunnels[i]
@@ -56,6 +58,7 @@ func gateProxiedTunnels(out UpgradeOutput) error {
 		if b == nil || !b.BlocksPrivate() || !service.IsServiceInstalled(unit) {
 			continue
 		}
+		before, _ := os.ReadFile(service.GetServicePath(unit))
 		// Keep the address it listens on: its clients may use one that
 		// dnstm would not choose now.
 		bind, err := transport.GeneratedBind(t)
@@ -65,10 +68,13 @@ func gateProxiedTunnels(out UpgradeOutput) error {
 		} else { // no usable config file: it cannot run as it is
 			err = createTunnelService(cfg, t, b, tunnelServiceMode(cfg, t))
 		}
-		if err != nil {
-			return fmt.Errorf("tunnel %s: %w", t.Tag, err)
+		if err != nil { // the others still get theirs
+			errs = append(errs, fmt.Errorf("tunnel %s: %w", t.Tag, err))
+			continue
 		}
-		if !service.IsServiceRunning(unit) {
+		// Unchanged when the step runs again after it failed for another.
+		after, err := os.ReadFile(service.GetServicePath(unit))
+		if (err == nil && bytes.Equal(before, after)) || !service.IsServiceRunning(unit) {
 			continue
 		}
 		restarted = append(restarted, unit)
@@ -78,13 +84,13 @@ func gateProxiedTunnels(out UpgradeOutput) error {
 		}
 	}
 	if len(restarted) == 0 {
-		return nil
+		return errors.Join(errs...)
 	}
 	out.Status("Restarted the Shadowsocks tunnels with block_private: they now run only while the SOCKS proxy does")
 	if err := checkRunning(restarted); err != nil {
 		out.Info(err.Error())
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // recordOlderBinaries lists in versions.json the binaries on disk that are
