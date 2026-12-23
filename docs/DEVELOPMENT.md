@@ -23,13 +23,18 @@ BinarySlipstreamServer: {
 
 The update system compares installed versions (from `/etc/dnstm/versions.json`) against these pinned versions. Only dnstm's own version is checked via GitHub API.
 
+### Checksums
+
+Every download is checked against a SHA-256. For net2share's own binaries it comes from the same release, which catches a damaged download. shadowsocks-rust is a third party, so the hashes of its pinned version are in the code: a release whose files are replaced later is refused, even if its checksum files are replaced too. A binary named by a `DNSTM_*_PATH` variable is used as it is, whatever its version and hash.
+
 ### Updating Binary Versions
 
 To update a transport binary version:
 
 1. Update the `PinnedVersion` in `internal/binary/binary.go`
-2. Update the test expectations in `internal/binary/binary_test.go` if URL patterns changed
-3. Release a new dnstm version
+2. For shadowsocks-rust, also update `shadowsocksSHA256` there, with the SHA-256 of each platform's archive. Download the archives and compare their hashes with the published `.sha256` files
+3. Update the test expectations in `internal/binary/binary_test.go` if URL patterns changed
+4. Release a new dnstm version
 
 Users running `dnstm update` will then receive the new binary versions. When `dnstm update` updates dnstm itself (without `--self`), it runs the new version's `apply-upgrades` and then its `update --binaries --force`, so the new pins apply in the same run. Older dnstm binaries call these two commands, so every release must keep them working.
 

@@ -177,3 +177,24 @@ func TestServerBinariesArePinned(t *testing.T) {
 		t.Error("dnstt-server has no checksum URL")
 	}
 }
+
+// Every platform of a third-party binary needs a hash, or it cannot be
+// installed there.
+func TestShadowsocksSHA256(t *testing.T) {
+	for _, bt := range []BinaryType{BinarySSServer, BinarySSLocal} {
+		def := toBinmanDef(DefaultBinaries[bt])
+		if def.PinnedVersion != "v1.25.0" {
+			t.Errorf("%s is now %s: update shadowsocksSHA256 and this test", bt, def.PinnedVersion)
+		}
+		seen := map[string]bool{}
+		for goos, arches := range def.Platforms {
+			for _, arch := range arches {
+				hash := def.SHA256[goos+"/"+arch]
+				if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(hash) || seen[hash] {
+					t.Errorf("%s on %s/%s: hash %q", bt, goos, arch, hash)
+				}
+				seen[hash] = true
+			}
+		}
+	}
+}
