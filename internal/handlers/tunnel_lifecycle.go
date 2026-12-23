@@ -85,7 +85,7 @@ func HandleTunnelStart(ctx *actions.Context) error {
 		ctx.Output.Info("Starting tunnel...")
 	}
 	followAddress(ctx, cfg)
-	if err := startTunnel(tunnel); err != nil {
+	if err := startTunnel(cfg, tunnel); err != nil {
 		restoreEnabled(ctx, tunnelCfg, cfg, wasEnabled)
 		return failProgress(ctx, fmt.Errorf("failed to %s tunnel: %w", verb, err))
 	}
@@ -204,7 +204,7 @@ func HandleTunnelRestart(ctx *actions.Context) error {
 	if tag == cfg.Route.Active {
 		followAddress(ctx, cfg)
 	}
-	if err := tunnel.Restart(); err != nil {
+	if err := startTunnel(cfg, tunnel); err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to restart tunnel: %w", err))
 	}
 	ctx.Output.Info("Checking that it stays running...")
@@ -227,12 +227,18 @@ func followAddress(ctx *actions.Context, cfg *config.Config) {
 }
 
 // startTunnel starts (or restarts) the tunnel; Start and Restart also enable
-// its unit.
-func startTunnel(tunnel *router.Tunnel) error {
+// its unit. A tunnel that needs the SOCKS proxy does not start without it:
+// checkTunnels says so, and stops systemd's retries.
+func startTunnel(cfg *config.Config, tunnel *router.Tunnel) error {
+	start := tunnel.Start
 	if tunnel.IsRunning() {
-		return tunnel.Restart()
+		start = tunnel.Restart
 	}
-	return tunnel.Start()
+	err := start()
+	if names := []string{tunnel.ServiceName}; err != nil && len(proxiedTunnels(cfg, names)) > 0 {
+		return errors.Join(err, checkTunnels(cfg, names))
+	}
+	return err
 }
 
 // startRouterAndCheck follows a successful startTunnel. In multi mode a tunnel is

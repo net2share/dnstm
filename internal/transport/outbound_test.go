@@ -3,7 +3,6 @@ package transport
 import (
 	"encoding/json"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 
@@ -26,8 +25,8 @@ func TestBlockPrivate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if on := ss.Shadowsocks.BlockPrivate; slices.Contains(r.wants, "dnstm-socks") != on {
-			t.Errorf("wants %v with block_private %v", r.wants, on)
+		if on := ss.Shadowsocks.BlockPrivate; r.needsProxy != on {
+			t.Errorf("needsProxy %v with block_private %v", r.needsProxy, on)
 		}
 		var m map[string]any
 		if err := json.Unmarshal(r.configFile, &m); err != nil {

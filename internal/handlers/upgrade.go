@@ -37,6 +37,44 @@ var upgradeSteps = []upgradeStep{
 	{"run the services the mode runs", matchServicesToMode},
 	{"replace microsocks with the built-in SOCKS proxy", replaceMicrosocks},
 	{"record the binaries older versions installed", recordOlderBinaries},
+	{"have tunnels with block_private wait for the SOCKS proxy", gateProxiedTunnels},
+}
+
+// gateProxiedTunnels rewrites the units of the tunnels that connect out
+// through the SOCKS proxy, which v0.8.0 let run while another program held
+// the proxy's port, and restarts the running ones.
+func gateProxiedTunnels(out UpgradeOutput) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	var restarted []string
+	for i := range cfg.Tunnels {
+		t := &cfg.Tunnels[i]
+		b, unit := cfg.GetBackendByTag(t.Backend), router.GetServiceName(t.Tag)
+		if b == nil || !b.BlocksPrivate() || !service.IsServiceInstalled(unit) {
+			continue
+		}
+		if err := createTunnelService(cfg, t, b, tunnelServiceMode(cfg, t)); err != nil {
+			return fmt.Errorf("tunnel %s: %w", t.Tag, err)
+		}
+		if !service.IsServiceRunning(unit) {
+			continue
+		}
+		restarted = append(restarted, unit)
+		// Without the proxy it does not start, and systemd keeps trying.
+		if err := service.RestartService(unit); err != nil {
+			out.Info(fmt.Sprintf("tunnel %s did not start: %v", t.Tag, err))
+		}
+	}
+	if len(restarted) == 0 {
+		return nil
+	}
+	out.Status("Restarted the Shadowsocks tunnels with block_private: they now run only while the SOCKS proxy does")
+	if err := checkRunning(restarted); err != nil {
+		out.Info(err.Error())
+	}
+	return nil
 }
 
 // recordOlderBinaries lists in versions.json the binaries on disk that are

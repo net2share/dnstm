@@ -188,7 +188,7 @@ func privateDestinations(s *config.ShadowsocksConfig) string {
 	case !s.BlockPrivate:
 		return "allowed"
 	case !service.IsServiceActive(proxy.ServiceName):
-		return "not enforced: the SOCKS proxy (" + proxy.ServiceName + ") is not running"
+		return "refused; the tunnels wait for the SOCKS proxy (" + proxy.ServiceName + "), which is not running"
 	}
 	return "refused"
 }

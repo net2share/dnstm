@@ -22,8 +22,13 @@ type ServiceConfig struct {
 	// InaccessiblePaths are hidden from the service; missing ones are ignored.
 	InaccessiblePaths []string
 	BindToPrivileged  bool // Whether service needs CAP_NET_BIND_SERVICE
-	// Wants lists dnstm services that are started with this one.
-	Wants []string
+	// PartOf lists dnstm services this one needs: they are started before
+	// it, and it is stopped and restarted with them. That includes systemd's
+	// own restart of one that crashed.
+	PartOf []string
+	// StartCheck, if set, is a command that must succeed before each start
+	// (executable path and arguments). systemd keeps retrying the start.
+	StartCheck []string
 }
 
 // GetServicePath returns the systemd service file path for a service name.

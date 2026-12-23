@@ -64,7 +64,7 @@ type TunnelBuildResult struct {
 	ConfigDir    string
 	ReadPaths    []string
 	BindToPort53 bool
-	wants        []string // units to start with the tunnel
+	needsProxy   bool // it connects out through the built-in SOCKS proxy
 	// configFile, if set, is written to GeneratedConfigFile in ConfigDir.
 	configFile []byte
 }
@@ -79,7 +79,12 @@ func (r *TunnelBuildResult) CreateService(serviceName string) error {
 		Command:          r.Command,
 		ReadOnlyPaths:    r.ReadPaths,
 		BindToPrivileged: r.BindToPort53,
-		Wants:            r.wants,
+	}
+	if r.needsProxy {
+		// Another program on the proxy's port may let clients reach what
+		// the proxy refuses, so the tunnel runs only once the proxy does.
+		cfg.PartOf = []string{proxy.ServiceName}
+		cfg.StartCheck = []string{binary.DnstmPath, "socks", "check"}
 	}
 	return service.CreateGenericService(cfg)
 }
@@ -242,7 +247,7 @@ func planSlipstreamShadowsocks(tunnel *config.TunnelConfig, backend *config.Back
 		if ssConfig[outboundProxyKey], err = blockPrivate(opts.Proxy, ssserver); err != nil {
 			return nil, err
 		}
-		result.wants = []string{proxy.ServiceName}
+		result.needsProxy = true
 	}
 	data, err := json.MarshalIndent(ssConfig, "", "    ")
 	if err != nil {

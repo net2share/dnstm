@@ -619,7 +619,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 		ctx.Output.Success(fmt.Sprintf("Tunnel '%s' created (not active)", tunnelCfg.Tag))
 	} else {
 		// Start the tunnel (and the DNS router in multi mode)
-		err := startTunnel(tunnel)
+		err := startTunnel(cfg, tunnel)
 		if err == nil {
 			err = startRouterAndCheck(ctx, cfg, tunnel)
 		}

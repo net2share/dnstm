@@ -167,23 +167,35 @@ func renderUnit(cfg *ServiceConfig) (string, error) {
 	}
 
 	wants := "network-online.target"
-	for _, name := range cfg.Wants {
-		if err := checkSingleLine("Wants", name); err != nil {
+	var unitExtra, startCheck string
+	for _, name := range cfg.PartOf {
+		if err := checkSingleLine("PartOf", name); err != nil {
 			return "", fmt.Errorf("service %s: %w", cfg.Name, err)
 		}
 		wants += " " + name + ".service"
+		unitExtra += "PartOf=" + name + ".service\n"
+	}
+	if len(cfg.StartCheck) > 0 {
+		line, err := ExecLine(cfg.StartCheck)
+		if err != nil {
+			return "", fmt.Errorf("service %s: %w", cfg.Name, err)
+		}
+		startCheck = "ExecStartPre=" + line + "\n"
+		// Never give up: restarts that come with a PartOf= service count
+		// towards the limit too.
+		unitExtra += "StartLimitIntervalSec=0\n"
 	}
 
 	return fmt.Sprintf(`[Unit]
 Description=%[1]s
 After=%[2]s
 Wants=%[2]s
-
+%[8]s
 [Service]
 Type=simple
 User=%[3]s
 Group=%[4]s
-ExecStart=%[5]s
+%[9]sExecStart=%[5]s
 Restart=always
 RestartSec=5
 StandardOutput=journal
@@ -204,5 +216,5 @@ LockPersonality=yes
 
 [Install]
 WantedBy=multi-user.target
-`, escapeSpecifiers(cfg.Description), wants, cfg.User, cfg.Group, execStart, paths.String(), caps), nil
+`, escapeSpecifiers(cfg.Description), wants, cfg.User, cfg.Group, execStart, paths.String(), caps, unitExtra, startCheck), nil
 }
