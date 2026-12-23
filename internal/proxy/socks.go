@@ -35,12 +35,14 @@ func CreateService() error {
 	})
 }
 
-// Start enables and starts the proxy. A failure to enable is a warning.
+// Start enables and starts the proxy. A failure to enable is a warning. It
+// restarts the unit, since starting one that waits for its next automatic
+// restart takes effect only when that comes.
 func Start() error {
 	if err := service.EnableService(ServiceName); err != nil {
 		notice.Warnf("could not enable %s at boot: %v", ServiceName, err)
 	}
-	return service.StartService(ServiceName)
+	return Restart()
 }
 
 // Restart restarts the proxy, so it rereads the config.
