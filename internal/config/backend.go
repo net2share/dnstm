@@ -1,6 +1,11 @@
 package config
 
-import "os"
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+)
 
 // BackendType defines the type of backend.
 type BackendType string
@@ -31,6 +36,20 @@ type SocksConfig struct {
 type ShadowsocksConfig struct {
 	Method   string `json:"method,omitempty"`
 	Password string `json:"password"`
+	// BlockPrivate has the tunnels connect out through the built-in SOCKS
+	// proxy, which refuses destinations on the server and in private ranges.
+	// 'backend add' sets it; backends from before it have it off.
+	BlockPrivate bool `json:"block_private,omitempty"`
+}
+
+// ProxyLogin returns the login ssserver uses at the built-in SOCKS proxy,
+// which accepts it besides User and Password. It is derived from those, as
+// ssserver takes a login only in a URL, without decoding it, so it cannot
+// carry every password.
+func (a *SocksConfig) ProxyLogin() (user, password string) {
+	mac := hmac.New(sha256.New, []byte(a.Password))
+	mac.Write([]byte("dnstm shadowsocks\x00" + a.User))
+	return "shadowsocks", hex.EncodeToString(mac.Sum(nil))
 }
 
 // IsBuiltinSocks reports whether b is the built-in SOCKS backend, served by

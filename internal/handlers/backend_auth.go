@@ -1,11 +1,15 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/proxy"
+	"github.com/net2share/dnstm/internal/router"
+	"github.com/net2share/dnstm/internal/service"
+	"github.com/net2share/dnstm/internal/transport"
 )
 
 func init() {
@@ -57,10 +61,37 @@ func HandleBackendAuth(ctx *actions.Context) error {
 		}
 	}
 
+	if backend.IsBuiltinSocks() {
+		if err := updateProxyUsers(cfg, backend); err != nil {
+			return fmt.Errorf("saved, but not every Shadowsocks tunnel uses the new login: %w", err)
+		}
+	}
+
 	if disable {
 		ctx.Output.Success("SOCKS5 authentication disabled")
 	} else {
 		ctx.Output.Success(fmt.Sprintf("SOCKS5 authentication enabled (user: %s)", backend.Socks.User))
 	}
 	return nil
+}
+
+// updateProxyUsers gives the Shadowsocks tunnels that connect out through
+// the SOCKS proxy its current login, and restarts the running ones.
+func updateProxyUsers(cfg *config.Config, socks *config.BackendConfig) error {
+	var errs []error
+	for i := range cfg.Tunnels {
+		t := &cfg.Tunnels[i]
+		b := cfg.GetBackendByTag(t.Backend)
+		if b == nil || b.Shadowsocks == nil {
+			continue
+		}
+		changed, err := transport.UpdateOutboundProxy(t, socks)
+		if name := router.GetServiceName(t.Tag); err == nil && changed && service.IsServiceRunning(name) {
+			err = service.RestartService(name)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("tunnel '%s': %w", t.Tag, err))
+		}
+	}
+	return errors.Join(errs...)
 }

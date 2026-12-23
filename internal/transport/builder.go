@@ -11,6 +11,7 @@ import (
 	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/fsutil"
+	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/system"
 )
@@ -44,6 +45,9 @@ const GeneratedConfigFile = "config.json"
 type BuildOptions struct {
 	BindHost string // "127.0.0.1" for multi mode, or external IP for single mode
 	BindPort int    // 53 for single mode, cfg.Port for multi mode
+	// Proxy is the built-in SOCKS backend, for a Shadowsocks backend with
+	// BlockPrivate.
+	Proxy *config.BackendConfig
 }
 
 // Builder builds command lines for transport instances.
@@ -60,6 +64,7 @@ type TunnelBuildResult struct {
 	ConfigDir    string
 	ReadPaths    []string
 	BindToPort53 bool
+	wants        []string // units to start with the tunnel
 	// configFile, if set, is written to GeneratedConfigFile in ConfigDir.
 	configFile []byte
 }
@@ -74,6 +79,7 @@ func (r *TunnelBuildResult) CreateService(serviceName string) error {
 		Command:          r.Command,
 		ReadOnlyPaths:    r.ReadPaths,
 		BindToPrivileged: r.BindToPort53,
+		Wants:            r.wants,
 	}
 	return service.CreateGenericService(cfg)
 }
@@ -231,6 +237,15 @@ func planSlipstreamShadowsocks(tunnel *config.TunnelConfig, backend *config.Back
 		"plugin":      plugin,
 		"plugin_opts": pluginOpts,
 		"plugin_mode": "tcp_only",
+	}
+	if backend.Shadowsocks.BlockPrivate {
+		if ssConfig[outboundProxyKey], err = proxyURL(opts.Proxy); err != nil {
+			return nil, err
+		}
+		if err := checkOutboundProxy(ssserver); err != nil {
+			return nil, err
+		}
+		result.wants = []string{proxy.ServiceName}
 	}
 	data, err := json.MarshalIndent(ssConfig, "", "    ")
 	if err != nil {

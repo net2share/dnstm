@@ -298,7 +298,7 @@ func planTunnels(cfg *config.Config) (map[string]*tunnelPlan, error) {
 			}
 		}
 
-		bind, err := sg.GetBindOptions(t, tunnelServiceMode(cfg, t))
+		bind, err := sg.GetBindOptions(cfg, t, tunnelServiceMode(cfg, t))
 		if err != nil {
 			return nil, fmt.Errorf("tunnel '%s': %w", t.Tag, err)
 		}

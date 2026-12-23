@@ -58,6 +58,7 @@ func runSocksServe(cmd *cobra.Command, args []string) error {
 	auth := "off"
 	if b.HasSocksAuth() {
 		s.User, s.Password = b.Socks.User, b.Socks.Password
+		s.User2, s.Password2 = b.Socks.ProxyLogin()
 		auth = "on"
 	}
 

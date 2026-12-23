@@ -28,7 +28,8 @@
       "type": "shadowsocks",
       "shadowsocks": {
         "password": "generated-password",
-        "method": "aes-256-gcm"
+        "method": "aes-256-gcm",
+        "block_private": true
       }
     }
   ],
@@ -110,10 +111,13 @@ Use Shadowsocks encryption (Slipstream only, via SIP003 plugin).
   "type": "shadowsocks",
   "shadowsocks": {
     "password": "your-password",
-    "method": "aes-256-gcm"
+    "method": "aes-256-gcm",
+    "block_private": true
   }
 }
 ```
+
+With `block_private`, the tunnels connect out through the built-in SOCKS proxy, which refuses destinations on the server and in private ranges (see above). `dnstm backend add` sets it. Without it, as in backends from before v0.8.0, clients can reach services on the server that listen only on loopback. To change it for an existing backend, export the config, edit it and load it with `dnstm config load`; clients need no change. It needs ssserver 1.25.0 or newer and the `dnstm-socks` service, which starts with the tunnel. After editing the SOCKS credentials in the config file by hand, load it with `dnstm config load` too: the tunnels use a login derived from them.
 
 Supported methods:
 

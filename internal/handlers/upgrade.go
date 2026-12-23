@@ -381,7 +381,7 @@ func applyRenames(out UpgradeOutput, cfg *config.Config, plan []tunnelRename) er
 		if backend == nil {
 			return actions.BackendNotFoundError(t.Backend)
 		}
-		if err := createTunnelService(t, backend, tunnelServiceMode(cfg, t)); err != nil {
+		if err := createTunnelService(cfg, t, backend, tunnelServiceMode(cfg, t)); err != nil {
 			return fmt.Errorf("tunnel %s: %w", r.New, err)
 		}
 		unit := router.GetServiceName(r.New)

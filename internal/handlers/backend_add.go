@@ -78,8 +78,9 @@ func HandleBackendAdd(ctx *actions.Context) error {
 		}
 
 		backend.Shadowsocks = &config.ShadowsocksConfig{
-			Password: password,
-			Method:   method,
+			Password:     password,
+			Method:       method,
+			BlockPrivate: true,
 		}
 
 	default:
