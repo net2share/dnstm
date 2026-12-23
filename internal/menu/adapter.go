@@ -1,6 +1,7 @@
 package menu
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -15,7 +16,7 @@ import (
 func isInfoViewAction(actionID string) bool {
 	switch actionID {
 	// Info views
-	case actions.ActionRouterStatus, actions.ActionTunnelStatus, actions.ActionTunnelShare,
+	case actions.ActionRouterStatus, actions.ActionRouterLogs, actions.ActionTunnelLogs, actions.ActionTunnelStatus, actions.ActionTunnelShare,
 		actions.ActionBackendStatus, actions.ActionBackendAvailable, actions.ActionBackendAdd:
 		return true
 	// Progress views
@@ -182,6 +183,11 @@ func RunAction(actionID string) error {
 	return runHandler(action, ctx)
 }
 
+// errReplaced refuses a change from a menu that is older than the installed
+// dnstm. It is not ErrRestartRequired, which ends the menu without a word
+// because the update has shown its own result.
+var errReplaced = errors.New(actions.ErrRestartRequired.Error())
+
 // runHandler runs the action. A signal held while it changed services takes
 // effect as soon as it has reported its result, not when the menu is left.
 // It checks the binaries again: one can go while the action asks for input.
@@ -198,6 +204,9 @@ func runHandler(action *actions.Action, ctx *actions.Context) error {
 		// Released at the first screen that waits for the user, who may walk
 		// away from it; the change is done by then.
 		defer handlers.HoldLock(unlock)()
+		if handlers.ReplacedSinceStart() {
+			return errReplaced
+		}
 		// The menu read the config before the lock: read it again. One that
 		// cannot be read is left to the handler, as on the command line:
 		// uninstall works without it.
@@ -217,9 +226,10 @@ func runHandler(action *actions.Action, ctx *actions.Context) error {
 }
 
 // requireBinaries refuses an action that needs every transport binary while
-// one is missing, as the CLI does.
+// one is missing, as the CLI does. Router mode needs them only to change the
+// mode, which is all the menu uses it for.
 func requireBinaries(action *actions.Action, ctx *actions.Context) error {
-	if !action.RequiresInstalled {
+	if !action.RequiresInstalled && action.ID != actions.ActionRouterMode {
 		return nil
 	}
 	return handlers.CheckRequirements(ctx, true, false)

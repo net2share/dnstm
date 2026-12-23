@@ -558,7 +558,10 @@ func runBackendManageMenu(tag string) error {
 		}
 
 		if choice == "auth" {
-			if err := runBackendAuthMenu(tag, backend); err != nil && err != errCancelled {
+			switch err := runBackendAuthMenu(tag, backend); {
+			case err == nil:
+				tui.WaitForEnter()
+			case err != errCancelled:
 				_ = tui.ShowMessage(tui.AppMessage{Type: "error", Message: err.Error()})
 			}
 			continue

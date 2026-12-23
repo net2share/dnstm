@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/router"
@@ -39,6 +40,18 @@ func HandleTunnelLogs(ctx *actions.Context) error {
 		return fmt.Errorf("failed to get logs: %w", err)
 	}
 
-	ctx.Output.Println(logs)
+	showLogs(ctx, "Logs: "+tag, logs)
 	return nil
+}
+
+// showLogs prints logs, or in the menu shows them in a view that scrolls and
+// starts at the newest line.
+func showLogs(ctx *actions.Context, title, logs string) {
+	if !ctx.IsInteractive {
+		ctx.Output.Println(logs)
+		return
+	}
+	ctx.Output.BeginProgress(title)
+	ctx.Output.Println(strings.TrimRight(logs, "\n"))
+	ctx.Output.EndProgress()
 }
