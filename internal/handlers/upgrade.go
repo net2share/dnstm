@@ -47,6 +47,7 @@ type upgradeStep struct {
 type UpgradeOutput interface {
 	Status(msg string)
 	Info(msg string)
+	Warning(msg string)
 }
 
 // NoteWriter is an UpgradeOutput that writes plain lines, so upgrade notes
@@ -56,8 +57,9 @@ type NoteWriter struct {
 	Wrote bool
 }
 
-func (n *NoteWriter) Status(msg string) { n.Wrote = true; fmt.Fprintln(n.W, "• "+msg) }
-func (n *NoteWriter) Info(msg string)   { n.Wrote = true; fmt.Fprintln(n.W, "ℹ "+msg) }
+func (n *NoteWriter) Status(msg string)  { n.Wrote = true; fmt.Fprintln(n.W, "• "+msg) }
+func (n *NoteWriter) Info(msg string)    { n.Wrote = true; fmt.Fprintln(n.W, "ℹ "+msg) }
+func (n *NoteWriter) Warning(msg string) { n.Wrote = true; fmt.Fprintln(n.W, "⚠ "+msg) }
 
 // upgradeStatePath records how many upgrade steps have run. A server set up
 // before upgrade steps existed has none.
@@ -70,14 +72,24 @@ type upgradeState struct {
 // RunPendingUpgrades runs the upgrade steps this server has not run yet. It
 // does nothing unless dnstm is installed, this is root, and this binary is
 // the installed one: the steps set up services that run it. Signals are held
-// while steps run; RaiseHeldSignal delivers one afterwards.
+// while steps run; RaiseHeldSignal delivers one afterwards. It warns when a
+// newer dnstm has run steps this one does not have, whatever binary this is.
 func RunPendingUpgrades(out UpgradeOutput) error {
-	if os.Geteuid() != 0 || !config.ConfigExists() || !isInstalledBinary() {
+	if os.Geteuid() != 0 || !config.ConfigExists() {
 		return nil
 	}
 	// Checked before the lock, so commands run while the menu changes
 	// something do not wait for it.
-	if applied, err := upgradesApplied(); err != nil || applied >= len(upgradeSteps) {
+	applied, err := upgradesApplied()
+	if err == nil && applied > len(upgradeSteps) {
+		// It counts steps, so only a release that adds one is noticed: a
+		// release that adds config fields should add a step too.
+		out.Warning("A newer dnstm has set up this server. This version drops the settings it does not know when it changes the config. To install the latest: dnstm update --force")
+	}
+	if !isInstalledBinary() {
+		return nil
+	}
+	if err != nil || applied >= len(upgradeSteps) {
 		return err
 	}
 	// Another dnstm may be upgrading, or changing the server: wait for it.
@@ -89,7 +101,7 @@ func RunPendingUpgrades(out UpgradeOutput) error {
 	}
 	defer unlock()
 
-	applied, err := upgradesApplied()
+	applied, err = upgradesApplied()
 	if err != nil || applied >= len(upgradeSteps) {
 		return err
 	}
