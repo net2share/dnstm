@@ -306,7 +306,7 @@ The update process:
 - Compares installed transport binaries with the versions dnstm pins and installs newer ones the same way, each verified against its release's checksums. After updating itself, dnstm has the new version do this, so the new release's pins apply; a binary missing from disk is installed too
 - Services keep running while files download; each new file replaces the old one in a single step, and only running services that use an updated binary are restarted
 - A failed download or checksum leaves the installed binary and its services untouched
-- After installing a new sshtun-user, update (and install) runs `sshtun-user configure --refresh`. On a server where sshtun-user configured sshd, this applies its new sshd rules, reloads sshd, repairs users left in both tunnel groups and replaces the fail2ban jail of versions up to v0.3.7, which never worked, unless it was edited or fail2ban is turned off. IPs are then banned for an hour after 5 failed SSH logins in 10 minutes. If it fails, update keeps the new binary, reports the error and exits non-zero
+- After installing a new sshtun-user, update (and install) runs `sshtun-user configure --refresh`. On a server where sshtun-user configured sshd, this applies its new sshd rules, reloads sshd, repairs users left in both tunnel groups and replaces the fail2ban jail of versions up to v0.3.7, which never worked, unless it was edited or fail2ban is turned off. IPs are then banned after 5 failed SSH logins in 10 minutes: for an hour, longer for repeat offenders. If it fails, update keeps the new binary, reports the error and exits non-zero
 
 ## Uninstall
 
