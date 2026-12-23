@@ -112,7 +112,7 @@ var DefaultBinaries = map[BinaryType]BinaryDef{
 		EnvVar:        "DNSTM_SSHTUN_USER_PATH",
 		URLPattern:    "https://github.com/net2share/sshtun-user/releases/download/{version}/sshtun-user-linux-{rarch}",
 		ChecksumURL:   "https://github.com/net2share/sshtun-user/releases/download/{version}/SHA256SUMS",
-		PinnedVersion: "v0.3.7",
+		PinnedVersion: "v0.3.8",
 		Platforms: map[string][]string{
 			"linux": {"amd64", "arm64", "386", "arm"},
 		},

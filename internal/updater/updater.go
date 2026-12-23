@@ -196,7 +196,7 @@ func InstallBinaryUpdates(updates []BinaryUpdate, statusFn StatusFunc) (affected
 }
 
 // RefreshSSHTunUser has the sshtun-user dnstm just installed bring the sshd
-// configuration and users it set up to its own version, as its installer
+// configuration, users and fail2ban jail it set up to its own version, as its installer
 // does after an update. On a server where sshtun-user never configured sshd
 // it changes nothing.
 func RefreshSSHTunUser(statusFn StatusFunc) error {
@@ -220,7 +220,7 @@ func RefreshSSHTunUser(statusFn StatusFunc) error {
 		}
 	}
 	if runErr != nil {
-		return fmt.Errorf("sshtun-user was updated, but could not bring its sshd configuration up to date (%v); fix the cause, then run 'sshtun-user configure --refresh'", runErr)
+		return fmt.Errorf("sshtun-user was updated, but could not bring what it set up (sshd, users, fail2ban) up to date (%v); fix the cause its output gives, then run 'sshtun-user configure --refresh'", runErr)
 	}
 	return nil
 }
