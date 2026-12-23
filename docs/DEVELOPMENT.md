@@ -150,7 +150,6 @@ func TestSlipstream_LocalMode(t *testing.T) {
     // Test connectivity
     err := env.TestSOCKSProxy(
         "127.0.0.1:"+itoa(clientPort),
-        "https://httpbin.org/ip",
     )
     if err != nil {
         t.Errorf("SOCKS test failed: %v", err)

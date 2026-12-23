@@ -48,13 +48,13 @@ func TestDNSTT_LocalMode(t *testing.T) {
 		"127.0.0.1:"+itoa(socksPort),
 	)
 	if err := dnsttServerCmd.Start(); err != nil {
-		t.Skipf("failed to start dnstt-server: %v", err)
+		t.Fatalf("failed to start dnstt-server: %v", err)
 	}
 	env.Processes = append(env.Processes, dnsttServerCmd)
 
 	// Wait for dnstt-server to start (DNS servers listen on UDP)
 	if err := env.WaitForUDPPort(dnsPort, 5*time.Second); err != nil {
-		t.Skipf("dnstt-server failed to start: %v", err)
+		t.Fatalf("dnstt-server failed to start: %v", err)
 	}
 
 	// Allocate port for dnstt-client
@@ -73,20 +73,20 @@ func TestDNSTT_LocalMode(t *testing.T) {
 		"127.0.0.1:"+itoa(clientPort),
 	)
 	if err := dnsttClientCmd.Start(); err != nil {
-		t.Skipf("failed to start dnstt-client: %v", err)
+		t.Fatalf("failed to start dnstt-client: %v", err)
 	}
 	env.Processes = append(env.Processes, dnsttClientCmd)
 
 	// Wait for dnstt-client to start
 	if err := env.WaitForPort(clientPort, 10*time.Second); err != nil {
-		t.Skipf("dnstt-client failed to start (DNS may not be configured): %v", err)
+		t.Fatalf("dnstt-client failed to start: %v", err)
 	}
 
 	t.Log("DNSTT tunnel established successfully")
 
-	// Test connectivity through the tunnel
-	// This would require a more complex setup with actual DNS resolution
-	// For now, just verify the processes started
+	if err := env.TestSOCKSProxy("127.0.0.1:" + itoa(clientPort)); err != nil {
+		t.Errorf("SOCKS proxy test failed: %v", err)
+	}
 }
 
 func itoa(i int) string {

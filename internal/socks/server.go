@@ -89,9 +89,9 @@ type Server struct {
 	// destination. It should rate-limit; nil discards.
 	Logf func(kind, format string, args ...any)
 
-	// allowed decides whether a destination may be dialled; nil means
-	// Allowed. Tests override it to reach loopback servers.
-	allowed func(netip.Addr) bool
+	// AllowDest decides whether a destination may be dialled; nil means
+	// Allowed. Only tests set it, to reach loopback servers.
+	AllowDest func(netip.Addr) bool
 
 	mu          sync.Mutex
 	ctx         context.Context // cancelled by Close, ending pending dials
@@ -394,7 +394,7 @@ func readRequest(c net.Conn) (host, port string, err error) {
 // dial connects to host:port, refusing disallowed addresses whether given
 // directly or resolved from a name.
 func (s *Server) dial(host, port string) (net.Conn, error) {
-	allowed := s.allowed
+	allowed := s.AllowDest
 	if allowed == nil {
 		allowed = Allowed
 	}

@@ -22,9 +22,11 @@ func TestMain(m *testing.M) {
 		fmt.Fprintf(os.Stderr, "  DNSTM_TEST_DNSTT_CLIENT_PATH\n")
 		fmt.Fprintf(os.Stderr, "  DNSTM_TEST_SLIPSTREAM_CLIENT_PATH\n")
 		fmt.Fprintf(os.Stderr, "  DNSTM_TEST_SSLOCAL_PATH\n")
+		fmt.Fprintf(os.Stderr, "  DNSTM_TEST_VAYDNS_CLIENT_PATH\n")
 		fmt.Fprintf(os.Stderr, "  DNSTM_DNSTT_SERVER_PATH\n")
 		fmt.Fprintf(os.Stderr, "  DNSTM_SLIPSTREAM_SERVER_PATH\n")
 		fmt.Fprintf(os.Stderr, "  DNSTM_SSSERVER_PATH\n")
+		fmt.Fprintf(os.Stderr, "  DNSTM_VAYDNS_SERVER_PATH\n")
 		os.Exit(1)
 	}
 

@@ -2,9 +2,8 @@ name: CI
 
 on:
   push:
-    branches: ['**']
-  pull_request:
     branches: [main]
+  pull_request:
 
 permissions:
   contents: read
@@ -51,45 +50,4 @@ jobs:
           retention-days: 90
 
   test:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Go
-        uses: actions/setup-go@v7
-        with:
-          go-version: stable
-
-      - name: Format
-        run: |
-          unformatted=$(gofmt -l .)
-          if [ -n "$unformatted" ]; then echo "$unformatted"; exit 1; fi
-
-      - name: Vet
-        run: go vet ./...
-
-      - name: Staticcheck
-        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
-
-      - name: Dead code
-        run: |
-          dead=$(go run golang.org/x/tools/cmd/deadcode@v0.54.0 -test ./...)
-          if [ -n "$dead" ]; then echo "$dead"; exit 1; fi
-
-      - name: Vulnerabilities
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
-
-      - name: Shellcheck
-        run: shellcheck install.sh scripts/*.sh
-
-      - name: Unit tests
-        shell: bash # with pipefail
-        run: go list ./... | grep -v /tests/ | xargs go test -race
-
-      - name: Unit tests (linux/386, fewer transports)
-        run: GOARCH=386 go test ./internal/...
-
-      # Downloads the tunnel binaries and needs the internet.
-      - name: End-to-end tests
-        run: go test -v ./tests/...
+    uses: ./.github/workflows/test.yml
