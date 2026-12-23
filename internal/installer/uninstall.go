@@ -61,7 +61,10 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 	output.Step(3, totalSteps, "Removing SOCKS proxy service...")
 	proxyErr := stopThenRemove(proxy.ServiceName, proxy.Remove)
 	// Older versions leave microsocks on servers not yet upgraded.
-	manifest, _ := updater.LoadManifest()
+	manifest, manifestErr := updater.LoadManifest()
+	if manifestErr != nil {
+		output.Warning(fmt.Sprintf("%s is unreadable, so no binary is removed: %v", updater.GetManifestPath(), manifestErr))
+	}
 	listed := manifest != nil && manifest.GetVersion("microsocks") != ""
 	if proxy.MicrosocksIsOurs() || listed && !proxy.MicrosocksInstalled() {
 		proxyErr = errors.Join(proxyErr, proxy.RemoveMicrosocks())
@@ -70,8 +73,7 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 	}
 	report("SOCKS proxy service removed", "SOCKS proxy service", proxyErr)
 
-	// The configuration goes last: it says what dnstm added, also to a
-	// second run after a failure.
+	// The configuration goes last, as it says what dnstm added.
 	var kept []string
 	output.Step(4, totalSteps, "Removing firewall rules...")
 	unmarked, err := network.RemovePort53Rules()
@@ -97,7 +99,7 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 	report("User removed", "dnstm user", system.RemoveDnstmUser())
 
 	output.Step(7, totalSteps, "Removing configuration directory...")
-	report("Configuration removed", "configuration", os.RemoveAll(config.ConfigDir))
+	report("Configuration removed", "configuration", removeConfig(config.ConfigDir, err != nil || len(binErrs) > 0))
 
 	if len(kept) > 0 {
 		output.Info("Kept, as dnstm has no record of adding them. To remove them, if nothing else needs them:")
@@ -123,6 +125,25 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 		output.Println()
 	}
 	return nil
+}
+
+// removeConfig removes dir. With keepRecords, what says which binaries and
+// firewall rules are dnstm's stays, for a second run after a failure.
+func removeConfig(dir string, keepRecords bool) error {
+	if !keepRecords {
+		return os.RemoveAll(dir)
+	}
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	errs := []error{err}
+	for _, e := range entries {
+		if e.Name() != updater.VersionManifestFile && e.Name() != network.FirewalldMarksFile {
+			errs = append(errs, os.RemoveAll(filepath.Join(dir, e.Name())))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // removeTunnelUnits stops and removes every dnstm unit except the DNS router

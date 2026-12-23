@@ -404,6 +404,7 @@ func TestRemoveKeepsUnmarkedRules(t *testing.T) {
 	}{
 		{"ufw, ours", "ufw", fakeUFW, "ufw.rules", "ufw allow 22/tcp\n", "ufw allow 22/tcp\n", nil},
 		{"ufw, admin's", "ufw", fakeUFW, "ufw.rules", "ufw allow 53/udp comment 'bind9'\n", "ufw allow 53/udp comment 'bind9'\n", []string{"ufw delete allow 53/udp"}},
+		{"ufw, admin's limit", "ufw", fakeUFW, "ufw.rules", "ufw limit 53/udp\n", "ufw limit 53/udp\n", []string{"ufw delete limit 53/udp"}},
 		{"ufw, no comment", "ufw", fakeUFW, "ufw.rules", "ufw allow 53/tcp\n", "ufw allow 53/tcp\n", []string{"ufw delete allow 53/tcp"}},
 		{"firewalld, ours", "firewall-cmd", fakeFirewalld, "firewalld.ports", "22/tcp\n", "22/tcp\n", nil},
 		{"firewalld, admin's", "firewall-cmd", fakeFirewalld, "firewalld.ports", "53/udp\n", "53/udp\n", []string{"firewall-cmd --remove-port=53/udp", "firewall-cmd --permanent --remove-port=53/udp"}},
@@ -430,8 +431,8 @@ func TestRemoveKeepsUnmarkedRules(t *testing.T) {
 	}
 
 	dir := iptablesHost(t)
-	write(dir, "iptables.rules", "INPUT -p udp --dport 53 -j ACCEPT\n")
-	if kept, err := RemovePort53Rules(); err != nil || !slices.Equal(kept, []string{"iptables -D INPUT -p udp --dport 53 -j ACCEPT"}) {
+	write(dir, "iptables.rules", "INPUT -p udp -m udp --dport 53 -j ACCEPT\nINPUT -p udp -m udp --dport 53 -j ACCEPT\nINPUT -s 10.0.0.1 -p udp --dport 53 -j ACCEPT\n")
+	if kept, err := RemovePort53Rules(); err != nil || !slices.Equal(kept, []string{"iptables -D INPUT -p udp --dport 53 -j ACCEPT", "iptables -D INPUT -p udp --dport 53 -j ACCEPT", "netfilter-persistent save"}) {
 		t.Errorf("iptables: kept %q, %v", kept, err)
 	}
 }

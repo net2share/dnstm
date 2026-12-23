@@ -340,7 +340,7 @@ Directory permissions:
 
 ## Firewall Rules
 
-dnstm opens port 53 (UDP and TCP) in the active firewall on install, on every router start (in multi mode also when a tunnel is added or started) and on mode switches. A rule that is already there is left as it is. Uninstall removes the rules dnstm added and prints the commands for any others on port 53. It adds nothing else: no NAT rules and no firewall reloads.
+dnstm opens port 53 (UDP and TCP) in the active firewall on install, on every router start (in multi mode also when a tunnel is added or started) and on mode switches. A rule that already opens the port to everyone is left as it is. Uninstall removes the rules dnstm added and prints the commands for other such rules. It adds nothing else: no NAT rules and no firewall reloads.
 
 ### UFW
 

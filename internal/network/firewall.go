@@ -115,20 +115,22 @@ func RemovePort53Rules() (unmarked []string, err error) {
 // port53 are the ports to open, as ufw and firewalld write them.
 var port53 = []string{"53/udp", "53/tcp"}
 
-// ufwRule returns the "ufw allow" rule for port as 'ufw show added' prints
-// it, without its comment, and the comment.
-func ufwRule(port string) (comment string, found bool, err error) {
+// ufwRule returns the rule that opens port (allow or limit) as 'ufw show
+// added' prints it, without "ufw" and its comment, and the comment. rule is
+// empty if there is none.
+func ufwRule(port string) (rule, comment string, err error) {
 	out, err := syscmd.Command("ufw", "show", "added").Output()
 	if err != nil {
-		return "", false, fmt.Errorf("ufw show added: %w", err)
+		return "", "", fmt.Errorf("ufw show added: %w", err)
 	}
 	for _, line := range strings.Split(string(out), "\n") {
 		rule, comment, _ := strings.Cut(strings.TrimSpace(line), " comment ")
-		if rule == "ufw allow "+port {
-			return strings.Trim(comment, "'"), true, nil
+		if f := strings.Fields(rule); len(f) >= 3 && (f[1] == "allow" || f[1] == "limit") &&
+			(len(f) == 3 || len(f) == 4 && strings.HasPrefix(f[2], "log")) && f[len(f)-1] == port {
+			return strings.Join(f[1:], " "), strings.Trim(comment, "'"), nil
 		}
 	}
-	return "", false, nil
+	return "", "", nil
 }
 
 // allowUFW adds the rules that are missing. An existing one is left alone:
@@ -136,10 +138,10 @@ func ufwRule(port string) (comment string, found bool, err error) {
 func allowUFW() error {
 	var errs []error
 	for _, port := range port53 {
-		switch _, found, err := ufwRule(port); {
+		switch rule, _, err := ufwRule(port); {
 		case err != nil: // open it, though uninstall will not know it
 			errs = append(errs, run("ufw", "allow", port))
-		case !found:
+		case rule == "":
 			errs = append(errs, run("ufw", "allow", port, "comment", ruleComment))
 		}
 	}
@@ -149,20 +151,24 @@ func allowUFW() error {
 func removeUFW() (unmarked []string, err error) {
 	var errs []error
 	for _, port := range port53 {
-		comment, found, _ := ufwRule(port)
+		rule, comment, err := ufwRule(port)
 		switch {
-		case found && comment == ruleComment:
+		case err != nil:
+			errs = append(errs, err)
+		case rule != "" && comment == ruleComment:
 			errs = append(errs, run("ufw", "delete", "allow", port))
-		case found:
-			unmarked = append(unmarked, "ufw delete allow "+port)
+		case rule != "":
+			unmarked = append(unmarked, "ufw delete "+rule)
 		}
 	}
 	return unmarked, errors.Join(errs...)
 }
 
-// firewalldMarks lists the ports dnstm added to firewalld, which has no
-// comments, one per line.
-var firewalldMarks = filepath.Join(config.ConfigDir, "firewalld-ports")
+// FirewalldMarksFile, in the config directory, lists the ports dnstm added
+// to firewalld, which has no comments, one per line.
+const FirewalldMarksFile = "firewalld-ports"
+
+var firewalldMarks = filepath.Join(config.ConfigDir, FirewalldMarksFile)
 
 func markedFirewalld() []string {
 	data, _ := os.ReadFile(firewalldMarks)
@@ -170,8 +176,17 @@ func markedFirewalld() []string {
 }
 
 // firewalldHas reports whether port is in firewalld's permanent config.
-func firewalldHas(port string) bool {
-	return syscmd.Command("firewall-cmd", "--permanent", "--query-port="+port).Run() == nil
+// firewall-cmd exits 1 if it is not.
+func firewalldHas(port string) (bool, error) {
+	err := syscmd.Command("firewall-cmd", "--permanent", "--query-port="+port).Run()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("firewall-cmd --query-port=%s: %w", port, err)
+	}
+	return true, nil
 }
 
 // allowFirewalld opens the ports, and records those that were not open.
@@ -181,7 +196,10 @@ func allowFirewalld() error {
 	var args []string
 	for _, port := range port53 {
 		args = append(args, "--add-port="+port)
-		if !slices.Contains(marks, port) && !firewalldHas(port) {
+		if slices.Contains(marks, port) {
+			continue
+		}
+		if open, err := firewalldHas(port); err == nil && !open {
 			marks = append(marks, port)
 		}
 	}
@@ -206,7 +224,8 @@ func removeFirewalld() (unmarked []string, err error) {
 	var errs []error
 	marks := markedFirewalld()
 	for _, port := range port53 {
-		if !firewalldHas(port) {
+		if open, err := firewalldHas(port); !open {
+			errs = append(errs, err)
 			continue
 		}
 		if !slices.Contains(marks, port) {
@@ -220,18 +239,28 @@ func removeFirewalld() (unmarked []string, err error) {
 }
 
 // unmarkedIptables returns the commands that remove the rules for port 53
-// that have no comment.
+// that have no comment. Versions before the comment added a pair on every
+// router start, so each copy has its own command.
 func unmarkedIptables() []string {
 	var cmds []string
 	for _, bin := range []string{"iptables", "ip6tables"} {
 		if _, err := exec.LookPath(bin); err != nil {
 			continue
 		}
-		for _, proto := range []string{"udp", "tcp"} {
-			rule := []string{"INPUT", "-p", proto, "--dport", "53", "-j", "ACCEPT"}
-			if found, err := hasRule(bin, rule); err == nil && found {
-				cmds = append(cmds, bin+" -D "+strings.Join(rule, " "))
+		out, err := syscmd.Command(bin, append(lockWait, "-S", "INPUT")...).Output()
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(out), "\n") {
+			rule := strings.NewReplacer(" -m udp", "", " -m tcp", "").Replace(strings.TrimSpace(line))
+			if rule == "-A INPUT -p udp --dport 53 -j ACCEPT" || rule == "-A INPUT -p tcp --dport 53 -j ACCEPT" {
+				cmds = append(cmds, bin+" -D"+strings.TrimPrefix(rule, "-A"))
 			}
+		}
+	}
+	if len(cmds) > 0 {
+		if _, err := exec.LookPath("netfilter-persistent"); err == nil {
+			cmds = append(cmds, "netfilter-persistent save")
 		}
 	}
 	return cmds
