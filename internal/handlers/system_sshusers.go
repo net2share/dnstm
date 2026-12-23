@@ -10,6 +10,7 @@ import (
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/transport"
 	"github.com/net2share/go-corelib/tui"
+	"golang.org/x/term"
 )
 
 func init() {
@@ -34,11 +35,18 @@ func HandleSSHUsers(ctx *actions.Context) error {
 		// rather than ignored: sshtun-user would inherit that.
 		ints := make(chan os.Signal, 1)
 		signal.Notify(ints, os.Interrupt)
-		defer signal.Stop(ints)
+		// Put back afterwards: killed, sshtun-user leaves the terminal raw.
+		stdin := int(os.Stdin.Fd())
+		state, stateErr := term.GetState(stdin)
 		// Not syscmd: it needs the terminal, so dnstm's process group.
 		cmd := exec.Command(binary)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-		if err := cmd.Run(); err != nil {
+		err := cmd.Run()
+		signal.Stop(ints)
+		if stateErr == nil {
+			_ = term.Restore(stdin, state)
+		}
+		if err != nil {
 			tui.WaitForEnter() // before the menu covers what it printed
 			return fmt.Errorf("sshtun-user: %w", err)
 		}

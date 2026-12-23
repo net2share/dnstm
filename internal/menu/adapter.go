@@ -1,6 +1,7 @@
 package menu
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -182,6 +183,11 @@ func RunAction(actionID string) error {
 	return runHandler(action, ctx)
 }
 
+// errReplaced refuses a change from a menu that is older than the installed
+// dnstm. It is not ErrRestartRequired, which ends the menu without a word
+// because the update has shown its own result.
+var errReplaced = errors.New(actions.ErrRestartRequired.Error())
+
 // runHandler runs the action. A signal held while it changed services takes
 // effect as soon as it has reported its result, not when the menu is left.
 // It checks the binaries again: one can go while the action asks for input.
@@ -199,7 +205,7 @@ func runHandler(action *actions.Action, ctx *actions.Context) error {
 		// away from it; the change is done by then.
 		defer handlers.HoldLock(unlock)()
 		if handlers.ReplacedSinceStart() {
-			return actions.ErrRestartRequired
+			return errReplaced
 		}
 		// The menu read the config before the lock: read it again. One that
 		// cannot be read is left to the handler, as on the command line:
