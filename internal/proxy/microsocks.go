@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/net2share/dnstm/internal/service"
 )
@@ -42,6 +44,16 @@ func StopMicrosocks() error {
 // StartMicrosocks starts microsocks again.
 func StartMicrosocks() error {
 	return service.StartService(microsocksService)
+}
+
+// microsocksDescription is the unit's description as older versions wrote it.
+const microsocksDescription = "Microsocks SOCKS5 Proxy"
+
+// MicrosocksIsOurs reports whether the microsocks unit is the one an older
+// version of dnstm set up, not the admin's own.
+func MicrosocksIsOurs() bool {
+	data, err := os.ReadFile(service.GetServicePath(microsocksService))
+	return err == nil && slices.Contains(strings.Split(string(data), "\n"), "Description="+microsocksDescription)
 }
 
 // RemoveMicrosocks stops and removes the microsocks unit and binary, if

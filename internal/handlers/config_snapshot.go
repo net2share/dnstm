@@ -3,17 +3,19 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/dnsrouter"
 	"github.com/net2share/dnstm/internal/fsutil"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
-	"github.com/net2share/dnstm/internal/system"
 	"github.com/net2share/dnstm/internal/transport"
 )
 
@@ -36,17 +38,41 @@ type systemSnapshot struct {
 	// Shadowsocks config.json), keyed by path. Their units only reference
 	// them, so the unit files alone cannot restore those tunnels.
 	generated map[string]fileState
+	tags      []string // of the installed units
 }
 
-// fileState is a file's content and mode at snapshot time.
+// fileState is a file's content and mode at snapshot time, or its target if
+// it is a link.
 type fileState struct {
+	link    string
 	content []byte
 	mode    os.FileMode
+	uid     int
+	gid     int
 }
 
-// generatedTunnelFiles lists files dnstm generates in tunnel directories.
-func generatedTunnelFiles() ([]string, error) {
-	return filepath.Glob(filepath.Join(config.TunnelsDir, "*", transport.GeneratedConfigFile))
+// generatedTunnelFiles lists the files dnstm generates in tunnel directories,
+// or links in their place. It skips a directory that is a link, which the
+// dnstm user can plant, unless it belongs to a tunnel in tags: an admin may
+// have moved it, and dnstm writes there.
+func generatedTunnelFiles(tags []string) ([]string, error) {
+	found, err := filepath.Glob(filepath.Join(config.TunnelsDir, "*", transport.GeneratedConfigFile))
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, f := range found {
+		dir := filepath.Dir(f)
+		dirInfo, dirErr := os.Lstat(dir)
+		fi, err := os.Lstat(f)
+		if dirErr != nil || err != nil || !dirInfo.IsDir() && !slices.Contains(tags, filepath.Base(dir)) {
+			continue
+		}
+		if fi.Mode().IsRegular() || fi.Mode()&os.ModeSymlink != 0 {
+			files = append(files, f)
+		}
+	}
+	return files, nil
 }
 
 // managedUnits returns the names of installed units dnstm manages: tunnel
@@ -57,6 +83,32 @@ func managedUnits() ([]string, error) {
 		return nil, err
 	}
 	return names, nil
+}
+
+// readFileState reads a regular file, or a link itself. It never follows a
+// link, which may have replaced the file since it was listed.
+func readFileState(path string) (fileState, error) {
+	if link, err := os.Readlink(path); err == nil {
+		return fileState{link: link}, nil
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return fileState{}, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return fileState{}, err
+	}
+	if !fi.Mode().IsRegular() {
+		return fileState{}, errors.New("not a regular file")
+	}
+	st := fileState{mode: fi.Mode().Perm(), uid: -1, gid: -1}
+	if sys, ok := fi.Sys().(*syscall.Stat_t); ok {
+		st.uid, st.gid = int(sys.Uid), int(sys.Gid)
+	}
+	st.content, err = io.ReadAll(f)
+	return st, err
 }
 
 func takeSnapshot() (*systemSnapshot, error) {
@@ -97,20 +149,21 @@ func takeSnapshot() (*systemSnapshot, error) {
 		s.units[name] = u
 	}
 
-	files, err := generatedTunnelFiles()
+	// From the units, which only root can write and which are there also when
+	// the config cannot be read.
+	for _, name := range names {
+		s.tags = append(s.tags, strings.TrimPrefix(name, router.ServicePrefix))
+	}
+	files, err := generatedTunnelFiles(s.tags)
 	if err != nil {
 		return nil, err
 	}
 	for _, f := range files {
-		fi, err := os.Lstat(f)
-		if err != nil || !fi.Mode().IsRegular() {
-			continue
-		}
-		content, err := os.ReadFile(f)
+		st, err := readFileState(f)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read %s: %w", f, err)
 		}
-		s.generated[f] = fileState{content: content, mode: fi.Mode().Perm()}
+		s.generated[f] = st
 	}
 	return s, nil
 }
@@ -153,21 +206,23 @@ func (s *systemSnapshot) restore() error {
 	}
 
 	// Generated tunnel files: put back the old ones and drop ones the failed
-	// load created. Only regular files are dnstm's; others are left alone.
-	if files, err := generatedTunnelFiles(); err == nil {
+	// load created.
+	if files, err := generatedTunnelFiles(s.tags); err == nil {
 		for _, f := range files {
-			fi, err := os.Lstat(f)
-			if err != nil || !fi.Mode().IsRegular() {
-				continue
-			}
 			if _, existed := s.generated[f]; !existed {
 				_ = os.Remove(f)
 			}
 		}
 	}
 	for f, st := range s.generated {
-		note(fsutil.WriteFileAtomic(f, st.content, st.mode))
-		note(system.ChownToDnstm(f))
+		if st.link != "" {
+			if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
+				note(err)
+			}
+			note(os.Symlink(st.link, f))
+			continue
+		}
+		note(fsutil.WriteFileAtomicOwned(f, st.content, st.mode, st.uid, st.gid))
 	}
 	if s.config != nil {
 		note(config.WriteConfigFile(config.GetConfigPath(), s.config))

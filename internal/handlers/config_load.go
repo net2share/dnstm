@@ -184,6 +184,9 @@ func prepareLoadedConfig(cfg, prevCfg *config.Config) error {
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("invalid configuration: %w", err)
 	}
+	if err := cfg.CheckUsable(); err != nil {
+		return fmt.Errorf("invalid configuration: %w", err)
+	}
 	// Before anything is stopped: a config from another server may use a
 	// transport with no build here.
 	for _, t := range cfg.Tunnels {

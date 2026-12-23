@@ -10,6 +10,7 @@ import (
 
 	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/fsutil"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/system"
 )
@@ -144,13 +145,13 @@ func (r *TunnelBuildResult) apply() error {
 		return nil
 	}
 	configPath := filepath.Join(r.ConfigDir, GeneratedConfigFile)
-	// The file holds the Shadowsocks password: make it owner-only before
-	// writing, since an existing file keeps its old mode.
-	if err := writeOwnerOnly(configPath, r.configFile); err != nil {
-		return fmt.Errorf("failed to write config: %w", err)
+	uid, gid, err := system.DnstmIDs()
+	if err != nil {
+		return err
 	}
-	if err := system.ChownToDnstm(configPath); err != nil {
-		return fmt.Errorf("failed to set config file ownership: %w", err)
+	// Owner-only: it holds the Shadowsocks password.
+	if err := fsutil.WriteFileAtomicOwned(configPath, r.configFile, 0600, uid, gid); err != nil {
+		return fmt.Errorf("failed to write config: %w", err)
 	}
 	return nil
 }
@@ -401,26 +402,4 @@ func SIP003Options(pairs [][2]string) string {
 		parts[i] = esc.Replace(kv[0]) + "=" + esc.Replace(kv[1])
 	}
 	return strings.Join(parts, ";")
-}
-
-// writeOwnerOnly writes data to path with mode 0600, tightening the mode of an
-// existing file before any data is written.
-func writeOwnerOnly(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0600)
-	if err != nil {
-		return err
-	}
-	if err := f.Chmod(0600); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Truncate(0); err != nil {
-		f.Close()
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
 }

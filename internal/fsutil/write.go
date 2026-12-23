@@ -8,12 +8,13 @@ import (
 // WriteFileAtomic writes data to a temporary file in the same directory and
 // renames it over path, so readers never see a partially written file.
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
-	return WriteFileAtomicGroup(path, data, perm, -1)
+	return WriteFileAtomicOwned(path, data, perm, -1, -1)
 }
 
-// WriteFileAtomicGroup is WriteFileAtomic, also giving the file group gid unless
-// it is -1.
-func WriteFileAtomicGroup(path string, data []byte, perm os.FileMode, gid int) error {
+// WriteFileAtomicOwned is WriteFileAtomic, also giving the file owner uid and
+// group gid; -1 leaves either. A symlink at path is replaced, not followed, so
+// this is safe in a directory that another user can write to.
+func WriteFileAtomicOwned(path string, data []byte, perm os.FileMode, uid, gid int) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
 		return err
@@ -29,8 +30,8 @@ func WriteFileAtomicGroup(path string, data []byte, perm os.FileMode, gid int) e
 		tmp.Close()
 		return err
 	}
-	if gid != -1 {
-		if err := tmp.Chown(-1, gid); err != nil {
+	if uid != -1 || gid != -1 {
+		if err := tmp.Chown(uid, gid); err != nil {
 			tmp.Close()
 			return err
 		}

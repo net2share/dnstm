@@ -133,7 +133,7 @@ func GenerateCertificate(certPath, keyPath, domain string) (fingerprint string, 
 		return "", fmt.Errorf("failed to marshal private key: %w", err)
 	}
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
-	if err := os.WriteFile(keyPath, keyPEM, 0600); err != nil {
+	if err := fsutil.WriteFileAtomic(keyPath, keyPEM, 0600); err != nil {
 		return "", fmt.Errorf("failed to write private key: %w", err)
 	}
 
@@ -153,11 +153,8 @@ func issueCertificate(certPath string, key crypto.Signer, domain string) (string
 	}
 
 	template := x509.Certificate{
-		SerialNumber: serialNumber,
-		Subject: pkix.Name{
-			CommonName:   domain,
-			Organization: []string{"DNSTM Router"},
-		},
+		SerialNumber:          serialNumber,
+		Subject:               pkix.Name{CommonName: domain}, // nothing that names dnstm
 		NotBefore:             time.Now(),
 		NotAfter:              time.Now().AddDate(10, 0, 0), // 10 years validity
 		KeyUsage:              x509.KeyUsageDigitalSignature,
@@ -176,7 +173,7 @@ func issueCertificate(certPath string, key crypto.Signer, domain string) (string
 	}
 
 	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER})
-	if err := os.WriteFile(certPath, certPEM, 0644); err != nil {
+	if err := fsutil.WriteFileAtomic(certPath, certPEM, 0644); err != nil {
 		return "", fmt.Errorf("failed to write certificate: %w", err)
 	}
 

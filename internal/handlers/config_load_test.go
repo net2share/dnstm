@@ -187,7 +187,7 @@ func TestGeneratedTunnelFiles(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "ss2", "server.key"), []byte("k"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	got, err := generatedTunnelFiles()
+	got, err := generatedTunnelFiles(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
