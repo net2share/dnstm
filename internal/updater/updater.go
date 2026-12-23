@@ -210,7 +210,7 @@ func RefreshSSHTunUser(statusFn StatusFunc) error {
 		}
 	}
 	if runErr != nil {
-		return fmt.Errorf("sshtun-user was updated, but could not bring its sshd configuration up to date (%v); fix the cause, then run 'sshtun-user configure --refresh'", runErr)
+		return fmt.Errorf("sshtun-user was updated, but could not bring what it set up (sshd, users, fail2ban) up to date (%v); fix the cause its output gives, then run 'sshtun-user configure --refresh'", runErr)
 	}
 	return nil
 }
