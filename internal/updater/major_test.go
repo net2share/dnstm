@@ -18,6 +18,7 @@ func TestCheckForUpdatesMajor(t *testing.T) {
 		{name: "new major only", current: "v0.8.0", ofMajor: "v0.8.0", newest: "v1.2.3", newMajor: "v1.2.3"},
 		{name: "none of this major", current: "v0.8.0", newest: "v1.0.0", newMajor: "v1.0.0"},
 		{name: "development build", current: "dev", ofMajor: "v0.8.1", newest: "v1.0.0", update: "v0.8.1", newMajor: "v1.0.0"},
+		{name: "no releases", current: "v0.8.0", err: errors.New("")},
 		{name: "check fails", current: "v0.8.0", err: errors.New("x")},
 	}
 	defer func(old func(string, int) (*binman.GitHubRelease, *binman.GitHubRelease, error)) { getReleases = old }(getReleases)
@@ -32,6 +33,9 @@ func TestCheckForUpdatesMajor(t *testing.T) {
 			getReleases = func(_ string, major int) (*binman.GitHubRelease, *binman.GitHubRelease, error) {
 				if major != 0 {
 					t.Errorf("asked for major %d", major)
+				}
+				if tt.name == "no releases" {
+					return nil, nil, nil
 				}
 				return release(tt.ofMajor), release(tt.newest), tt.err
 			}

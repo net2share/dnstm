@@ -71,6 +71,9 @@ func CheckForUpdates(currentDnstmVersion string, opts UpdateOptions) (*UpdateRep
 	// Check dnstm updates
 	if !opts.BinariesOnly {
 		ofMajor, newest, err := getReleases("net2share/dnstm", version.Major)
+		if err == nil && newest == nil {
+			err = errors.New("no releases found")
+		}
 		if newest != nil && binman.CompareVersions(newest.TagName, fmt.Sprintf("v%d", version.Major+1)) >= 0 {
 			report.NewMajor = newest.TagName
 		}
