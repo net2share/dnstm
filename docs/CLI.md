@@ -323,8 +323,10 @@ This removes:
 - All tunnel services: every `dnstm-*.service` unit in `/etc/systemd/system`, found by name, so a missing or broken config does not stop it. Drop-in overrides (`dnstm-*.service.d/`) are kept.
 - DNS router and SOCKS proxy services
 - Configuration files (`/etc/dnstm/`) and the `dnstm` user
-- Transport binaries
-- The port-53 firewall rules
+- The binaries dnstm installed, as recorded in `/etc/dnstm/versions.json`
+- The port-53 firewall rules marked as dnstm's
+
+A binary or port-53 rule that dnstm has no record of adding is kept, since it may be yours. Uninstall prints the commands that remove these. Older versions did not mark their firewall rules, so those are kept too.
 
 Every step runs even if one fails; the failures are listed at the end and the command exits non-zero. Run `dnstm uninstall --force` again once the cause is fixed (from the menu too: while the configuration is gone it offers only Install; otherwise Install comes first).
 

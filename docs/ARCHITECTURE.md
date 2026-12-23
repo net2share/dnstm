@@ -111,6 +111,7 @@ Each tunnel stores its cryptographic material in `/etc/dnstm/tunnels/<tag>/`:
 /etc/dnstm/
 ├── config.json           # Configuration (0640 root:dnstm)
 ├── versions.json         # Installed binary versions
+├── firewalld-ports       # Ports dnstm opened in firewalld, if any
 ├── upgrade.json          # Upgrade steps this server has run
 └── tunnels/
     └── <tag>/            # cert.pem and key.pem, or server.key and server.pub

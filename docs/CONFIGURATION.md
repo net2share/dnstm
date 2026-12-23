@@ -344,13 +344,13 @@ Directory permissions:
 
 ## Firewall Rules
 
-dnstm opens port 53 (UDP and TCP) in the active firewall on install, on every router start (in multi mode also when a tunnel is added or started) and on mode switches, and removes it on uninstall. It adds nothing else: no NAT rules and no firewall reloads.
+dnstm opens port 53 (UDP and TCP) in the active firewall on install, on every router start (in multi mode also when a tunnel is added or started) and on mode switches. A rule that already opens the port to everyone is left as it is; dnstm warns about a ufw `limit` rule, which slows tunnels down. Uninstall removes the rules dnstm added and prints the commands for other such rules. It adds nothing else: no NAT rules and no firewall reloads.
 
 ### UFW
 
 ```bash
-ufw allow 53/udp
-ufw allow 53/tcp
+ufw allow 53/udp comment dnstm
+ufw allow 53/tcp comment dnstm
 ```
 
 An installed but inactive ufw gets these rules too (next to the iptables rules below), so enabling ufw later keeps port 53 open.
@@ -363,6 +363,8 @@ Applied to both the runtime and the permanent configuration:
 firewall-cmd --add-port=53/udp --add-port=53/tcp
 firewall-cmd --permanent --add-port=53/udp --add-port=53/tcp
 ```
+
+firewalld has no comments, so dnstm lists the ports it added in `/etc/dnstm/firewalld-ports`.
 
 ### iptables
 
