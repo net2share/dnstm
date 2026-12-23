@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
@@ -319,6 +321,7 @@ func promptOrReadPassword(cmd *cobra.Command, name string) (string, error) {
 	if !ok || !term.IsTerminal(int(f.Fd())) {
 		return readPassword(in)
 	}
+	defer restoreTerminalOnSignal(int(f.Fd()))()
 	fmt.Fprintf(cmd.ErrOrStderr(), "Enter %s: ", name)
 	b, err := term.ReadPassword(int(f.Fd()))
 	fmt.Fprintln(cmd.ErrOrStderr())
@@ -326,6 +329,29 @@ func promptOrReadPassword(cmd *cobra.Command, name string) (string, error) {
 		return "", err
 	}
 	return readPassword(bytes.NewReader(b))
+}
+
+// restoreTerminalOnSignal keeps a signal that ends dnstm while it reads a
+// password from leaving the terminal without echo, until stop is called.
+func restoreTerminalOnSignal(fd int) (stop func()) {
+	state, err := term.GetState(fd)
+	if err != nil {
+		return func() {}
+	}
+	ch := make(chan os.Signal, 1)
+	done := make(chan struct{})
+	signal.Notify(ch, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	go func() {
+		select {
+		case s := <-ch:
+			term.Restore(fd, state)
+			signal.Stop(ch)
+			syscall.Kill(os.Getpid(), s.(syscall.Signal)) // now ends dnstm
+		case <-done:
+			signal.Stop(ch)
+		}
+	}()
+	return func() { close(done) }
 }
 
 // readPassword reads all of r, one line, and returns it without its line
