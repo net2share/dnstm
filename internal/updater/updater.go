@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/dnsrouter"
@@ -212,7 +213,16 @@ func RefreshSSHTunUser(statusFn StatusFunc) error {
 	defer out.Close()
 	cmd := syscmd.Command(path, "configure", "--refresh")
 	cmd.Stdout, cmd.Stderr = out, out
-	runErr := cmd.Run()
+	done := make(chan error, 1)
+	go func() { done <- cmd.Run() }()
+	var runErr error
+	select {
+	case runErr = <-done:
+	case <-time.After(5 * time.Second):
+		// Its output comes only at the end.
+		status(statusFn, "Waiting for sshtun-user to update sshd, users and fail2ban; with many banned addresses this takes minutes...")
+		runErr = <-done
+	}
 	output, _ := os.ReadFile(out.Name())
 	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
 		if line != "" {
