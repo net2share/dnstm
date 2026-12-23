@@ -55,17 +55,9 @@ if [ "$EUID" -ne 0 ]; then
     error "Please run as root (sudo)"
 fi
 
-# Check if already installed (and working: a broken file is reinstalled)
-if [ -f "${INSTALL_DIR}/${BINARY_NAME}" ] && "${INSTALL_DIR}/${BINARY_NAME}" --version >/dev/null 2>&1; then
-    if [ ! -f "$CONFIG_FILE" ]; then
-        echo "dnstm is downloaded, but not set up."
-        if [ "$FORCE" = false ]; then
-            read -p "Finish the install? [y/N] " -n 1 -r < /dev/tty
-            echo
-            [[ $REPLY =~ ^[Yy]$ ]] || exit 0
-        fi
-        exec "${INSTALL_DIR}/${BINARY_NAME}" install
-    fi
+# Check if already installed. A broken binary, or one that was never set up
+# or was left by an uninstall, is replaced by the latest instead.
+if [ -f "$CONFIG_FILE" ] && [ -f "${INSTALL_DIR}/${BINARY_NAME}" ] && "${INSTALL_DIR}/${BINARY_NAME}" --version >/dev/null 2>&1; then
     echo "dnstm is already installed."
     if [ "$FORCE" = true ]; then
         echo "Running update with --force..."
@@ -167,11 +159,18 @@ trap - EXIT
 success "Successfully installed ${BINARY_NAME} ${LATEST_RELEASE} to ${INSTALL_DIR}/${BINARY_NAME}"
 echo ""
 
-# Set it up. On a server that is set up already, only dnstm itself was
-# broken or missing: put back missing transport binaries.
+# On a server that is set up already, install puts back what is missing. If
+# nothing is, it says so with an error, which is no failure here.
 if [ -f "$CONFIG_FILE" ]; then
-    echo "dnstm is already set up; checking the transport binaries..."
-    "${INSTALL_DIR}/${BINARY_NAME}" update --binaries --force
+    echo "dnstm is set up already; putting back anything missing..."
+    if ! OUTPUT=$("${INSTALL_DIR}/${BINARY_NAME}" install 2>&1); then
+        case "$OUTPUT" in
+            *"already installed. Use --force"*) echo "Nothing else was missing."; exit 0 ;;
+        esac
+        echo "$OUTPUT" >&2
+        exit 1
+    fi
+    echo "$OUTPUT"
     exit 0
 fi
 echo "Installing transport binaries..."
