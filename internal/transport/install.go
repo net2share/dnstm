@@ -2,6 +2,7 @@ package transport
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/net2share/dnstm/internal/binary"
@@ -112,5 +113,21 @@ func EnsureInstalled(binType binary.BinaryType, statusFn StatusFunc) (downloaded
 	if statusFn != nil {
 		statusFn(fmt.Sprintf("%s installed", binType))
 	}
+	return true, nil
+}
+
+// Redownload downloads binType at its pinned version whatever is installed,
+// reporting through statusFn. A failure leaves the installed copy as it was.
+func Redownload(binType binary.BinaryType, statusFn StatusFunc) (downloaded bool, err error) {
+	mgr := binary.NewDefaultManager()
+	if err := mgr.DownloadVersion(binType, binary.DefaultBinaries[binType].PinnedVersion); err != nil {
+		return false, fmt.Errorf("failed to download %s: %w", binType, err)
+	}
+	// The download keeps the mode of the file it replaces, which may be what
+	// is broken.
+	if err := os.Chmod(mgr.InstalledPath(binType), 0755); err != nil {
+		return false, err
+	}
+	statusFn(fmt.Sprintf("%s downloaded again", binType))
 	return true, nil
 }

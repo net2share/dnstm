@@ -27,12 +27,16 @@ dnstm install                              # Install (single-tunnel mode)
 dnstm install --mode multi                 # Install in multi-tunnel mode
 dnstm install --force                      # Reinstall, keeping the current mode
 dnstm install --force --mode multi         # Reinstall and switch to multi-tunnel mode
+dnstm install --force --redownload         # Reinstall and replace every binary
 ```
 
 | Flag            | Description                                                                                       |
 | --------------- | ------------------------------------------------------------------------------------------------- |
 | `--force`, `-f` | Reinstall over an existing install                                                                |
 | `--mode`, `-m`  | Operating mode: `single` (default for a new install) or `multi`. A reinstall keeps the current mode; a different `--mode` switches it, as `dnstm router mode` does |
+| `--redownload`  | Download every transport binary and sshtun-user again at the versions this dnstm pins, replacing those in `/usr/local/bin`, broken ones and builds of your own alike. Then restart the running tunnels, which disconnects their clients for a moment |
+
+`--force` keeps the binaries that are there, whatever their version, so a build of your own survives. If one is broken, add `--redownload`. Each file is replaced only once its download is verified. If the download of a transport binary fails or you interrupt it, the tunnels are not restarted; run the command again.
 
 This command:
 
@@ -274,6 +278,8 @@ dnstm router mode multi        # Switch to multi-tunnel mode
 - All tunnels run simultaneously
 - DNS router handles domain-based routing
 - Each domain routes to its designated tunnel
+
+Switching to multi mode starts every tunnel, including those you had stopped with `tunnel stop`: in single mode every tunnel but the active one is stopped, so dnstm cannot tell which ones you stopped yourself. Stop them again after the switch.
 
 A mode switch is all or nothing: if any step fails, or a service does not stay running for a few seconds, the previous config and services are restored. If another program holds port 53, the switch fails and names it; dnstm never kills it. Ctrl-C, SIGTERM or a dropped SSH session while dnstm changes services (a switch, start, stop, restart or uninstall, or adding or removing a tunnel) take effect only once it has finished and reported its result; in the interactive menu, dnstm then exits without waiting for a key, leaving the result on the terminal.
 

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -140,9 +141,14 @@ func HandleInstall(ctx *actions.Context) error {
 	// Status callback routes output through the context
 	statusFn := func(msg string) { ctx.Output.Status(msg) }
 
+	redownload := ctx.GetBool("redownload")
+	install := transport.EnsureInstalled
+	if redownload {
+		install = transport.Redownload
+	}
 	downloaded := map[binary.BinaryType]bool{}
 	for _, bin := range transport.RequiredBinaries() {
-		got, err := transport.EnsureInstalled(bin, statusFn)
+		got, err := install(bin, statusFn)
 		if err != nil {
 			recordInstalledBinaries(ctx, downloaded)
 			return failProgress(ctx, err)
@@ -152,7 +158,7 @@ func HandleInstall(ctx *actions.Context) error {
 			recordInstalledBinaries(ctx, downloaded)
 		}
 	}
-	if got, err := transport.EnsureInstalled(binary.BinarySSHTunUser, statusFn); err != nil {
+	if got, err := install(binary.BinarySSHTunUser, statusFn); err != nil {
 		ctx.Output.Warning("sshtun-user: " + err.Error())
 	} else {
 		downloaded[binary.BinarySSHTunUser] = got
@@ -195,6 +201,10 @@ func HandleInstall(ctx *actions.Context) error {
 			return failProgress(ctx, fmt.Errorf("reinstalled, but the mode switch failed: %w", err))
 		}
 		ctx.Output.Status(fmt.Sprintf("Switched to %s", GetModeDisplayName(switchTo)))
+	} else if redownload { // a switch restarts them itself
+		if err := restartTunnels(statusFn); err != nil {
+			return failProgress(ctx, fmt.Errorf("reinstalled, but not every tunnel runs: %w", err))
+		}
 	}
 
 	ctx.Output.Success("Installation complete!")
@@ -214,6 +224,22 @@ func HandleInstall(ctx *actions.Context) error {
 	}
 
 	return nil
+}
+
+// restartTunnels restarts the running tunnels, which otherwise keep the
+// binaries they started with, and checks that they stay up.
+func restartTunnels(statusFn updater.StatusFunc) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	var names []string
+	for _, t := range cfg.Tunnels {
+		names = append(names, router.GetServiceName(t.Tag))
+	}
+	defer holdChange()()
+	restarted, err := updater.RestartRunning(names, statusFn)
+	return errors.Join(err, checkRestarted(restarted))
 }
 
 // ensureDnstmInstalled copies the running binary to installPath, unless it
