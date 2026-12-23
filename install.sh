@@ -162,10 +162,15 @@ echo ""
 # On a server that is set up already, install puts back what is missing. If
 # nothing is, it says so with an error, which is no failure here.
 if [ -f "$CONFIG_FILE" ]; then
-    echo "dnstm is set up already; putting back anything missing..."
+    echo "dnstm is set up already; putting back anything missing (this may take a few minutes)..."
     if ! OUTPUT=$("${INSTALL_DIR}/${BINARY_NAME}" install 2>&1); then
         case "$OUTPUT" in
-            *"already installed. Use --force"*) echo "Nothing else was missing."; exit 0 ;;
+            *"already installed. Use --force"*)
+                # Before that error: what upgrade steps of a new version did.
+                echo "$OUTPUT" | sed '/^Error: dnstm is already installed/,$d'
+                echo "dnstm is replaced; the rest was set up already."
+                exit 0
+                ;;
         esac
         echo "$OUTPUT" >&2
         exit 1
