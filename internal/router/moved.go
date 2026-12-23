@@ -34,8 +34,8 @@ func FollowAddress(cfg *config.Config) error {
 	}
 	// The address may be back soon, and a bridge such as Docker's must not
 	// take its place: systemd keeps trying the unit as it is.
-	if !network.HasDefaultRoute() {
-		return fmt.Errorf("the address %s is not on this server, which has no default route; tunnel '%s' was left as it is", old, tag)
+	if !network.ExternalIPIsUplink() {
+		return fmt.Errorf("the address %s is not on this server, and no new one was found that is public or on the default route; tunnel '%s' was left as it is. To move it anyway: dnstm router mode multi, then dnstm router mode single", old, tag)
 	}
 	r, err := New(cfg)
 	if err != nil {

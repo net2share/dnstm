@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -388,10 +389,28 @@ func pickExternalIP(addrs []ifaceAddr, defaultIface string) net.IP {
 	}
 }
 
-// HasDefaultRoute reports whether the server has an IPv4 default route. One
-// without it is probably waiting for its address.
-func HasDefaultRoute() bool {
-	return defaultRouteIface() != ""
+// ExternalIPIsUplink reports whether the address GetExternalIP returns is
+// public or belongs to the default route's interface, unless that is a tunnel,
+// which has no hardware address. Otherwise it may be a VPN's, or a bridge's
+// such as Docker's, while the server waits for its own address.
+func ExternalIPIsUplink() bool {
+	s, err := GetExternalIP()
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(s)
+	if isPublicIPv4(ip) {
+		return true
+	}
+	iface, err := net.InterfaceByName(defaultRouteIface())
+	if err != nil || len(iface.HardwareAddr) == 0 {
+		return false
+	}
+	addrs, _ := iface.Addrs()
+	return slices.ContainsFunc(addrs, func(a net.Addr) bool {
+		n, ok := a.(*net.IPNet)
+		return ok && n.IP.Equal(ip)
+	})
 }
 
 // defaultRouteIface returns the interface of the main routing table's IPv4
