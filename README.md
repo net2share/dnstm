@@ -318,3 +318,7 @@ git clone https://github.com/net2share/dnstm.git
 cd dnstm
 go build -o dnstm .
 ```
+
+## License
+
+[MIT](LICENSE)
