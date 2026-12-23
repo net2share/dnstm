@@ -4,6 +4,7 @@ set -e
 REPO="net2share/dnstm"
 INSTALL_DIR="/usr/local/bin"
 BINARY_NAME="dnstm"
+CONFIG_FILE="/etc/dnstm/config.json"
 FORCE=false
 
 # Parse arguments
@@ -24,6 +25,7 @@ while [[ $# -gt 0 ]]; do
             exit 0
             ;;
         *)
+            echo "Warning: unknown option '$1' ignored (see --help)" >&2
             shift
             ;;
     esac
@@ -55,6 +57,15 @@ fi
 
 # Check if already installed (and working: a broken file is reinstalled)
 if [ -f "${INSTALL_DIR}/${BINARY_NAME}" ] && "${INSTALL_DIR}/${BINARY_NAME}" --version >/dev/null 2>&1; then
+    if [ ! -f "$CONFIG_FILE" ]; then
+        echo "dnstm is downloaded, but not set up."
+        if [ "$FORCE" = false ]; then
+            read -p "Finish the install? [y/N] " -n 1 -r < /dev/tty
+            echo
+            [[ $REPLY =~ ^[Yy]$ ]] || exit 0
+        fi
+        exec "${INSTALL_DIR}/${BINARY_NAME}" install
+    fi
     echo "dnstm is already installed."
     if [ "$FORCE" = true ]; then
         echo "Running update with --force..."
@@ -156,7 +167,13 @@ trap - EXIT
 success "Successfully installed ${BINARY_NAME} ${LATEST_RELEASE} to ${INSTALL_DIR}/${BINARY_NAME}"
 echo ""
 
-# Install transport binaries
+# Set it up. On a server that is set up already, only dnstm itself was
+# broken or missing: put back missing transport binaries.
+if [ -f "$CONFIG_FILE" ]; then
+    echo "dnstm is already set up; checking the transport binaries..."
+    "${INSTALL_DIR}/${BINARY_NAME}" update --binaries --force
+    exit 0
+fi
 echo "Installing transport binaries..."
 "${INSTALL_DIR}/${BINARY_NAME}" install
 
