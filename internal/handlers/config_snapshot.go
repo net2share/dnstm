@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -38,27 +39,35 @@ type systemSnapshot struct {
 	// Shadowsocks config.json), keyed by path. Their units only reference
 	// them, so the unit files alone cannot restore those tunnels.
 	generated map[string]fileState
+	tags      []string // of the tunnels in the config
 }
 
-// fileState is a file's content and mode at snapshot time.
+// fileState is a file's content and mode at snapshot time, or its target if
+// it is a link.
 type fileState struct {
+	link    string
 	content []byte
 	mode    os.FileMode
 }
 
-// generatedTunnelFiles lists files dnstm generates in tunnel directories. It
-// skips links, to the files or to their directories: the dnstm user can plant
-// them, and what they point to is not dnstm's.
-func generatedTunnelFiles() ([]string, error) {
+// generatedTunnelFiles lists the files dnstm generates in tunnel directories,
+// or links in their place. It skips a directory that is a link, which the
+// dnstm user can plant, unless it belongs to a tunnel in tags: an admin may
+// have moved it, and dnstm writes there.
+func generatedTunnelFiles(tags []string) ([]string, error) {
 	found, err := filepath.Glob(filepath.Join(config.TunnelsDir, "*", transport.GeneratedConfigFile))
 	if err != nil {
 		return nil, err
 	}
 	var files []string
 	for _, f := range found {
-		dir, dirErr := os.Lstat(filepath.Dir(f))
+		dir := filepath.Dir(f)
+		dirInfo, dirErr := os.Lstat(dir)
 		fi, err := os.Lstat(f)
-		if dirErr == nil && dir.IsDir() && err == nil && fi.Mode().IsRegular() {
+		if dirErr != nil || err != nil || !dirInfo.IsDir() && !slices.Contains(tags, filepath.Base(dir)) {
+			continue
+		}
+		if fi.Mode().IsRegular() || fi.Mode()&os.ModeSymlink != 0 {
 			files = append(files, f)
 		}
 	}
@@ -75,9 +84,12 @@ func managedUnits() ([]string, error) {
 	return names, nil
 }
 
-// readFileState reads a regular file. It fails on a link, which may have
-// replaced the file since it was listed.
+// readFileState reads a regular file, or a link itself. It never follows a
+// link, which may have replaced the file since it was listed.
 func readFileState(path string) (fileState, error) {
+	if link, err := os.Readlink(path); err == nil {
+		return fileState{link: link}, nil
+	}
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return fileState{}, err
@@ -132,7 +144,12 @@ func takeSnapshot() (*systemSnapshot, error) {
 		s.units[name] = u
 	}
 
-	files, err := generatedTunnelFiles()
+	if cfg, err := config.Load(); err == nil {
+		for _, t := range cfg.Tunnels {
+			s.tags = append(s.tags, t.Tag)
+		}
+	}
+	files, err := generatedTunnelFiles(s.tags)
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +202,7 @@ func (s *systemSnapshot) restore() error {
 
 	// Generated tunnel files: put back the old ones and drop ones the failed
 	// load created.
-	if files, err := generatedTunnelFiles(); err == nil {
+	if files, err := generatedTunnelFiles(s.tags); err == nil {
 		for _, f := range files {
 			if _, existed := s.generated[f]; !existed {
 				_ = os.Remove(f)
@@ -193,6 +210,13 @@ func (s *systemSnapshot) restore() error {
 		}
 	}
 	for f, st := range s.generated {
+		if st.link != "" {
+			if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
+				note(err)
+			}
+			note(os.Symlink(st.link, f))
+			continue
+		}
 		uid, gid, err := system.DnstmIDs()
 		note(err)
 		if err != nil { // still put the content back

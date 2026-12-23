@@ -35,14 +35,18 @@ func TestGeneratedTunnelFilesSkipsLinks(t *testing.T) {
 		}
 	}
 
-	files, err := generatedTunnelFiles()
-	if err != nil || !slices.Equal(files, []string{good}) {
-		t.Errorf("got %v, %v; want only %s", files, err, good)
+	files, err := generatedTunnelFiles(nil)
+	if err != nil || !slices.Equal(files, []string{good, linked}) {
+		t.Errorf("got %v, %v; want %s and %s", files, err, good, linked)
+	}
+	moved := filepath.Join(config.TunnelsDir, "linked-dir", transport.GeneratedConfigFile)
+	if files, _ = generatedTunnelFiles([]string{"linked-dir"}); !slices.Contains(files, moved) {
+		t.Errorf("a configured tunnel's linked directory is missing: %v", files)
 	}
 	if st, err := readFileState(good); err != nil || string(st.content) != "x" || st.mode != 0600 {
 		t.Errorf("readFileState = %v, %v", st, err)
 	}
-	if _, err := readFileState(linked); err == nil {
-		t.Error("readFileState followed a link")
+	if st, err := readFileState(linked); err != nil || st.link != theirs || st.content != nil {
+		t.Errorf("readFileState of a link = %v, %v", st, err)
 	}
 }
