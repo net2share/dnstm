@@ -328,6 +328,11 @@ func ensureSocksProxy(ctx *actions.Context, cfg *config.Config, newBinary bool) 
 	if err != nil {
 		return err
 	}
+	// systemd reports a service that cannot start, as in some containers,
+	// as started.
+	if err := checkRunning([]string{proxy.ServiceName}); err != nil {
+		return err
+	}
 	auth := "no authentication"
 	if b := cfg.GetBackendByTag(config.BuiltinSocksTag); b != nil && b.HasSocksAuth() {
 		auth = "user " + b.Socks.User
