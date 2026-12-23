@@ -14,6 +14,7 @@ import (
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/system"
+	"github.com/net2share/dnstm/internal/updater"
 )
 
 // transportBinaries are the binaries install puts in /usr/local/bin.
@@ -57,8 +58,16 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 	report("DNS router service removed", "DNS router service", stopThenRemove(dnsrouter.ServiceName, dnsrouter.NewService().Remove))
 
 	output.Step(3, totalSteps, "Removing SOCKS proxy service...")
-	// microsocks is left by older versions on servers not yet upgraded.
-	report("SOCKS proxy service removed", "SOCKS proxy service", errors.Join(stopThenRemove(proxy.ServiceName, proxy.Remove), proxy.RemoveMicrosocks()))
+	proxyErr := stopThenRemove(proxy.ServiceName, proxy.Remove)
+	// Older versions leave microsocks on servers not yet upgraded.
+	manifest, _ := updater.LoadManifest()
+	listed := manifest != nil && manifest.GetVersion("microsocks") != ""
+	if proxy.MicrosocksIsOurs() || listed && !proxy.MicrosocksInstalled() {
+		proxyErr = errors.Join(proxyErr, proxy.RemoveMicrosocks())
+	} else if proxy.MicrosocksInstalled() {
+		output.Info("Kept the microsocks service: dnstm did not set it up")
+	}
+	report("SOCKS proxy service removed", "SOCKS proxy service", proxyErr)
 
 	output.Step(4, totalSteps, "Removing configuration directory...")
 	report("Configuration removed", "configuration", os.RemoveAll(config.ConfigDir))

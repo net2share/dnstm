@@ -218,41 +218,26 @@ func RemoveDnstmUser() error {
 	return RemoveSystemUser(DnstmUser)
 }
 
-// ChownToDnstm changes ownership of a file or directory to the dnstm user.
-func ChownToDnstm(path string) error {
+// DnstmIDs returns the dnstm user's uid and primary gid.
+func DnstmIDs() (uid, gid int, err error) {
 	u, err := user.Lookup(DnstmUser)
 	if err != nil {
-		return fmt.Errorf("user %s not found: %w", DnstmUser, err)
+		return 0, 0, fmt.Errorf("user %s not found: %w", DnstmUser, err)
 	}
-
-	uid, err := strconv.Atoi(u.Uid)
-	if err != nil {
-		return fmt.Errorf("invalid uid: %w", err)
+	if uid, err = strconv.Atoi(u.Uid); err != nil {
+		return 0, 0, fmt.Errorf("invalid uid: %w", err)
 	}
-
-	gid, err := strconv.Atoi(u.Gid)
-	if err != nil {
-		return fmt.Errorf("invalid gid: %w", err)
+	if gid, err = strconv.Atoi(u.Gid); err != nil {
+		return 0, 0, fmt.Errorf("invalid gid: %w", err)
 	}
-
-	return os.Chown(path, uid, gid)
+	return uid, gid, nil
 }
 
 // ChownDirToDnstm recursively changes ownership of a directory to the dnstm user.
 func ChownDirToDnstm(path string) error {
-	u, err := user.Lookup(DnstmUser)
+	uid, gid, err := DnstmIDs()
 	if err != nil {
-		return fmt.Errorf("user %s not found: %w", DnstmUser, err)
-	}
-
-	uid, err := strconv.Atoi(u.Uid)
-	if err != nil {
-		return fmt.Errorf("invalid uid: %w", err)
-	}
-
-	gid, err := strconv.Atoi(u.Gid)
-	if err != nil {
-		return fmt.Errorf("invalid gid: %w", err)
+		return err
 	}
 
 	// Use chown -R for recursive ownership change

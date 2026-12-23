@@ -166,12 +166,7 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 		if vaydnsDnsttCompat {
 			defaultIdle = "2m"
 		}
-		vaydnsIdleTimeout, ok, err = promptUntilValid("Idle Timeout", "Session idle timeout (e.g. 60s, 2m)", defaultIdle, func(v string) error {
-			if _, err := time.ParseDuration(v); err != nil {
-				return errors.New("invalid duration format (e.g. 60s, 2m)")
-			}
-			return nil
-		})
+		vaydnsIdleTimeout, ok, err = promptUntilValid("Idle Timeout", "Session idle timeout (e.g. 60s, 2m)", defaultIdle, config.CheckInterval)
 		if err != nil || !ok {
 			return err
 		}
@@ -183,11 +178,10 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 		}
 		idleDur, _ := time.ParseDuration(vaydnsIdleTimeout)
 		vaydnsKeepAlive, ok, err = promptUntilValid("Keepalive Interval", "Keepalive ping interval; must be less than idle timeout", defaultKeep, func(v string) error {
-			keepDur, err := time.ParseDuration(v)
-			if err != nil {
-				return errors.New("invalid duration format (e.g. 10s, 5s)")
+			if err := config.CheckInterval(v); err != nil {
+				return err
 			}
-			if keepDur >= idleDur {
+			if keepDur, _ := time.ParseDuration(v); keepDur >= idleDur {
 				return errors.New("keepalive must be less than idle timeout")
 			}
 			return nil
@@ -453,6 +447,9 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	// Validate the resulting configuration before changing anything on the system.
 	if err := validateWithTunnel(cfg, tunnelCfg); err != nil {
 		return err
+	}
+	if err := tunnelCfg.CheckUsable(); err != nil {
+		return fmt.Errorf("invalid tunnel: %w", err)
 	}
 
 	// Check if we need to switch to multi mode

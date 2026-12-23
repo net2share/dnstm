@@ -166,8 +166,12 @@ func (s *systemSnapshot) restore() error {
 		}
 	}
 	for f, st := range s.generated {
-		note(fsutil.WriteFileAtomic(f, st.content, st.mode))
-		note(system.ChownToDnstm(f))
+		uid, gid, err := system.DnstmIDs()
+		note(err)
+		if err != nil { // still put the content back
+			uid, gid = -1, -1
+		}
+		note(fsutil.WriteFileAtomicOwned(f, st.content, st.mode, uid, gid))
 	}
 	if s.config != nil {
 		note(config.WriteConfigFile(config.GetConfigPath(), s.config))

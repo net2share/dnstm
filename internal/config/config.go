@@ -148,7 +148,7 @@ func WriteConfigFile(path string, data []byte) error {
 			return fmt.Errorf("failed to look up the %s group: %w", configGroup, err)
 		}
 	}
-	return fsutil.WriteFileAtomicGroup(path, data, 0640, gid)
+	return fsutil.WriteFileAtomicOwned(path, data, 0640, -1, gid)
 }
 
 // Default returns a default configuration.
