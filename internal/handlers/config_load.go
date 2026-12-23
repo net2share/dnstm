@@ -140,7 +140,8 @@ func HandleConfigLoad(ctx *actions.Context) error {
 	ctx.Output.Info("Applying configuration...")
 	// The SOCKS proxy is the load's to manage only if it was running: a user
 	// may have stopped it to run their own proxy behind the socks backend.
-	manageProxy := snap.units[proxy.ServiceName].active
+	// Tunnels that connect out through it need it running.
+	manageProxy := snap.units[proxy.ServiceName].active || slices.Contains(servicesToRun(newCfg), proxy.ServiceName)
 	if err := applyLoadedConfig(ctx, newCfg, plans, manageProxy); err != nil {
 		return rollback(fmt.Errorf("failed to apply configuration: %w", err))
 	}
@@ -280,8 +281,9 @@ func configuredPrivateKeyPath(t *config.TunnelConfig) string {
 	return ""
 }
 
-// planTunnels runs the pre-flight checks that need the system: user-provided
-// key files must exist and be readable, and listen addresses must resolve.
+// planTunnels runs the pre-flight checks that need the system: block_private
+// must be possible, user-provided key files must exist and be readable, and
+// listen addresses must resolve.
 func planTunnels(cfg *config.Config) (map[string]*tunnelPlan, error) {
 	sg := router.NewServiceGenerator()
 	plans := make(map[string]*tunnelPlan, len(cfg.Tunnels))
@@ -289,6 +291,12 @@ func planTunnels(cfg *config.Config) (map[string]*tunnelPlan, error) {
 	for i := range cfg.Tunnels {
 		t := &cfg.Tunnels[i]
 		plan := &tunnelPlan{dir: t.Dir()}
+
+		if b := cfg.GetBackendByTag(t.Backend); b != nil {
+			if err := transport.CheckBlockPrivate(b, cfg.GetBackendByTag(config.BuiltinSocksTag)); err != nil {
+				return nil, fmt.Errorf("tunnel '%s': %w", t.Tag, err)
+			}
+		}
 
 		external := externalKeyPaths(t)
 		plan.managed = len(external) == 0
@@ -298,7 +306,7 @@ func planTunnels(cfg *config.Config) (map[string]*tunnelPlan, error) {
 			}
 		}
 
-		bind, err := sg.GetBindOptions(t, tunnelServiceMode(cfg, t))
+		bind, err := sg.GetBindOptions(cfg, t, tunnelServiceMode(cfg, t))
 		if err != nil {
 			return nil, fmt.Errorf("tunnel '%s': %w", t.Tag, err)
 		}
@@ -499,14 +507,22 @@ func servicesToRun(cfg *config.Config) []string {
 		if cfg.Route.Active != "" {
 			names = append(names, router.GetServiceName(cfg.Route.Active))
 		}
-		return names
+		return withProxy(cfg, names)
 	}
 	for i := range cfg.Tunnels {
 		if cfg.Tunnels[i].IsEnabled() {
 			names = append(names, router.GetServiceName(cfg.Tunnels[i].Tag))
 		}
 	}
-	return append(names, dnsrouter.ServiceName)
+	return withProxy(cfg, append(names, dnsrouter.ServiceName))
+}
+
+// withProxy adds the SOCKS proxy if one of the tunnels needs it.
+func withProxy(cfg *config.Config, names []string) []string {
+	if len(proxiedTunnels(cfg, names)) > 0 {
+		names = append(names, proxy.ServiceName)
+	}
+	return names
 }
 
 // startLoadedConfig starts the router for cfg and checks that its services
@@ -529,7 +545,7 @@ func startLoadedConfig(ctx *actions.Context, cfg *config.Config, checkProxy bool
 	}
 
 	check := servicesToRun(cfg)
-	if checkProxy {
+	if checkProxy && !slices.Contains(check, proxy.ServiceName) {
 		check = append(check, proxy.ServiceName)
 	}
 	if err := checkRunning(check); err != nil {

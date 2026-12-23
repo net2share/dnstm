@@ -79,12 +79,16 @@ func TestRenderUnit_NoInjection(t *testing.T) {
 			t.Fatalf("injected directive in unit:\n%s", unit)
 		}
 	}
+	if !strings.Contains(unit, "\nAfter=network-online.target\nWants=network-online.target\n") {
+		t.Errorf("dependencies:\n%s", unit)
+	}
 	cfg.InaccessiblePaths = []string{"/etc/dnstm/tunnels"}
+	cfg.Wants = []string{"dnstm-socks"}
 	unit, err = renderUnit(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Description=100%% test\n", "ReadOnlyPaths=/opt/50%%/k\n", "InaccessiblePaths=-/etc/dnstm/tunnels\n"} {
+	for _, want := range []string{"Description=100%% test\n", "ReadOnlyPaths=/opt/50%%/k\n", "InaccessiblePaths=-/etc/dnstm/tunnels\n", "After=network-online.target dnstm-socks.service\n", "Wants=network-online.target dnstm-socks.service\n"} {
 		if !strings.Contains(unit, want) {
 			t.Errorf("unit missing %q:\n%s", want, unit)
 		}

@@ -5,7 +5,9 @@ import (
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/router"
+	"github.com/net2share/dnstm/internal/service"
 )
 
 func init() {
@@ -75,6 +77,7 @@ func HandleBackendStatus(ctx *actions.Context) error {
 			Rows: []actions.InfoRow{
 				{Key: "Method", Value: backend.Shadowsocks.Method},
 				{Key: "Password", Value: backend.Shadowsocks.Password},
+				{Key: "Private destinations", Value: privateDestinations(backend.Shadowsocks)},
 			},
 		}
 		infoCfg.Sections = append(infoCfg.Sections, ssSection)
@@ -134,6 +137,7 @@ func HandleBackendStatus(ctx *actions.Context) error {
 		ctx.Output.Println("Shadowsocks Configuration:")
 		ctx.Output.Printf("  Method:   %s\n", backend.Shadowsocks.Method)
 		ctx.Output.Printf("  Password: %s\n", backend.Shadowsocks.Password)
+		ctx.Output.Printf("  Private destinations: %s\n", privateDestinations(backend.Shadowsocks))
 	}
 
 	ctx.Output.Println()
@@ -175,4 +179,16 @@ func getBackendCategory(b *config.BackendConfig) string {
 	default:
 		return string(info.Category)
 	}
+}
+
+// privateDestinations says whether clients reach the server itself and its
+// private networks.
+func privateDestinations(s *config.ShadowsocksConfig) string {
+	switch {
+	case !s.BlockPrivate:
+		return "allowed"
+	case !service.IsServiceActive(proxy.ServiceName):
+		return "not enforced: the SOCKS proxy (" + proxy.ServiceName + ") is not running"
+	}
+	return "refused"
 }

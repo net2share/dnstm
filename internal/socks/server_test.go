@@ -209,6 +209,15 @@ func TestAuthentication(t *testing.T) {
 	if _, code := connect(t, proxy, "u", "wrong", atypIPv4, host, port, cmdConnect); code != 0xFE {
 		t.Errorf("wrong password: got %#x, want an authentication failure", code)
 	}
+	two := startServer(t, &Server{User: "u", Password: "p", User2: "u2", Password2: "p2"}, true)
+	for _, c := range []struct {
+		user, password string
+		want           byte
+	}{{"u", "p", repSucceeded}, {"u2", "p2", repSucceeded}, {"u", "p2", 0xFE}, {"u2", "p", 0xFE}} {
+		if _, code := connect(t, two, c.user, c.password, atypIPv4, host, port, cmdConnect); code != c.want {
+			t.Errorf("%s/%s: got %#x, want %#x", c.user, c.password, code, c.want)
+		}
+	}
 	if _, code := connect(t, proxy, "", "", atypIPv4, host, port, cmdConnect); code != 0xFF {
 		t.Errorf("no credentials offered: got %#x, want no acceptable method", code)
 	}

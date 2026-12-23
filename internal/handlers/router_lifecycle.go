@@ -50,7 +50,7 @@ func HandleRouterStart(ctx *actions.Context) error {
 	release := holdChange()
 	// Restart keeps going past individual failures, so whatever can run
 	// does; then report everything that is not running.
-	err = errors.Join(r.Restart(), checkRunning(servicesToRun(cfg)))
+	err = errors.Join(r.Restart(), checkTunnels(cfg, servicesToRun(cfg)))
 	release()
 	if err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to start: %w", err))

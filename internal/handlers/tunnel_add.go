@@ -561,7 +561,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 
 	// Until the config is saved, nothing knows the new unit.
 	defer holdChange()()
-	if err := createTunnelService(tunnelCfg, backend, serviceMode); err != nil {
+	if err := createTunnelService(cfg, tunnelCfg, backend, serviceMode); err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to create service: %w", err))
 	}
 	ctx.Output.Status("Service created")
@@ -668,8 +668,8 @@ func buildBackendOptions(cfg *config.Config, transportType config.TransportType)
 
 // createTunnelService creates the systemd service for a tunnel.
 // This is a placeholder that will be fully implemented when transport builder is updated.
-func createTunnelService(tunnelCfg *config.TunnelConfig, backend *config.BackendConfig, mode router.ServiceMode) error {
-	bindOpts, err := router.NewServiceGenerator().GetBindOptions(tunnelCfg, mode)
+func createTunnelService(cfg *config.Config, tunnelCfg *config.TunnelConfig, backend *config.BackendConfig, mode router.ServiceMode) error {
+	bindOpts, err := router.NewServiceGenerator().GetBindOptions(cfg, tunnelCfg, mode)
 	if err != nil {
 		return err
 	}

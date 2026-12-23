@@ -197,6 +197,7 @@ dnstm backend add \
 
 - SOCKS and SSH backends are created automatically during installation and cannot be added manually. The built-in ones are `socks` and `ssh`; a `socks` or `ssh` backend under another tag (from `config load`) points at a server of your own and can be removed.
 - DNSTT and VayDNS transports do not support the `shadowsocks` backend type.
+- Clients of a new `shadowsocks` backend cannot reach the server itself or its private networks; see `block_private` in [CONFIGURATION.md](CONFIGURATION.md#shadowsocks-backend).
 
 ## Config Commands
 
