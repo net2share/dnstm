@@ -3,10 +3,12 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/dnsrouter"
@@ -44,9 +46,23 @@ type fileState struct {
 	mode    os.FileMode
 }
 
-// generatedTunnelFiles lists files dnstm generates in tunnel directories.
+// generatedTunnelFiles lists files dnstm generates in tunnel directories. It
+// skips links, to the files or to their directories: the dnstm user can plant
+// them, and what they point to is not dnstm's.
 func generatedTunnelFiles() ([]string, error) {
-	return filepath.Glob(filepath.Join(config.TunnelsDir, "*", transport.GeneratedConfigFile))
+	found, err := filepath.Glob(filepath.Join(config.TunnelsDir, "*", transport.GeneratedConfigFile))
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, f := range found {
+		dir, dirErr := os.Lstat(filepath.Dir(f))
+		fi, err := os.Lstat(f)
+		if dirErr == nil && dir.IsDir() && err == nil && fi.Mode().IsRegular() {
+			files = append(files, f)
+		}
+	}
+	return files, nil
 }
 
 // managedUnits returns the names of installed units dnstm manages: tunnel
@@ -57,6 +73,25 @@ func managedUnits() ([]string, error) {
 		return nil, err
 	}
 	return names, nil
+}
+
+// readFileState reads a regular file. It fails on a link, which may have
+// replaced the file since it was listed.
+func readFileState(path string) (fileState, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return fileState{}, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return fileState{}, err
+	}
+	if !fi.Mode().IsRegular() {
+		return fileState{}, errors.New("not a regular file")
+	}
+	content, err := io.ReadAll(f)
+	return fileState{content: content, mode: fi.Mode().Perm()}, err
 }
 
 func takeSnapshot() (*systemSnapshot, error) {
@@ -102,15 +137,11 @@ func takeSnapshot() (*systemSnapshot, error) {
 		return nil, err
 	}
 	for _, f := range files {
-		fi, err := os.Lstat(f)
-		if err != nil || !fi.Mode().IsRegular() {
-			continue
-		}
-		content, err := os.ReadFile(f)
+		st, err := readFileState(f)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read %s: %w", f, err)
 		}
-		s.generated[f] = fileState{content: content, mode: fi.Mode().Perm()}
+		s.generated[f] = st
 	}
 	return s, nil
 }
@@ -153,13 +184,9 @@ func (s *systemSnapshot) restore() error {
 	}
 
 	// Generated tunnel files: put back the old ones and drop ones the failed
-	// load created. Only regular files are dnstm's; others are left alone.
+	// load created.
 	if files, err := generatedTunnelFiles(); err == nil {
 		for _, f := range files {
-			fi, err := os.Lstat(f)
-			if err != nil || !fi.Mode().IsRegular() {
-				continue
-			}
 			if _, existed := s.generated[f]; !existed {
 				_ = os.Remove(f)
 			}
