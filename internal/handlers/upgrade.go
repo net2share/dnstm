@@ -15,6 +15,7 @@ import (
 	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/dnsrouter"
+	"github.com/net2share/dnstm/internal/fsutil"
 	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
@@ -168,7 +169,7 @@ func writeJSON(path string, v any) error {
 	if err != nil {
 		return err
 	}
-	return config.WriteFileAtomic(path, append(data, '\n'), 0644)
+	return fsutil.WriteFileAtomic(path, append(data, '\n'), 0644)
 }
 
 // tunnelRename is one tunnel of a rename, with its unit's state before.

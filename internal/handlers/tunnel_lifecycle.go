@@ -47,6 +47,10 @@ func HandleTunnelStart(ctx *actions.Context) error {
 		beginProgress(ctx, fmt.Sprintf("Start Tunnel: %s", tag))
 	}
 
+	// Stopping or restarting a tunnel can drop the SSH session it carries:
+	// that must not stop dnstm halfway. The same goes for stop and restart.
+	defer holdChange()()
+
 	// Enable in config
 	wasEnabled := tunnelCfg.Enabled
 	enabled := true
@@ -111,6 +115,7 @@ func HandleTunnelStop(ctx *actions.Context) error {
 
 	beginProgress(ctx, fmt.Sprintf("Stop Tunnel: %s", tag))
 	ctx.Output.Info("Stopping tunnel...")
+	defer holdChange()()
 
 	// Disable in config first, so the config never claims a stopped tunnel
 	// is enabled (the DNS router would keep routing to it).
@@ -173,6 +178,7 @@ func HandleTunnelRestart(ctx *actions.Context) error {
 
 	beginProgress(ctx, fmt.Sprintf("Restart Tunnel: %s", tag))
 	ctx.Output.Info("Restarting tunnel...")
+	defer holdChange()()
 
 	if err := tunnel.Restart(); err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to restart tunnel: %w", err))

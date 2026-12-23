@@ -4,13 +4,15 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
-	"github.com/net2share/dnstm/internal/config"
 	"io"
 	"os"
 	"strings"
 
+	"github.com/net2share/dnstm/internal/config"
+
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/binary"
+	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/syscmd"
 	"github.com/net2share/dnstm/internal/updater"
 	"github.com/net2share/dnstm/internal/version"
@@ -63,6 +65,10 @@ func HandleUpdate(ctx *actions.Context) error {
 		ctx.Output.Warning(w)
 	}
 	checkFailed := len(report.Warnings) > 0
+	unfinished := unfinishedInstall()
+	if unfinished != "" {
+		ctx.Output.Warning(unfinished)
+	}
 	notice := report.Notice()
 	if notice != "" {
 		ctx.Output.Info(notice)
@@ -103,6 +109,9 @@ func HandleUpdate(ctx *actions.Context) error {
 				summary += "\n\n" + newPinsNote
 			}
 			// The progress view with these closes for the dialog.
+			if unfinished != "" {
+				summary += "\n\n" + unfinished
+			}
 			if notice != "" {
 				summary += "\n\n" + notice
 			}
@@ -220,6 +229,19 @@ func HandleUpdate(ctx *actions.Context) error {
 		ctx.Output.EndProgress()
 	}
 	return nil
+}
+
+// unfinishedInstall says that an install stopped before it set up the SOCKS
+// proxy, which update does not make up for; empty if it did not.
+func unfinishedInstall() string {
+	cfg, err := config.Load()
+	if err != nil || proxy.IsInstalled() || proxy.MicrosocksInstalled() {
+		return ""
+	}
+	if b := cfg.GetBackendByTag(config.BuiltinSocksTag); b == nil || !b.IsBuiltinSocks() {
+		return ""
+	}
+	return "The built-in SOCKS proxy is not set up: an earlier install did not finish. Run 'dnstm install' to finish it"
 }
 
 // incompleteCheck joins the report's warnings into one clause.

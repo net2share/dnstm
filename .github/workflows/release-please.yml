@@ -4,23 +4,16 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      force_release:
-        description: 'Force create a release PR even without conventional commits'
-        type: boolean
-        default: false
-      release_as:
-        description: 'Force release as specific version (e.g., 1.0.0). Leave empty for auto.'
-        type: string
-        default: ''
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
@@ -30,10 +23,17 @@ jobs:
         uses: googleapis/release-please-action@v5
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          release-as: ${{ inputs.release_as || '' }}
+
+  # If this fails, the release stays an unpublished draft.
+  test:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created }}
+    uses: ./.github/workflows/test.yml
+    with:
+      ref: ${{ needs.release-please.outputs.tag_name }}
 
   build:
-    needs: release-please
+    needs: [release-please, test]
     if: ${{ needs.release-please.outputs.release_created }}
     runs-on: ubuntu-latest
     strategy:
@@ -47,6 +47,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
 
       - name: Setup Go
         uses: actions/setup-go@v7
@@ -66,7 +68,9 @@ jobs:
           fi
           VERSION=${{ needs.release-please.outputs.tag_name }}
           OUTPUT_NAME="dnstm-${{ matrix.goos }}-${ARCH}"
-          go build -trimpath -ldflags="-s -w -X main.Version=${VERSION} -X main.BuildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -o "${OUTPUT_NAME}" .
+          # The commit's time, so the same tag builds the same binary.
+          BUILD_TIME=$(TZ=UTC git log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd)
+          go build -trimpath -ldflags="-s -w -X main.Version=${VERSION} -X main.BuildTime=${BUILD_TIME}" -o "${OUTPUT_NAME}" .
           chmod +x "${OUTPUT_NAME}"
 
       - name: Upload artifact
@@ -79,6 +83,8 @@ jobs:
     needs: [release-please, build]
     if: ${{ needs.release-please.outputs.release_created }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@v8
@@ -96,8 +102,8 @@ jobs:
 
       # The release is created as a draft (release-please-config.json), so
       # it is published, and becomes "latest", only once every asset is up.
-      # A published release is never touched again: rebuilt assets differ
-      # (build time), and replacing them would break downloads meanwhile.
+      # A published release is never touched again: replacing its assets
+      # would break downloads meanwhile.
       # If this job fails, use "Re-run failed jobs": a new run of the whole
       # workflow does not see the release as created.
       - name: Upload assets and publish the release
@@ -111,4 +117,8 @@ jobs:
             exit 0
           fi
           gh release upload "$TAG" release/* --clobber --repo "$REPO"
-          gh release edit "$TAG" --draft=false --repo "$REPO"
+          # A tag like v1.0.0-beta.1 must not become "latest": every server
+          # would be offered it. release-please's own prerelease setting
+          # would also mark every 0.x release.
+          case "$TAG" in *-*) PRE=true ;; *) PRE=false ;; esac
+          gh release edit "$TAG" --draft=false --prerelease="$PRE" --repo "$REPO"

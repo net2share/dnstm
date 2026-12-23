@@ -44,7 +44,7 @@ The manifest at `/etc/dnstm/versions.json` tracks installed binary versions:
     "slipstream-server": "v2026.04.22.1",
     "vaydns-server": "v0.2.8",
     "ssserver": "v1.25.0",
-    "sshtun-user": "v0.3.8"
+    "sshtun-user": "v0.3.9"
   },
   "updated_at": "2026-12-21T10:00:00Z"
 }
@@ -150,7 +150,6 @@ func TestSlipstream_LocalMode(t *testing.T) {
     // Test connectivity
     err := env.TestSOCKSProxy(
         "127.0.0.1:"+itoa(clientPort),
-        "https://httpbin.org/ip",
     )
     if err != nil {
         t.Errorf("SOCKS test failed: %v", err)

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/net2share/dnstm/internal/fsutil"
 	"github.com/net2share/dnstm/internal/syscmd"
 )
 
@@ -60,10 +61,20 @@ func CreateGenericService(cfg *ServiceConfig) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(GetServicePath(cfg.Name), []byte(content), 0644); err != nil {
+	if err := writeUnit(GetServicePath(cfg.Name), []byte(content)); err != nil {
 		return fmt.Errorf("failed to write service file: %w", err)
 	}
 	return DaemonReload()
+}
+
+// writeUnit replaces the unit file at path at once: an empty one, left by a
+// write cut short, would count as masked. A symlink is written through, not
+// replaced, so a unit the admin masked (a link to /dev/null) stays masked.
+func writeUnit(path string, content []byte) error {
+	if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return os.WriteFile(path, content, 0644)
+	}
+	return fsutil.WriteFileAtomic(path, content, 0644)
 }
 
 // EnableService enables a systemd service.

@@ -3,6 +3,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/user"
@@ -10,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/net2share/dnstm/internal/fsutil"
 )
 
 const (
@@ -135,51 +138,17 @@ const configGroup = "dnstm"
 func WriteConfigFile(path string, data []byte) error {
 	gid := -1
 	if os.Geteuid() == 0 {
-		if g, err := user.LookupGroup(configGroup); err == nil {
+		g, err := user.LookupGroup(configGroup)
+		var missing user.UnknownGroupError
+		switch {
+		case err == nil:
 			gid, _ = strconv.Atoi(g.Gid)
+		case !errors.As(err, &missing):
+			// The services could not read a file without the group.
+			return fmt.Errorf("failed to look up the %s group: %w", configGroup, err)
 		}
 	}
-	return writeFileAtomic(path, data, 0640, gid)
-}
-
-// WriteFileAtomic writes data to a temporary file in the same directory and
-// renames it over path, so readers never see a partially written file.
-func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
-	return writeFileAtomic(path, data, perm, -1)
-}
-
-// writeFileAtomic is WriteFileAtomic, also giving the file group gid unless
-// it is -1.
-func writeFileAtomic(path string, data []byte, perm os.FileMode, gid int) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName) // no-op after a successful rename
-
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(perm); err != nil {
-		tmp.Close()
-		return err
-	}
-	if gid != -1 {
-		if err := tmp.Chown(-1, gid); err != nil {
-			tmp.Close()
-			return err
-		}
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, path)
+	return fsutil.WriteFileAtomicGroup(path, data, 0640, gid)
 }
 
 // Default returns a default configuration.

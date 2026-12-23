@@ -1,0 +1,60 @@
+name: Test
+
+# The checks of every pull request, which a release must pass too.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Commit or tag to test. Empty for the one that started the workflow.'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - name: Format
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then echo "$unformatted"; exit 1; fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+
+      - name: Dead code
+        run: |
+          dead=$(go run golang.org/x/tools/cmd/deadcode@v0.54.0 -test ./...)
+          if [ -n "$dead" ]; then echo "$dead"; exit 1; fi
+
+      - name: Vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+      - name: Shellcheck
+        run: shellcheck install.sh scripts/*.sh
+
+      - name: Unit tests
+        shell: bash # with pipefail
+        run: go list ./... | grep -v /tests/ | xargs go test -race
+
+      - name: Unit tests (linux/386, fewer transports)
+        run: GOARCH=386 go test ./internal/...
+
+      # Downloads the tunnel binaries from GitHub.
+      - name: End-to-end tests
+        run: go test -v ./tests/...

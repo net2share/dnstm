@@ -45,7 +45,7 @@ This command:
 - Starts the built-in SOCKS5 proxy (`dnstm-socks`) with a generated user and password
 - Configures firewall rules (port 53 UDP/TCP)
 
-Running `dnstm install` again after an install that failed or was interrupted part way finishes it, keeping the configuration and mode.
+Running `dnstm install` again after an install that failed or was interrupted part way finishes it, keeping the configuration and mode. `dnstm update` says so when an install did not finish.
 
 **Note:** Other commands need dnstm installed first. While a transport binary is missing, the commands that run tunnels are refused (`tunnel add`, `start` and `restart`, `router start`, `restart` and `switch`, changing the mode, `config load`); the others run. `dnstm install` or `dnstm update --force` puts the binary back. The menu shows everything too, refusing the same actions, and offers Install at the top.
 
@@ -254,7 +254,7 @@ dnstm router mode multi        # Switch to multi-tunnel mode
 - DNS router handles domain-based routing
 - Each domain routes to its designated tunnel
 
-A mode switch is all or nothing: if any step fails, or a service does not stay running for a few seconds, the previous config and services are restored. If another program holds port 53, the switch fails and names it; dnstm never kills it. Ctrl-C, SIGTERM or a dropped SSH session during a switch, start or restart take effect only once it has finished and reported its result; in the interactive menu, dnstm then exits without waiting for a key, leaving the result on the terminal.
+A mode switch is all or nothing: if any step fails, or a service does not stay running for a few seconds, the previous config and services are restored. If another program holds port 53, the switch fails and names it; dnstm never kills it. Ctrl-C, SIGTERM or a dropped SSH session while dnstm changes services (a switch, start, stop, restart or uninstall, or adding or removing a tunnel) take effect only once it has finished and reported its result; in the interactive menu, dnstm then exits without waiting for a key, leaving the result on the terminal.
 
 ## Switch Command
 
