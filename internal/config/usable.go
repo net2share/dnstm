@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"time"
 )
 
@@ -39,6 +40,12 @@ func (t *TunnelConfig) CheckUsable() error {
 	if t.Transport != TransportVayDNS || t.VayDNS == nil {
 		return nil
 	}
+	if id, most := t.VayDNS.VayDNSClientIDSizeForFlag(), maxVayDNSClientIDSize(t.Domain); id > most {
+		return fmt.Errorf("vaydns.clientid_size must be at most %d with the domain %s: a DNS name has no room for more", most, t.Domain)
+	}
+	if t.VayDNS.QueueSize > MaxVayDNSQueueSize {
+		return fmt.Errorf("vaydns.queue_size must be at most %d", MaxVayDNSQueueSize)
+	}
 	if err := CheckInterval(t.VayDNS.ResolvedVayDNSIdleTimeout()); err != nil {
 		return fmt.Errorf("invalid vaydns.idle_timeout: %w", err)
 	}
@@ -46,6 +53,20 @@ func (t *TunnelConfig) CheckUsable() error {
 		return fmt.Errorf("invalid vaydns.keep_alive: %w", err)
 	}
 	return nil
+}
+
+// MaxVayDNSQueueSize also limits the KCP window, which cannot be larger than
+// the queue. KCP sends the window in 16 bits: with 65536 it reads as 0, and no
+// client gets any data.
+const MaxVayDNSQueueSize = 65535
+
+// maxVayDNSClientIDSize is the longest client ID that any vaydns-client can
+// use with domain. The ID, a length byte and at least 25 bytes of data, in
+// base32, share the 253 bytes of a DNS name with the domain (vaydns
+// client.DNSNameCapacity).
+func maxVayDNSClientIDSize(domain string) int {
+	room := 253 - (len(strings.TrimSuffix(domain, ".")) + 1)
+	return max(0, room*63/64*5/8-1-25)
 }
 
 // CheckInterval checks a VayDNS timeout: with one of zero or less every

@@ -79,6 +79,8 @@ dnstm tunnel status -t <tag>              # Show tunnel status with cert/key inf
 dnstm tunnel share -t <tag> [flags]       # Generate shareable dnst:// URL
 ```
 
+`tunnel start` starts only the tunnel named. In multi mode, `tunnel add`, `start` and `restart` name the other tunnels that should run but do not, as after `router stop`; `router start` starts them.
+
 `tunnel add`, `start` and `restart` wait a few seconds after starting the tunnel and fail, naming the unit to check with `journalctl`, if it does not stay running (for example, port 53 is in use or a key is unreadable). systemd keeps retrying such a tunnel until it is fixed or stopped. In multi mode, `tunnel add` and `start` also start the DNS router (or restart it, so it picks up the routes) and check it the same way.
 
 ### Tunnel Add Flags
@@ -97,17 +99,21 @@ dnstm tunnel add -t my-tunnel \
 | `--backend`, `-b`   | Backend tag to forward traffic to                                  |
 | `--domain`, `-d`    | Domain name                                                        |
 | `--port`, `-p`      | Local port the tunnel listens on in multi mode (assigned if omitted) |
-| `--mtu`             | MTU for DNSTT/VayDNS (default: 1232)                               |
+| `--mtu`             | DNSTT and VayDNS: MTU (default: 1232)                              |
 | `--dnstt-compat`    | VayDNS: enable dnstt-compatible wire format                        |
-| `--clientid-size`   | VayDNS: client ID size in bytes (positive, default: 2)             |
+| `--clientid-size`   | VayDNS: client ID size in bytes (default: 2; see below)            |
 | `--idle-timeout`    | VayDNS: idle timeout duration (default: 10s, 2m with dnstt-compat) |
 | `--keepalive`       | VayDNS: keepalive interval (default: 2s, 10s with dnstt-compat)    |
 | `--fallback`        | VayDNS: UDP fallback endpoint for non-DNS packets                  |
-| `--queue-size`      | VayDNS: packet queue size (min 32, default: 512)                   |
+| `--queue-size`      | VayDNS: packet queue size (32-65535, default: 512)                 |
 | `--kcp-window-size` | VayDNS: KCP window size (default: queue_size/2)                    |
 | `--queue-overflow`  | VayDNS: queue overflow strategy (`drop` or `block`)                |
 | `--log-level`       | VayDNS: server log level (debug, info, warning, error)             |
 | `--record-type`     | VayDNS: DNS record type (txt, cname, a, aaaa, mx, ns, srv)         |
+
+An option of another transport, such as `--queue-size` with `--transport dnstt`, is an error.
+
+The longest client ID depends on the domain, since both share a DNS name: 120 bytes for `t.example.com`, less for a longer domain. dnstm refuses one that no client can use. Clients need the same `-clientid-size`, and with vaydns-client's default `-max-qname-len` of 101 only about 27 bytes fit.
 
 In the menu, Tunnels → Add asks for the VayDNS settings. It asks for `--fallback`, `--kcp-window-size`, `--queue-overflow` and `--log-level` only if you answer Yes to "Advanced options?" (default No); otherwise they keep vaydns-server's defaults.
 
@@ -137,6 +143,7 @@ dnstm tunnel share -t slip-socks --readable
 | `--tag`, `-t` | Tunnel tag                                        |
 | `--user`      | SSH username (required for SSH backend)           |
 | `--password`  | SSH password (required if no key, SSH backend)    |
+| `--password-stdin` | Read the SSH password from standard input    |
 | `--key`       | Path to SSH private key (alternative to password) |
 | `--no-cert`   | Skip embedding TLS certificate (Slipstream)       |
 | `--readable`  | Print the human-readable form                     |
@@ -144,6 +151,16 @@ dnstm tunnel share -t slip-socks --readable
 For an SSH backend, share first logs in to the SSH server with the credentials given, so a URL with wrong ones is never made. Given both `--password` and `--key`, it checks them together, as for a server that wants both (`AuthenticationMethods publickey,password`), and each on its own otherwise.
 
 The generated URL encodes transport config (domain, cert/pubkey), backend config (type, credentials), and can be imported with `dnstc tunnel import` once dnstc reads the specification's format. URLs from dnstm v0.7.x and earlier use an older format (with a `v` field, and the SSH key as `key`).
+
+### Passwords
+
+Other users of the server can see a password given with `--password` in the process list, and the shell saves it in its history. `--password-stdin` reads it from standard input instead, as one line:
+
+```bash
+dnstm backend auth -t socks -u me --password-stdin < password.txt
+```
+
+It works with `backend add`, `backend auth` and `tunnel share`. `--key` takes a file name, so a key never appears there.
 
 ## Backend Commands
 
@@ -182,6 +199,7 @@ dnstm backend add \
 | `--tag`, `-t`      | Unique identifier for the backend (auto-generated if omitted) |
 | `--address`, `-a`  | Target address (for custom backends)                          |
 | `--password`, `-p` | Shadowsocks password (auto-generated if empty)                |
+| `--password-stdin` | Read the Shadowsocks password from standard input             |
 | `--method`, `-m`   | Shadowsocks encryption method                                 |
 
 ### Backend Types
@@ -225,6 +243,8 @@ dnstm config export -o backup.json
 # Load from file (validates and saves to /etc/dnstm/config.json)
 dnstm config load my-config.json
 ```
+
+Loading a config restarts every tunnel, also those that did not change, so their clients are disconnected for a moment.
 
 ### Config Validate
 
@@ -327,6 +347,8 @@ This removes:
 - The port-53 firewall rules marked as dnstm's
 
 A binary or port-53 rule that dnstm has no record of adding is kept, since it may be yours. Uninstall prints the commands that remove these. Older versions did not mark their firewall rules, so those are kept too.
+
+SSH tunnel users, and the sshd and fail2ban settings sshtun-user made for them, also stay. To remove them, use `dnstm ssh-users` before you uninstall.
 
 Every step runs even if one fails; the failures are listed at the end and the command exits non-zero. Run `dnstm uninstall --force` again once the cause is fixed (from the menu too: while the configuration is gone it offers only Install; otherwise Install comes first).
 

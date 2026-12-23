@@ -227,8 +227,8 @@ VayDNS with dnstt-compatible wire format:
 | `keep_alive`      | string | `2s` (native) / `10s` (dnstt-compat) | Keepalive interval (must be < idle_timeout)                                                                  |
 | `fallback`        | string | (empty)                              | UDP endpoint for non-DNS packets                                                                             |
 | `dnstt_compat`    | bool   | false                                | Enable dnstt-compatible wire format (8-byte client IDs)                                                      |
-| `clientid_size`   | int    | 2                                    | Client ID size in bytes (positive; not allowed with dnstt_compat, which uses 8)                              |
-| `queue_size`      | int    | 512                                  | Packet queue size (min 32)                                                                                   |
+| `clientid_size`   | int    | 2                                    | Client ID size in bytes; up to 120, less with a long domain (not allowed with dnstt_compat, which uses 8)    |
+| `queue_size`      | int    | 512                                  | Packet queue size (32 to 65535)                                                                              |
 | `kcp_window_size` | int    | 0                                    | KCP window size (0 = queue_size/2, must be ≤ queue_size)                                                     |
 | `queue_overflow`  | string | `drop`                               | Queue overflow strategy: `drop` or `block`                                                                   |
 | `log_level`       | string | `info`                               | Server log level: `debug`, `info`, `warning`, `error`                                                        |

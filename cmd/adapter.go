@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/go-corelib/osdetect"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 // BuildCobraCommand builds a Cobra command from an action.
@@ -65,6 +67,10 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 			} else {
 				cmd.Flags().Bool(input.Name, false, usage)
 			}
+		}
+		if input.Type == actions.InputTypePassword {
+			cmd.Flags().Bool(input.Name+stdinSuffix, false, "Read the "+input.Name+" from standard input, which keeps it out of the process list")
+			cmd.MarkFlagsMutuallyExclusive(input.Name, input.Name+stdinSuffix)
 		}
 	}
 
@@ -167,6 +173,11 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 			}
 		}
 
+		// Before the lock, as it may wait for someone to type.
+		if err := readStdinFlags(action, cmd); err != nil {
+			return err
+		}
+
 		// Before the config is read: what is read must not change meanwhile.
 		if action.Exclusive && !looksOnly(action, cmd, args) {
 			unlock, err := config.Lock(false, nil)
@@ -182,7 +193,9 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 			Values:        make(map[string]interface{}),
 			Output:        handlers.NewTUIOutput(),
 			IsInteractive: false,
+			Given:         make(map[string]bool),
 		}
+		cmd.Flags().Visit(func(f *pflag.Flag) { ctx.Given[f.Name] = true })
 
 		// Load config if needed
 		if router.IsInitialized() {
@@ -265,6 +278,52 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 	}
 
 	return cmd
+}
+
+// stdinSuffix ends the name of the flag that reads a password input from
+// standard input: --password-stdin for --password.
+const stdinSuffix = "-stdin"
+
+// maxStdinPassword is far more than a password needs.
+const maxStdinPassword = 4096
+
+// readStdinFlags sets a password flag from standard input if its -stdin flag
+// is given.
+func readStdinFlags(action *actions.Action, cmd *cobra.Command) error {
+	for _, input := range action.Inputs {
+		if input.Type != actions.InputTypePassword || input.InteractiveOnly {
+			continue
+		}
+		if on, _ := cmd.Flags().GetBool(input.Name + stdinSuffix); !on {
+			continue
+		}
+		password, err := readPassword(cmd.InOrStdin())
+		if err != nil {
+			return fmt.Errorf("--%s%s: %w", input.Name, stdinSuffix, err)
+		}
+		if err := cmd.Flags().Set(input.Name, password); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// readPassword reads one line, without its line ending.
+func readPassword(r io.Reader) (string, error) {
+	b, err := io.ReadAll(io.LimitReader(r, maxStdinPassword+1))
+	if err != nil {
+		return "", err
+	}
+	s := strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r")
+	switch {
+	case s == "":
+		return "", errors.New("no password on standard input")
+	case len(b) > maxStdinPassword:
+		return "", errors.New("the password is too long")
+	case strings.ContainsAny(s, "\r\n"):
+		return "", errors.New("expected a single line")
+	}
+	return s, nil
 }
 
 // BuildAllCommands builds all Cobra commands from registered actions.

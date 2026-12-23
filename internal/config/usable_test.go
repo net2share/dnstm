@@ -39,3 +39,28 @@ func TestCheckUsable(t *testing.T) {
 		}
 	}
 }
+
+// The limits are where real vaydns v0.2.8 clients stop working.
+func TestCheckUsableVayDNSLimits(t *testing.T) {
+	const short = "t.example.com"
+	const long = "a-rather-long-label-for-a-domain.and-another-quite-long-one.example.com"
+	for name, tt := range map[string]struct {
+		domain string
+		vay    VayDNSConfig
+		ok     bool
+	}{
+		"client ID fits":                {short, VayDNSConfig{ClientIDSize: 120}, true},
+		"client ID too long":            {short, VayDNSConfig{ClientIDSize: 121}, false},
+		"long domain, fits":             {long, VayDNSConfig{ClientIDSize: 85}, true},
+		"long domain, too long":         {long, VayDNSConfig{ClientIDSize: 86}, false},
+		"compat ignores the size":       {short, VayDNSConfig{DnsttCompat: true}, true},
+		"largest queue":                 {short, VayDNSConfig{QueueSize: 65535, KCPWindowSize: 65535}, true},
+		"queue too large":               {short, VayDNSConfig{QueueSize: 65536}, false},
+		"queue too large, small window": {short, VayDNSConfig{QueueSize: 10000000, KCPWindowSize: 100}, false},
+	} {
+		tun := TunnelConfig{Tag: "t", Transport: TransportVayDNS, Domain: tt.domain, VayDNS: &tt.vay}
+		if err := tun.CheckUsable(); (err == nil) != tt.ok {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
