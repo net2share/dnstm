@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -58,6 +59,19 @@ func NewE2EEnv(t *testing.T) *E2EEnv {
 	return env
 }
 
+// Start starts cmd in its own process group, which Cleanup kills: ssserver
+// and sslocal start the transport as a child.
+func (e *E2EEnv) Start(cmd *exec.Cmd) {
+	e.T.Helper()
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		e.T.Fatalf("failed to start %s: %v", filepath.Base(cmd.Path), err)
+	}
+	e.mu.Lock()
+	e.Processes = append(e.Processes, cmd)
+	e.mu.Unlock()
+}
+
 // Cleanup stops all running processes.
 func (e *E2EEnv) Cleanup() {
 	e.mu.Lock()
@@ -65,7 +79,7 @@ func (e *E2EEnv) Cleanup() {
 
 	for _, cmd := range e.Processes {
 		if cmd.Process != nil {
-			cmd.Process.Kill()
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 			cmd.Wait()
 		}
 	}

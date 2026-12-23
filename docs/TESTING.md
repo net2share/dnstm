@@ -222,7 +222,7 @@ After all phases complete, the script generates `temp/e2e-connections.md` with c
 | dnstt-socks  | DNSTT      | SOCKS       | `dnstt-client` → curl                  |
 | dnstt-ssh    | DNSTT      | SSH         | `dnstt-client` → `ssh -D` → curl       |
 
-VayDNS tunnels and custom backends are not connectivity-tested yet; VayDNS configuration is covered by the unit and integration tests.
+The script does not test VayDNS tunnels or custom backends. The local E2E tests cover VayDNS.
 
 All tests validate that `curl -x socks5h://127.0.0.1:PORT https://httpbin.org/ip` returns the server's public IP.
 

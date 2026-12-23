@@ -49,10 +49,7 @@ func TestSlipstream_LocalMode(t *testing.T) {
 		"--target-address", "127.0.0.1:"+itoa(socksPort),
 		"--domain", "test.example.com",
 	)
-	if err := slipstreamServerCmd.Start(); err != nil {
-		t.Fatalf("failed to start slipstream-server: %v", err)
-	}
-	env.Processes = append(env.Processes, slipstreamServerCmd)
+	env.Start(slipstreamServerCmd)
 
 	// Wait for slipstream-server to start (DNS servers listen on UDP)
 	if err := env.WaitForUDPPort(serverPort, 5*time.Second); err != nil {
@@ -75,10 +72,7 @@ func TestSlipstream_LocalMode(t *testing.T) {
 		"--domain", "test.example.com",
 		"--cert", certPath,
 	)
-	if err := slipstreamClientCmd.Start(); err != nil {
-		t.Fatalf("failed to start slipstream-client: %v", err)
-	}
-	env.Processes = append(env.Processes, slipstreamClientCmd)
+	env.Start(slipstreamClientCmd)
 
 	// Wait for slipstream-client to start (listens on TCP)
 	if err := env.WaitForPort(clientPort, 5*time.Second); err != nil {
@@ -154,10 +148,7 @@ func TestSlipstream_WithShadowsocks(t *testing.T) {
 	// Start ssserver
 	ssServerPath := env.GetBinaryPath("ssserver")
 	ssServerCmd := exec.Command(ssServerPath, "-c", ssServerConfig)
-	if err := ssServerCmd.Start(); err != nil {
-		t.Fatalf("failed to start ssserver: %v", err)
-	}
-	env.Processes = append(env.Processes, ssServerCmd)
+	env.Start(ssServerCmd)
 
 	// Wait for ssserver to start (slipstream plugin listens on UDP)
 	if err := env.WaitForUDPPort(ssServerPort, 5*time.Second); err != nil {
@@ -167,10 +158,7 @@ func TestSlipstream_WithShadowsocks(t *testing.T) {
 	// Start sslocal
 	ssLocalPath := env.GetBinaryPath("sslocal")
 	ssLocalCmd := exec.Command(ssLocalPath, "-c", ssLocalConfig)
-	if err := ssLocalCmd.Start(); err != nil {
-		t.Fatalf("failed to start sslocal: %v", err)
-	}
-	env.Processes = append(env.Processes, ssLocalCmd)
+	env.Start(ssLocalCmd)
 
 	// Wait for sslocal to start
 	if err := env.WaitForPort(ssLocalPort, 10*time.Second); err != nil {

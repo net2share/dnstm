@@ -38,10 +38,7 @@ func TestVayDNS_LocalMode(t *testing.T) {
 			start := func(name string, args ...string) {
 				t.Helper()
 				cmd := exec.Command(env.GetBinaryPath(name), append(args, tt.args...)...)
-				if err := cmd.Start(); err != nil {
-					t.Fatalf("failed to start %s: %v", name, err)
-				}
-				env.Processes = append(env.Processes, cmd)
+				env.Start(cmd)
 			}
 			start("vaydns-server",
 				"-udp", "127.0.0.1:"+itoa(dnsPort),

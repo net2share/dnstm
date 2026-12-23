@@ -47,10 +47,7 @@ func TestDNSTT_LocalMode(t *testing.T) {
 		"test.example.com",
 		"127.0.0.1:"+itoa(socksPort),
 	)
-	if err := dnsttServerCmd.Start(); err != nil {
-		t.Fatalf("failed to start dnstt-server: %v", err)
-	}
-	env.Processes = append(env.Processes, dnsttServerCmd)
+	env.Start(dnsttServerCmd)
 
 	// Wait for dnstt-server to start (DNS servers listen on UDP)
 	if err := env.WaitForUDPPort(dnsPort, 5*time.Second); err != nil {
@@ -72,10 +69,7 @@ func TestDNSTT_LocalMode(t *testing.T) {
 		"test.example.com",
 		"127.0.0.1:"+itoa(clientPort),
 	)
-	if err := dnsttClientCmd.Start(); err != nil {
-		t.Fatalf("failed to start dnstt-client: %v", err)
-	}
-	env.Processes = append(env.Processes, dnsttClientCmd)
+	env.Start(dnsttClientCmd)
 
 	// Wait for dnstt-client to start
 	if err := env.WaitForPort(clientPort, 10*time.Second); err != nil {
