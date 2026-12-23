@@ -1,7 +1,6 @@
 package config
 
 import (
-	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -136,7 +135,7 @@ func (c *Config) validateBackends() error {
 // validateTunnels validates all tunnel configurations.
 func (c *Config) validateTunnels() error {
 	usedPorts := make(map[int]string)
-	usedDomains := make(map[string]string)
+	usedDomains := make(map[string]*TunnelConfig)
 
 	for _, t := range c.Tunnels {
 		if t.Transport == "" {
@@ -154,7 +153,7 @@ func (c *Config) validateTunnels() error {
 		if t.Domain == "" {
 			return fmt.Errorf("tunnel '%s': domain is required", t.Tag)
 		}
-		if err := validateDomain(t.Domain); err != nil {
+		if err := ValidateDomain(t.Domain); err != nil {
 			return fmt.Errorf("tunnel '%s': invalid domain: %w", t.Tag, err)
 		}
 		if err := validateKeyPaths(&t); err != nil {
@@ -188,14 +187,10 @@ func (c *Config) validateTunnels() error {
 		// case-insensitive: the DNS router would send both to one tunnel.
 		if c.IsMultiMode() {
 			key := strings.ToLower(t.Domain)
-			if existing, ok := usedDomains[key]; ok {
-				msg := fmt.Sprintf("tunnel '%s': domain '%s' already used by %s", t.Tag, t.Domain, existing)
-				if other := c.GetTunnelByTag(existing); other != nil && other.Domain != t.Domain {
-					msg += fmt.Sprintf(" as '%s' (DNS names ignore case)", other.Domain)
-				}
-				return errors.New(msg)
+			if existing := usedDomains[key]; existing != nil {
+				return fmt.Errorf("tunnel '%s': %w", t.Tag, domainTakenError(t.Domain, existing))
 			}
-			usedDomains[key] = t.Tag
+			usedDomains[key] = &t
 		}
 
 		// Validate DNSTT-specific config
@@ -333,9 +328,32 @@ func validateShadowsocksMethod(method string) error {
 	return fmt.Errorf("invalid shadowsocks method '%s', must be one of: aes-256-gcm, aes-128-gcm, chacha20-ietf-poly1305", method)
 }
 
-// validateDomain checks that s is a DNS name with at least two labels, written
+// CheckNewDomain checks the domain of a tunnel to be added: its form and, in
+// multi mode, that no other tunnel has it.
+func (c *Config) CheckNewDomain(domain string) error {
+	if err := ValidateDomain(domain); err != nil {
+		return err
+	}
+	if c.IsMultiMode() {
+		for i := range c.Tunnels {
+			if strings.EqualFold(c.Tunnels[i].Domain, domain) {
+				return domainTakenError(domain, &c.Tunnels[i])
+			}
+		}
+	}
+	return nil
+}
+
+func domainTakenError(domain string, by *TunnelConfig) error {
+	if by.Domain != domain {
+		return fmt.Errorf("domain '%s' already used by %s as '%s' (DNS names ignore case)", domain, by.Tag, by.Domain)
+	}
+	return fmt.Errorf("domain '%s' already used by %s", domain, by.Tag)
+}
+
+// ValidateDomain checks that s is a DNS name with at least two labels, written
 // without a trailing dot.
-func validateDomain(s string) error {
+func ValidateDomain(s string) error {
 	if len(s) > 253 {
 		return fmt.Errorf("%q is longer than 253 characters", s)
 	}
