@@ -36,6 +36,32 @@ var upgradeSteps = []upgradeStep{
 	// port 53 from the single-mode tunnel once the group lets it start.
 	{"run the services the mode runs", matchServicesToMode},
 	{"replace microsocks with the built-in SOCKS proxy", replaceMicrosocks},
+	{"record the binaries older versions installed", recordOlderBinaries},
+}
+
+// recordOlderBinaries lists in versions.json the binaries on disk that are
+// not in it, as uninstall removes only those. Up to v0.7.1, install recorded
+// the others whether it had downloaded or found them, and left out
+// dnstt-server, whose version it did not know. update replaces an unknown
+// version.
+func recordOlderBinaries(UpgradeOutput) error {
+	manifest, err := updater.LoadManifest()
+	if err != nil {
+		return fmt.Errorf("%s is unreadable; 'dnstm install --force' writes a new one: %w", updater.GetManifestPath(), err)
+	}
+	mgr := binary.NewDefaultManager()
+	changed := false
+	for _, def := range binary.ServerBinaries() {
+		name := string(def.Type)
+		if _, err := mgr.GetPath(def.Type); err == nil && manifest.GetVersion(name) == "" {
+			manifest.SetVersion(name, "unknown")
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return manifest.Save()
 }
 
 type upgradeStep struct {

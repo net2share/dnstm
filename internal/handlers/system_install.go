@@ -148,6 +148,9 @@ func HandleInstall(ctx *actions.Context) error {
 			return failProgress(ctx, err)
 		}
 		downloaded[bin] = got
+		if got { // at once: uninstall keeps what is not recorded
+			recordInstalledBinaries(ctx, downloaded)
+		}
 	}
 	if got, err := transport.EnsureInstalled(binary.BinarySSHTunUser, statusFn); err != nil {
 		ctx.Output.Warning("sshtun-user: " + err.Error())
@@ -156,6 +159,7 @@ func HandleInstall(ctx *actions.Context) error {
 		// A copy found is kept as it is; a new one may meet sshd settings
 		// an older one left.
 		if got {
+			recordInstalledBinaries(ctx, downloaded)
 			if err := updater.RefreshSSHTunUser(statusFn); err != nil {
 				ctx.Output.Warning(err.Error())
 			}
