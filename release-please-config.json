@@ -4,6 +4,7 @@
   "packages": {
     ".": {
       "release-type": "go",
+      "extra-files": ["internal/version/version.go"],
       "bump-minor-pre-major": true,
       "bump-patch-for-minor-pre-major": true
     }
