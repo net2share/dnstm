@@ -51,3 +51,15 @@ func TestVaydnsFlagsMatchTunnelAdd(t *testing.T) {
 		t.Errorf("no flag %s", name)
 	}
 }
+
+func TestTunnelAddRefusesOtherTransportsFlags(t *testing.T) {
+	cfg := &config.Config{Backends: []config.BackendConfig{{Tag: "b", Type: config.BackendCustom, Address: "127.0.0.1:1"}}}
+	ctx := &actions.Context{
+		Values: map[string]interface{}{"transport": "dnstt", "backend": "b", "domain": "t.example.com", "queue-size": 2000},
+		Given:  map[string]bool{"queue-size": true},
+	}
+	err := addTunnelNonInteractive(ctx, cfg)
+	if err == nil || !strings.Contains(err.Error(), "--queue-size cannot be used") {
+		t.Errorf("err = %v", err)
+	}
+}

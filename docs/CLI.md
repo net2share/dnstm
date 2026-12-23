@@ -105,15 +105,15 @@ dnstm tunnel add -t my-tunnel \
 | `--idle-timeout`    | VayDNS: idle timeout duration (default: 10s, 2m with dnstt-compat) |
 | `--keepalive`       | VayDNS: keepalive interval (default: 2s, 10s with dnstt-compat)    |
 | `--fallback`        | VayDNS: UDP fallback endpoint for non-DNS packets                  |
-| `--queue-size`      | VayDNS: packet queue size (32-65535, default: 512)                 |
-| `--kcp-window-size` | VayDNS: KCP window size (default: queue_size/2)                    |
+| `--queue-size`      | VayDNS: packet queue size (min 32, default: 512)                   |
+| `--kcp-window-size` | VayDNS: KCP window size (max 65535, default: queue_size/2)         |
 | `--queue-overflow`  | VayDNS: queue overflow strategy (`drop` or `block`)                |
 | `--log-level`       | VayDNS: server log level (debug, info, warning, error)             |
 | `--record-type`     | VayDNS: DNS record type (txt, cname, a, aaaa, mx, ns, srv)         |
 
 An option of another transport, such as `--queue-size` with `--transport dnstt`, is an error.
 
-The longest client ID depends on the domain, since both share a DNS name: 120 bytes for `t.example.com`, less for a longer domain. dnstm refuses one that no client can use. Clients need the same `-clientid-size`, and with vaydns-client's default `-max-qname-len` of 101 only about 27 bytes fit.
+The longest client ID depends on the domain, since both share a DNS name: 120 bytes for `t.example.com`, less for a longer domain. dnstm refuses one that no client can use. The same goes for a KCP window over 65535, also when it comes from the default of half the queue. Clients need the same `-clientid-size`, and with vaydns-client's default `-max-qname-len` of 101 only about 27 bytes fit.
 
 In the menu, Tunnels → Add asks for the VayDNS settings. It asks for `--fallback`, `--kcp-window-size`, `--queue-overflow` and `--log-level` only if you answer Yes to "Advanced options?" (default No); otherwise they keep vaydns-server's defaults.
 
@@ -160,7 +160,7 @@ Other users of the server can see a password given with `--password` in the proc
 dnstm backend auth -t socks -u me --password-stdin < password.txt
 ```
 
-It works with `backend add`, `backend auth` and `tunnel share`. `--key` takes a file name, so a key never appears there.
+On a terminal, it asks for the password without showing it. It works with `backend add`, `backend auth` and `tunnel share`. `--key` takes a file name, so a key never appears there.
 
 ## Backend Commands
 

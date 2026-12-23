@@ -1,9 +1,11 @@
 package cmd
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +17,7 @@ import (
 	"github.com/net2share/go-corelib/osdetect"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"golang.org/x/term"
 )
 
 // BuildCobraCommand builds a Cobra command from an action.
@@ -297,7 +300,7 @@ func readStdinFlags(action *actions.Action, cmd *cobra.Command) error {
 		if on, _ := cmd.Flags().GetBool(input.Name + stdinSuffix); !on {
 			continue
 		}
-		password, err := readPassword(cmd.InOrStdin())
+		password, err := promptOrReadPassword(cmd, input.Name)
 		if err != nil {
 			return fmt.Errorf("--%s%s: %w", input.Name, stdinSuffix, err)
 		}
@@ -308,9 +311,27 @@ func readStdinFlags(action *actions.Action, cmd *cobra.Command) error {
 	return nil
 }
 
-// readPassword reads one line, without its line ending.
+// promptOrReadPassword asks for the password, without showing it, when
+// standard input is a terminal.
+func promptOrReadPassword(cmd *cobra.Command, name string) (string, error) {
+	in := cmd.InOrStdin()
+	f, ok := in.(*os.File)
+	if !ok || !term.IsTerminal(int(f.Fd())) {
+		return readPassword(in)
+	}
+	fmt.Fprintf(cmd.ErrOrStderr(), "Enter %s: ", name)
+	b, err := term.ReadPassword(int(f.Fd()))
+	fmt.Fprintln(cmd.ErrOrStderr())
+	if err != nil {
+		return "", err
+	}
+	return readPassword(bytes.NewReader(b))
+}
+
+// readPassword reads all of r, one line, and returns it without its line
+// ending.
 func readPassword(r io.Reader) (string, error) {
-	b, err := io.ReadAll(io.LimitReader(r, maxStdinPassword+1))
+	b, err := io.ReadAll(io.LimitReader(r, maxStdinPassword+3))
 	if err != nil {
 		return "", err
 	}
@@ -318,7 +339,7 @@ func readPassword(r io.Reader) (string, error) {
 	switch {
 	case s == "":
 		return "", errors.New("no password on standard input")
-	case len(b) > maxStdinPassword:
+	case len(s) > maxStdinPassword:
 		return "", errors.New("the password is too long")
 	case strings.ContainsAny(s, "\r\n"):
 		return "", errors.New("expected a single line")

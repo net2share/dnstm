@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestCheckUsable(t *testing.T) {
 	vay := func(idle, keep string) *Config {
@@ -44,19 +47,27 @@ func TestCheckUsable(t *testing.T) {
 func TestCheckUsableVayDNSLimits(t *testing.T) {
 	const short = "t.example.com"
 	const long = "a-rather-long-label-for-a-domain.and-another-quite-long-one.example.com"
+	// domain returns one of n characters.
+	domain := func(n int) string { return strings.Repeat("abcdefghi.", 30)[:n-1] + "x" }
 	for name, tt := range map[string]struct {
 		domain string
 		vay    VayDNSConfig
 		ok     bool
 	}{
-		"client ID fits":                {short, VayDNSConfig{ClientIDSize: 120}, true},
-		"client ID too long":            {short, VayDNSConfig{ClientIDSize: 121}, false},
-		"long domain, fits":             {long, VayDNSConfig{ClientIDSize: 85}, true},
-		"long domain, too long":         {long, VayDNSConfig{ClientIDSize: 86}, false},
-		"compat ignores the size":       {short, VayDNSConfig{DnsttCompat: true}, true},
-		"largest queue":                 {short, VayDNSConfig{QueueSize: 65535, KCPWindowSize: 65535}, true},
-		"queue too large":               {short, VayDNSConfig{QueueSize: 65536}, false},
-		"queue too large, small window": {short, VayDNSConfig{QueueSize: 10000000, KCPWindowSize: 100}, false},
+		"client ID fits":            {short, VayDNSConfig{ClientIDSize: 120}, true},
+		"client ID too long":        {short, VayDNSConfig{ClientIDSize: 121}, false},
+		"long domain, fits":         {long, VayDNSConfig{ClientIDSize: 85}, true},
+		"long domain, too long":     {long, VayDNSConfig{ClientIDSize: 86}, false},
+		"longest domain, no ID set": {domain(204), VayDNSConfig{}, true},
+		"domain too long":           {domain(208), VayDNSConfig{}, false},
+		"compat, fits":              {domain(190), VayDNSConfig{DnsttCompat: true}, true},
+		"compat, domain too long":   {domain(192), VayDNSConfig{DnsttCompat: true}, false},
+		"largest window":            {short, VayDNSConfig{QueueSize: 65535, KCPWindowSize: 65535}, true},
+		"window too large":          {short, VayDNSConfig{QueueSize: 70000, KCPWindowSize: 65536}, false},
+		"queue over 65535":          {short, VayDNSConfig{QueueSize: 100000}, true},
+		"largest default window":    {short, VayDNSConfig{QueueSize: 131071}, true},
+		"default window too large":  {short, VayDNSConfig{QueueSize: 131072}, false},
+		"large queue, small window": {short, VayDNSConfig{QueueSize: 1000000, KCPWindowSize: 100}, true},
 	} {
 		tun := TunnelConfig{Tag: "t", Transport: TransportVayDNS, Domain: tt.domain, VayDNS: &tt.vay}
 		if err := tun.CheckUsable(); (err == nil) != tt.ok {

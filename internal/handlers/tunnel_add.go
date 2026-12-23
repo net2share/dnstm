@@ -185,7 +185,7 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 		}
 
 		// queue-size
-		qsStr, ok, err := promptUntilValid("Queue Size", fmt.Sprintf("Packet queue size for transport (32-%d)", config.MaxVayDNSQueueSize), "512", intBetween("Queue size", 32, config.MaxVayDNSQueueSize))
+		qsStr, ok, err := promptUntilValid("Queue Size", "Packet queue size for transport (32-65535)", "512", intBetween("Queue size", 32, 65535))
 		if err != nil || !ok {
 			return err
 		}

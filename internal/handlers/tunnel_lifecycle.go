@@ -30,7 +30,7 @@ func noteStoppedTunnels(ctx *actions.Context, cfg *config.Config) {
 		}
 	}
 	if len(stopped) > 0 {
-		ctx.Output.Info(fmt.Sprintf("Not running: %s. To start them: dnstm router start", strings.Join(stopped, ", ")))
+		ctx.Output.Info(fmt.Sprintf("Not running: %s. Start one with 'dnstm tunnel start -t <tag>', or all with 'dnstm router start', which also restarts the running ones", strings.Join(stopped, ", ")))
 	}
 }
 
