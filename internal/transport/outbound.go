@@ -100,6 +100,30 @@ func UpdateOutboundProxy(tunnel *config.TunnelConfig, socks *config.BackendConfi
 	return fsutil.WriteFileAtomicOwned(path, data, 0600, uid, gid)
 }
 
+// GeneratedBind returns the bind options in the config file generated for a
+// Shadowsocks tunnel.
+func GeneratedBind(tunnel *config.TunnelConfig) (*BuildOptions, error) {
+	data, err := fsutil.ReadRegularFile(filepath.Join(tunnel.Dir(), GeneratedConfigFile))
+	if err != nil {
+		return nil, err
+	}
+	return parseBind(data)
+}
+
+func parseBind(data []byte) (*BuildOptions, error) {
+	var ss struct {
+		Server string `json:"server"`
+		Port   int    `json:"server_port"`
+	}
+	if err := json.Unmarshal(data, &ss); err != nil {
+		return nil, err
+	}
+	if ss.Server == "" || ss.Port == 0 {
+		return nil, fmt.Errorf("%s has no server address", GeneratedConfigFile)
+	}
+	return &BuildOptions{BindHost: ss.Server, BindPort: ss.Port}, nil
+}
+
 func withOutboundProxy(data []byte, socks *config.BackendConfig) ([]byte, error) {
 	var ss map[string]any
 	if err := json.Unmarshal(data, &ss); err != nil {

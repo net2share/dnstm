@@ -13,6 +13,7 @@ import (
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/ratelog"
+	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/socks"
 	"github.com/spf13/cobra"
 )
@@ -33,15 +34,18 @@ destinations on this server and in private and special-purpose ranges.`,
 }
 
 // proxyWait is how long a tunnel's start waits for the proxy, which systemd
-// starts just before it. systemd retries a tunnel whose check fails.
-const proxyWait = 5 * time.Second
+// starts just before it. systemd retries a tunnel whose check fails. It must
+// end well before systemd restarts a proxy that cannot start: that restarts
+// the tunnel too (PartOf=), and a 'systemctl start' of it would never return.
+const proxyWait = service.RestartDelay - 2*time.Second
 
 var socksCheckCmd = &cobra.Command{
-	Use:   "check",
+	Use:   "check <address>",
+	Args:  cobra.ExactArgs(1),
 	Short: "Check that the built-in SOCKS5 proxy listens",
-	Long: `Wait until the built-in SOCKS5 proxy listens on its address, and fail if it
+	Long: `Wait until the built-in SOCKS5 proxy listens on the address, and fail if it
 does not, or if a program of another user does. It runs as the proxy's user,
-before a tunnel that connects out through the proxy starts.`,
+before a tunnel that connects out through that address starts.`,
 	RunE: runSocksCheck,
 }
 
@@ -50,26 +54,8 @@ func init() {
 	socksCmd.AddCommand(socksServeCmd, socksCheckCmd)
 }
 
-// loadBuiltinSocks returns the proxy's backend from the config. It refuses
-// half-set credentials, and an address reachable from outside.
-func loadBuiltinSocks() (*config.BackendConfig, error) {
-	cfg, err := config.Load()
-	if err != nil {
-		return nil, fmt.Errorf("failed to load config: %w", err)
-	}
-	b := cfg.GetBackendByTag(config.BuiltinSocksTag)
-	if b == nil || !b.IsBuiltinSocks() {
-		return nil, fmt.Errorf("no built-in %q backend in the config", config.BuiltinSocksTag)
-	}
-	return b, b.CheckBuiltinSocks()
-}
-
 func runSocksCheck(cmd *cobra.Command, args []string) error {
-	b, err := loadBuiltinSocks()
-	if err != nil {
-		return err
-	}
-	addr, err := netip.ParseAddrPort(b.Address)
+	addr, err := netip.ParseAddrPort(args[0])
 	if err != nil {
 		return err
 	}
@@ -77,8 +63,17 @@ func runSocksCheck(cmd *cobra.Command, args []string) error {
 }
 
 func runSocksServe(cmd *cobra.Command, args []string) error {
-	b, err := loadBuiltinSocks()
+	cfg, err := config.Load()
 	if err != nil {
+		return fmt.Errorf("failed to load config: %w", err)
+	}
+	b := cfg.GetBackendByTag(config.BuiltinSocksTag)
+	if b == nil || !b.IsBuiltinSocks() {
+		return fmt.Errorf("no built-in %q backend in the config", config.BuiltinSocksTag)
+	}
+	// Refuse rather than serve open: half-set credentials, or an address
+	// reachable from outside.
+	if err := b.CheckBuiltinSocks(); err != nil {
 		return err
 	}
 

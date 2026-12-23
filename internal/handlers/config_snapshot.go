@@ -240,7 +240,11 @@ func (s *systemSnapshot) restore() error {
 			_ = service.DisableService(name)
 		}
 		if u.active {
-			note(service.StartService(name))
+			// One that was not up before, such as a tunnel waiting for the
+			// SOCKS proxy, may fail to start again.
+			if err := service.StartService(name); u.up {
+				note(err)
+			}
 		}
 	}
 	return errors.Join(errs...)

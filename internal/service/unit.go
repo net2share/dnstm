@@ -197,7 +197,7 @@ User=%[3]s
 Group=%[4]s
 %[9]sExecStart=%[5]s
 Restart=always
-RestartSec=5
+RestartSec=%[10]d
 StandardOutput=journal
 StandardError=journal
 
@@ -216,5 +216,5 @@ LockPersonality=yes
 
 [Install]
 WantedBy=multi-user.target
-`, escapeSpecifiers(cfg.Description), wants, cfg.User, cfg.Group, execStart, paths.String(), caps, unitExtra, startCheck), nil
+`, escapeSpecifiers(cfg.Description), wants, cfg.User, cfg.Group, execStart, paths.String(), caps, unitExtra, startCheck, int(RestartDelay.Seconds())), nil
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/system"
+	"github.com/net2share/dnstm/internal/transport"
 	"github.com/net2share/dnstm/internal/updater"
 )
 
@@ -55,7 +56,16 @@ func gateProxiedTunnels(out UpgradeOutput) error {
 		if b == nil || !b.BlocksPrivate() || !service.IsServiceInstalled(unit) {
 			continue
 		}
-		if err := createTunnelService(cfg, t, b, tunnelServiceMode(cfg, t)); err != nil {
+		// Keep the address it listens on: its clients may use one that
+		// dnstm would not choose now.
+		bind, err := transport.GeneratedBind(t)
+		if err == nil {
+			bind.Proxy = cfg.GetBackendByTag(config.BuiltinSocksTag)
+			err = writeTunnelUnit(t, b, bind)
+		} else { // no usable config file: it cannot run as it is
+			err = createTunnelService(cfg, t, b, tunnelServiceMode(cfg, t))
+		}
+		if err != nil {
 			return fmt.Errorf("tunnel %s: %w", t.Tag, err)
 		}
 		if !service.IsServiceRunning(unit) {

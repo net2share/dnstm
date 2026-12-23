@@ -48,8 +48,13 @@ func TestWaitListening(t *testing.T) {
 	if err := WaitListening(addr, os.Getuid(), 0); err != nil {
 		t.Errorf("own listener: %v", err)
 	}
-	if err := WaitListening(addr, os.Getuid()+1, 0); err == nil {
-		t.Error("another user's listener accepted")
+	mapped := netip.AddrPortFrom(netip.AddrFrom16(addr.Addr().As16()), addr.Port())
+	if err := WaitListening(mapped, os.Getuid(), 0); err != nil {
+		t.Errorf("own listener as an IPv4-mapped address: %v", err)
+	}
+	start := time.Now()
+	if err := WaitListening(addr, os.Getuid()+1, 5*time.Second); err == nil || time.Since(start) > time.Second {
+		t.Errorf("another user's listener: %v after %v", err, time.Since(start))
 	}
 	ln.Close()
 	if err := WaitListening(addr, os.Getuid(), 0); err == nil {

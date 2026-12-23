@@ -11,6 +11,7 @@ import (
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/router"
+	"github.com/net2share/dnstm/internal/service"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/binary"
@@ -376,7 +377,7 @@ func checkRestarted(names []string) error {
 	}
 	if slices.Contains(names, proxy.ServiceName) {
 		for _, t := range proxiedTunnels(cfg, servicesToRun(cfg)) {
-			if name := router.GetServiceName(t.Tag); !slices.Contains(names, name) && isServiceActive(name) {
+			if name := router.GetServiceName(t.Tag); !slices.Contains(names, name) && service.IsServiceRunning(name) {
 				names = append(names, name)
 			}
 		}

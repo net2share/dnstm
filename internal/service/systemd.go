@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/net2share/dnstm/internal/fsutil"
 	"github.com/net2share/dnstm/internal/syscmd"
@@ -35,6 +36,10 @@ type ServiceConfig struct {
 func GetServicePath(serviceName string) string {
 	return filepath.Join(UnitDir, serviceName+".service")
 }
+
+// RestartDelay is how long systemd waits before it restarts a service that
+// exited (RestartSec=).
+const RestartDelay = 5 * time.Second
 
 // UnitDir is where dnstm writes its systemd unit files.
 const UnitDir = "/etc/systemd/system"

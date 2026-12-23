@@ -17,9 +17,10 @@ import (
 var socketTables = []string{"/proc/net/tcp", "/proc/net/tcp6"}
 
 // WaitListening waits until a process of user uid listens on addr, for at
-// most timeout. Connecting to addr would not tell the proxy from another
+// most timeout. It fails at once if another user's process does. Connecting to addr would not tell the proxy from another
 // program: any SOCKS proxy may accept its login.
 func WaitListening(addr netip.AddrPort, uid int, timeout time.Duration) error {
+	addr = netip.AddrPortFrom(addr.Addr().Unmap(), addr.Port())
 	for deadline := time.Now().Add(timeout); ; time.Sleep(100 * time.Millisecond) {
 		owner, found, err := listenerOwner(addr)
 		if err != nil {
@@ -28,13 +29,12 @@ func WaitListening(addr netip.AddrPort, uid int, timeout time.Duration) error {
 		if found && owner == uid {
 			return nil
 		}
-		if time.Now().Before(deadline) {
-			continue
-		}
 		if found {
 			return fmt.Errorf("a program of user %d listens on %s, not the SOCKS proxy", owner, addr)
 		}
-		return fmt.Errorf("the SOCKS proxy does not listen on %s", addr)
+		if !time.Now().Before(deadline) {
+			return fmt.Errorf("the SOCKS proxy does not listen on %s", addr)
+		}
 	}
 }
 
@@ -87,5 +87,5 @@ func parseSocketAddr(s string) (netip.AddrPort, bool) {
 		binary.NativeEndian.PutUint32(raw[i:], binary.BigEndian.Uint32(raw[i:]))
 	}
 	ip, ok := netip.AddrFromSlice(raw)
-	return netip.AddrPortFrom(ip, uint16(p)), ok
+	return netip.AddrPortFrom(ip.Unmap(), uint16(p)), ok
 }
