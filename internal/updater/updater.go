@@ -134,6 +134,16 @@ func checkBinaryUpdates(manifest *VersionManifest) []BinaryUpdate {
 	return updates
 }
 
+// PinnedBinaries returns the pinned version of each binary among names, for
+// InstallBinaryUpdates to download again whatever is installed.
+func PinnedBinaries(names []binary.BinaryType) []BinaryUpdate {
+	var updates []BinaryUpdate
+	for _, name := range names {
+		updates = append(updates, BinaryUpdate{Binary: name, LatestVersion: binary.DefaultBinaries[name].PinnedVersion})
+	}
+	return updates
+}
+
 // PerformSelfUpdate installs dnstm latestVersion at binary.DnstmPath after
 // checking it against the release's checksum. The services that run the
 // dnstm binary (DnstmServices) keep the old one until restarted.

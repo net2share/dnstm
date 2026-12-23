@@ -35,6 +35,12 @@ func init() {
 				ShortFlag: 'f',
 			},
 			{
+				Name:        "redownload",
+				Label:       "Download the binaries again",
+				Type:        InputTypeBool,
+				Description: "Download every binary again, replacing broken or custom ones, and restart the running tunnels",
+			},
+			{
 				Name:      "mode",
 				Label:     "Operating mode (default single; a reinstall keeps the current mode)",
 				ShortFlag: 'm',

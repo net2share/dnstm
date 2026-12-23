@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -140,7 +141,13 @@ func HandleInstall(ctx *actions.Context) error {
 	// Status callback routes output through the context
 	statusFn := func(msg string) { ctx.Output.Status(msg) }
 
+	redownload := ctx.GetBool("redownload")
 	downloaded := map[binary.BinaryType]bool{}
+	if redownload {
+		if err := redownloadBinaries(ctx, statusFn); err != nil {
+			return failProgress(ctx, err)
+		}
+	}
 	for _, bin := range transport.RequiredBinaries() {
 		got, err := transport.EnsureInstalled(bin, statusFn)
 		if err != nil {
@@ -214,6 +221,31 @@ func HandleInstall(ctx *actions.Context) error {
 	}
 
 	return nil
+}
+
+// redownloadBinaries replaces every binary with a new download of its pinned
+// version, and restarts the running tunnels, which would otherwise keep the
+// old ones. Each binary is replaced only once its download is verified.
+func redownloadBinaries(ctx *actions.Context, statusFn updater.StatusFunc) error {
+	_, err := updater.InstallBinaryUpdates(updater.PinnedBinaries(transport.RequiredBinaries()), statusFn)
+	if binary.IsSupported(binary.BinarySSHTunUser) {
+		if _, err := updater.InstallBinaryUpdates(updater.PinnedBinaries([]binary.BinaryType{binary.BinarySSHTunUser}), statusFn); err != nil {
+			ctx.Output.Warning(err.Error())
+		}
+	}
+
+	// Also after a failure: some binaries may have been replaced.
+	cfg, loadErr := config.Load()
+	if loadErr != nil {
+		return errors.Join(err, loadErr)
+	}
+	var tunnels []string
+	for _, t := range cfg.Tunnels {
+		tunnels = append(tunnels, router.GetServiceName(t.Tag))
+	}
+	defer holdChange()()
+	restarted, restartErr := updater.RestartRunning(tunnels, statusFn)
+	return errors.Join(err, restartErr, checkRestarted(restarted))
 }
 
 // ensureDnstmInstalled copies the running binary to installPath, unless it
