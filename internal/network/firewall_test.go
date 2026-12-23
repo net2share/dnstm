@@ -3,6 +3,7 @@ package network
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,12 +39,38 @@ esac
 `
 
 // fakeUFW reports $FAKE_UFW as its status, in English only when the locale
-// variables ask for it.
+// variables ask for it. It keeps its rules in $FAKE_DIR/ufw.rules, as 'ufw
+// show added' prints them.
 const fakeUFW = `#!/bin/sh
 printf '%s\n' "ufw $*" >> "$FAKE_DIR/calls"
-if [ "$1" = status ]; then
-  if [ -n "$LANGUAGE" ] || [ "$LC_ALL" != C ]; then echo "Status: aktiv"; else echo "Status: $FAKE_UFW"; fi
-fi
+state="$FAKE_DIR/ufw.rules"
+[ -f "$state" ] || : > "$state"
+case $1 in
+status) if [ -n "$LANGUAGE" ] || [ "$LC_ALL" != C ]; then echo "Status: aktiv"; else echo "Status: $FAKE_UFW"; fi ;;
+show) echo "Added user rules (see 'ufw status' for running firewall):"; while IFS= read -r l; do printf '%s\n' "$l"; done < "$state" ;;
+allow) echo "ufw allow $2${4:+ comment '$4'}" >> "$state" ;;
+delete) out=; while IFS= read -r l; do case $l in "ufw allow $3"|"ufw allow $3 "*) ;; *) out="$out$l
+" ;; esac; done < "$state"; printf '%s' "$out" > "$state" ;;
+esac
+`
+
+// fakeFirewalld keeps its permanent ports in $FAKE_DIR/firewalld.ports.
+const fakeFirewalld = `#!/bin/sh
+printf '%s\n' "firewall-cmd $*" >> "$FAKE_DIR/calls"
+[ "$1" = --permanent ] || exit 0
+state="$FAKE_DIR/firewalld.ports"
+[ -f "$state" ] || : > "$state"
+shift
+for a; do
+  p=${a#*=}; has=; rest=
+  while IFS= read -r l; do if [ "$l" = "$p" ]; then has=1; else rest="$rest$l
+"; fi; done < "$state"
+  case $a in
+  --query-port=*) [ -n "$has" ] || exit 1 ;;
+  --add-port=*) [ -n "$has" ] || echo "$p" >> "$state" ;;
+  --remove-port=*) printf '%s' "$rest" > "$state" ;;
+  esac
+done
 `
 
 const fakeLogger = `#!/bin/sh
@@ -66,9 +93,9 @@ func fakeHost(t *testing.T, cmds map[string]string) string {
 			t.Fatal(err)
 		}
 	}
-	prev := sysconfigDir
-	sysconfigDir = filepath.Join(dir, "sysconfig")
-	t.Cleanup(func() { sysconfigDir = prev })
+	prev, prevMarks := sysconfigDir, firewalldMarks
+	sysconfigDir, firewalldMarks = filepath.Join(dir, "sysconfig"), filepath.Join(dir, "firewalld-ports")
+	t.Cleanup(func() { sysconfigDir, firewalldMarks = prev, prevMarks })
 	return dir
 }
 
@@ -198,7 +225,7 @@ func TestRemoveEndsWhenRulesNeverGo(t *testing.T) {
 	t.Setenv("FAKE_FAIL_iptables_C", "0") // always "present"
 	t.Setenv("FAKE_FAIL_iptables_D", "0") // and every delete "succeeds"
 	var err error
-	within(t, func() { err = RemovePort53Rules() })
+	within(t, func() { _, err = RemovePort53Rules() })
 	if n := countCalls(t, dir, "iptables -w 5 -D"); n != 2*maxCopies {
 		t.Errorf("deleted %d times, want %d", n, 2*maxCopies)
 	}
@@ -235,13 +262,13 @@ func TestRemovePort53Rules(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "iptables.rules"), []byte(udp+"\n"+other+"\n"+udp+"\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := RemovePort53Rules(); err != nil {
+	if _, err := RemovePort53Rules(); err != nil {
 		t.Fatal(err)
 	}
 	if got := rules(t, dir, "iptables"); len(got) != 1 || got[0] != other {
 		t.Errorf("iptables rules = %q, want only %q", got, other)
 	}
-	if err := RemovePort53Rules(); err != nil {
+	if _, err := RemovePort53Rules(); err != nil {
 		t.Fatal(err)
 	}
 	if n := countCalls(t, dir, "netfilter-persistent save"); n != 1 {
@@ -280,7 +307,7 @@ func TestInactiveUFW(t *testing.T) {
 	if countCalls(t, dir, "ufw allow 53/udp") != 1 {
 		t.Error("inactive ufw did not get the rule for when it is enabled")
 	}
-	if err := RemovePort53Rules(); err != nil {
+	if _, err := RemovePort53Rules(); err != nil {
 		t.Fatal(err)
 	}
 	if countCalls(t, dir, "ufw delete allow 53/udp") != 1 {
@@ -289,7 +316,7 @@ func TestInactiveUFW(t *testing.T) {
 }
 
 func TestFirewalld(t *testing.T) {
-	dir := fakeHost(t, map[string]string{"firewall-cmd": fakeLogger, "systemctl": fakeLogger, "iptables": fakeIptables})
+	dir := fakeHost(t, map[string]string{"firewall-cmd": fakeFirewalld, "systemctl": fakeLogger, "iptables": fakeIptables})
 	if got := DetectFirewall(); got != FirewallFirewalld {
 		t.Fatalf("DetectFirewall = %v, want firewalld", got)
 	}
@@ -332,7 +359,7 @@ func TestRemovePort53RulesWhereIptablesIsUnusable(t *testing.T) {
 	t.Setenv("FAKE_FAIL_iptables_S", "3")
 	t.Setenv("FAKE_FAIL_iptables_C", "3")
 	t.Setenv("FAKE_FAIL_ip6tables_S", "3")
-	if err := RemovePort53Rules(); err != nil {
+	if _, err := RemovePort53Rules(); err != nil {
 		t.Fatalf("RemovePort53Rules: %v", err)
 	}
 }
@@ -340,7 +367,7 @@ func TestRemovePort53RulesWhereIptablesIsUnusable(t *testing.T) {
 func TestRemovePort53RulesReportsCheckFailure(t *testing.T) {
 	iptablesHost(t)
 	t.Setenv("FAKE_FAIL_iptables_C", "3")
-	if err := RemovePort53Rules(); err == nil {
+	if _, err := RemovePort53Rules(); err == nil {
 		t.Fatal("RemovePort53Rules succeeded, want the iptables -C error")
 	}
 }
@@ -353,9 +380,58 @@ func TestRemovePort53RulesReportsHeldLock(t *testing.T) {
 	}
 	t.Setenv("FAKE_FAIL_iptables_S", "4")
 	t.Setenv("FAKE_FAIL_MSG", "Another app is currently holding the xtables lock. Stopped waiting after 5s.")
-	err := RemovePort53Rules()
+	_, err := RemovePort53Rules()
 	if err == nil || !strings.Contains(err.Error(), "xtables lock") {
 		t.Fatalf("RemovePort53Rules = %v, want the lock error", err)
 	}
 	wantPort53Rules(t, dir, "iptables")
+}
+
+func TestRemoveKeepsUnmarkedRules(t *testing.T) {
+	t.Setenv("FAKE_UFW", "active")
+	read := func(dir, name string) string {
+		data, _ := os.ReadFile(filepath.Join(dir, name))
+		return string(data)
+	}
+	write := func(dir, name, content string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tt := range []struct {
+		name, tool, script, file, before, after string
+		kept                                    []string
+	}{
+		{"ufw, ours", "ufw", fakeUFW, "ufw.rules", "ufw allow 22/tcp\n", "ufw allow 22/tcp\n", nil},
+		{"ufw, admin's", "ufw", fakeUFW, "ufw.rules", "ufw allow 53/udp comment 'bind9'\n", "ufw allow 53/udp comment 'bind9'\n", []string{"ufw delete allow 53/udp"}},
+		{"ufw, no comment", "ufw", fakeUFW, "ufw.rules", "ufw allow 53/tcp\n", "ufw allow 53/tcp\n", []string{"ufw delete allow 53/tcp"}},
+		{"firewalld, ours", "firewall-cmd", fakeFirewalld, "firewalld.ports", "22/tcp\n", "22/tcp\n", nil},
+		{"firewalld, admin's", "firewall-cmd", fakeFirewalld, "firewalld.ports", "53/udp\n", "53/udp\n", []string{"firewall-cmd --remove-port=53/udp", "firewall-cmd --permanent --remove-port=53/udp"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := fakeHost(t, map[string]string{tt.tool: tt.script, "systemctl": fakeLogger, "iptables": fakeIptables})
+			write(dir, tt.file, tt.before)
+			for range 2 { // the second time, dnstm's own rules are there
+				if err := AllowPort53(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := read(dir, tt.file); strings.Count(got, "53/") != 2 {
+				t.Errorf("rules after two adds:\n%s", got)
+			}
+			kept, err := RemovePort53Rules()
+			if err != nil || !slices.Equal(kept, tt.kept) {
+				t.Errorf("kept %q, %v; want %q", kept, err, tt.kept)
+			}
+			if got := read(dir, tt.file); got != tt.after {
+				t.Errorf("rules afterwards:\n%s", got)
+			}
+		})
+	}
+
+	dir := iptablesHost(t)
+	write(dir, "iptables.rules", "INPUT -p udp --dport 53 -j ACCEPT\n")
+	if kept, err := RemovePort53Rules(); err != nil || !slices.Equal(kept, []string{"iptables -D INPUT -p udp --dport 53 -j ACCEPT"}) {
+		t.Errorf("iptables: kept %q, %v", kept, err)
+	}
 }
