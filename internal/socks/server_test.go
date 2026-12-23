@@ -107,7 +107,7 @@ func echoServer(t *testing.T) string {
 func startServer(t *testing.T, s *Server, allowLoopback bool) string {
 	t.Helper()
 	if allowLoopback {
-		s.allowed = func(a netip.Addr) bool { return a.IsLoopback() || Allowed(a) }
+		s.AllowDest = func(a netip.Addr) bool { return a.IsLoopback() || Allowed(a) }
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

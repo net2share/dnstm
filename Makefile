@@ -54,7 +54,8 @@ clean:
 
 # Run linter
 lint:
-	golangci-lint run ./...
+	go vet ./...
+	go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 
 # Format code
 fmt:
