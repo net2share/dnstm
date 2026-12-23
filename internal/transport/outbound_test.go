@@ -62,6 +62,22 @@ func TestBlockPrivate(t *testing.T) {
 	}
 }
 
+func TestWithOutboundProxy(t *testing.T) {
+	socks := &config.BackendConfig{Tag: config.BuiltinSocksTag, Type: config.BackendSOCKS, Address: "127.0.0.1:20962"}
+	got, err := withOutboundProxy([]byte(`{"password": "x", "server_port": 5310, "outbound_proxy": "socks5://old@127.0.0.1:1"}`), socks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{
+    "outbound_proxy": "socks5://127.0.0.1:20962",
+    "password": "x",
+    "server_port": 5310
+}`
+	if string(got) != want {
+		t.Errorf("got %s", got)
+	}
+}
+
 func TestCheckSSServerVersion(t *testing.T) {
 	for out, ok := range map[string]bool{"shadowsocks 1.25.0\n": true, "shadowsocks 1.26.1": true, "shadowsocks 1.24.0\n": false, "": false} {
 		if err := checkSSServerVersion("/x", out); (err == nil) != ok {

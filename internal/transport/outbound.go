@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/fsutil"
 	"github.com/net2share/dnstm/internal/syscmd"
@@ -54,36 +55,60 @@ func checkSSServerVersion(ssserver, out string) error {
 	return nil
 }
 
-// UpdateOutboundProxy puts the built-in SOCKS proxy's current address and
-// login in the config file of a Shadowsocks tunnel, and reports whether that
-// changed it. A tunnel that uses no proxy is left as it is.
-func UpdateOutboundProxy(tunnel *config.TunnelConfig, socks *config.BackendConfig) (bool, error) {
-	path := filepath.Join(tunnel.Dir(), GeneratedConfigFile)
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) { // no unit was generated yet
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	var ss map[string]any
-	if err := json.Unmarshal(data, &ss); err != nil {
-		return false, fmt.Errorf("%s: %w", path, err)
-	}
+// blockPrivate returns the proxy URL for a backend with block_private, once
+// it knows that ssserver will use it.
+func blockPrivate(socks *config.BackendConfig, ssserver string) (string, error) {
 	url, err := proxyURL(socks)
 	if err != nil {
-		return false, err
+		return "", err
 	}
-	if old, ok := ss[outboundProxyKey]; !ok || old == url {
-		return false, nil
+	return url, checkOutboundProxy(ssserver)
+}
+
+// CheckBlockPrivate fails as building a tunnel for backend would, if that has
+// block_private and the server cannot provide it.
+func CheckBlockPrivate(backend, socks *config.BackendConfig) error {
+	if !backend.BlocksPrivate() {
+		return nil
 	}
-	ss[outboundProxyKey] = url
-	if data, err = json.MarshalIndent(ss, "", "    "); err != nil {
-		return false, err
+	ssserver, err := getBinManager().GetPath(binary.BinarySSServer)
+	if err == nil {
+		_, err = blockPrivate(socks, ssserver)
+	}
+	return err
+}
+
+// UpdateOutboundProxy puts the built-in SOCKS proxy's current address and
+// login in the config file of a tunnel whose backend has block_private. A
+// tunnel without that file has no unit yet.
+func UpdateOutboundProxy(tunnel *config.TunnelConfig, socks *config.BackendConfig) error {
+	path := filepath.Join(tunnel.Dir(), GeneratedConfigFile)
+	data, err := fsutil.ReadRegularFile(path) // the dnstm user may replace it
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if data, err = withOutboundProxy(data, socks); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
 	}
 	uid, gid, err := system.DnstmIDs()
 	if err != nil {
-		return false, err
+		return err
 	}
-	return true, fsutil.WriteFileAtomicOwned(path, data, 0600, uid, gid)
+	return fsutil.WriteFileAtomicOwned(path, data, 0600, uid, gid)
+}
+
+func withOutboundProxy(data []byte, socks *config.BackendConfig) ([]byte, error) {
+	var ss map[string]any
+	if err := json.Unmarshal(data, &ss); err != nil {
+		return nil, err
+	}
+	url, err := proxyURL(socks)
+	if err != nil {
+		return nil, err
+	}
+	ss[outboundProxyKey] = url
+	return json.MarshalIndent(ss, "", "    ")
 }

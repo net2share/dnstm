@@ -54,7 +54,8 @@ func HandleBackendAuth(ctx *actions.Context) error {
 	}
 
 	// dnstm serves only the built-in backend; the proxy rereads the config
-	// when it restarts. A stopped proxy stays stopped.
+	// when it restarts. A stopped proxy stays stopped, unless a running
+	// tunnel needs it.
 	if backend.IsBuiltinSocks() && proxy.IsRunning() {
 		if err := proxy.Restart(); err != nil {
 			return fmt.Errorf("saved, but restarting the SOCKS proxy failed: %w", err)
@@ -63,7 +64,7 @@ func HandleBackendAuth(ctx *actions.Context) error {
 
 	if backend.IsBuiltinSocks() {
 		if err := updateProxyUsers(cfg, backend); err != nil {
-			return fmt.Errorf("saved, but not every Shadowsocks tunnel uses the new login: %w", err)
+			return fmt.Errorf("saved, but not every Shadowsocks tunnel runs with the new login: %w", err)
 		}
 	}
 
@@ -75,23 +76,24 @@ func HandleBackendAuth(ctx *actions.Context) error {
 	return nil
 }
 
-// updateProxyUsers gives the Shadowsocks tunnels that connect out through
-// the SOCKS proxy its current login, and restarts the running ones.
+// updateProxyUsers gives the tunnels that connect out through the SOCKS proxy
+// its current login, and restarts the running ones.
 func updateProxyUsers(cfg *config.Config, socks *config.BackendConfig) error {
 	var errs []error
+	var restarted []string
 	for i := range cfg.Tunnels {
 		t := &cfg.Tunnels[i]
-		b := cfg.GetBackendByTag(t.Backend)
-		if b == nil || b.Shadowsocks == nil {
+		if b := cfg.GetBackendByTag(t.Backend); b == nil || !b.BlocksPrivate() {
 			continue
 		}
-		changed, err := transport.UpdateOutboundProxy(t, socks)
-		if name := router.GetServiceName(t.Tag); err == nil && changed && service.IsServiceRunning(name) {
+		err := transport.UpdateOutboundProxy(t, socks)
+		if name := router.GetServiceName(t.Tag); err == nil && service.IsServiceRunning(name) {
+			restarted = append(restarted, name)
 			err = service.RestartService(name)
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("tunnel '%s': %w", t.Tag, err))
 		}
 	}
-	return errors.Join(errs...)
+	return errors.Join(append(errs, checkTunnels(cfg, restarted))...)
 }

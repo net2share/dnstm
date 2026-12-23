@@ -238,11 +238,8 @@ func planSlipstreamShadowsocks(tunnel *config.TunnelConfig, backend *config.Back
 		"plugin_opts": pluginOpts,
 		"plugin_mode": "tcp_only",
 	}
-	if backend.Shadowsocks.BlockPrivate {
-		if ssConfig[outboundProxyKey], err = proxyURL(opts.Proxy); err != nil {
-			return nil, err
-		}
-		if err := checkOutboundProxy(ssserver); err != nil {
+	if backend.BlocksPrivate() {
+		if ssConfig[outboundProxyKey], err = blockPrivate(opts.Proxy, ssserver); err != nil {
 			return nil, err
 		}
 		result.wants = []string{proxy.ServiceName}

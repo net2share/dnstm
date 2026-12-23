@@ -189,7 +189,7 @@ func HandleTunnelRestart(ctx *actions.Context) error {
 		return failProgress(ctx, fmt.Errorf("failed to restart tunnel: %w", err))
 	}
 	ctx.Output.Info("Checking that it stays running...")
-	if err := checkRunning([]string{tunnel.ServiceName}); err != nil {
+	if err := checkTunnels(cfg, []string{tunnel.ServiceName}); err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to restart tunnel: %w", err))
 	}
 
@@ -230,7 +230,7 @@ func startRouterAndCheck(ctx *actions.Context, cfg *config.Config, tunnel *route
 		}
 	}
 	ctx.Output.Info("Checking that it stays running...")
-	return errors.Join(routerErr, checkRunning(check))
+	return errors.Join(routerErr, checkTunnels(cfg, check))
 }
 
 // restartDNSRouterIfActive restarts the DNS router service if it's running.

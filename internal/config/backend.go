@@ -42,6 +42,12 @@ type ShadowsocksConfig struct {
 	BlockPrivate bool `json:"block_private,omitempty"`
 }
 
+// BlocksPrivate reports whether b's tunnels connect out through the built-in
+// SOCKS proxy.
+func (b *BackendConfig) BlocksPrivate() bool {
+	return b.Type == BackendShadowsocks && b.Shadowsocks != nil && b.Shadowsocks.BlockPrivate
+}
+
 // ProxyLogin returns the login ssserver uses at the built-in SOCKS proxy,
 // which accepts it besides User and Password. It is derived from those, as
 // ssserver takes a login only in a URL, without decoding it, so it cannot
