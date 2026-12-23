@@ -45,7 +45,7 @@ This command:
 - Starts the built-in SOCKS5 proxy (`dnstm-socks`) with a generated user and password
 - Configures firewall rules (port 53 UDP/TCP)
 
-Running `dnstm install` again after an install that failed or was interrupted part way finishes it, keeping the configuration and mode.
+Running `dnstm install` again after an install that failed or was interrupted part way finishes it, keeping the configuration and mode. `dnstm update` says so when an install did not finish.
 
 **Note:** Other commands need dnstm installed first. While a transport binary is missing, the commands that run tunnels are refused (`tunnel add`, `start` and `restart`, `router start`, `restart` and `switch`, changing the mode, `config load`); the others run. `dnstm install` or `dnstm update --force` puts the binary back. The menu shows everything too, refusing the same actions, and offers Install at the top.
 

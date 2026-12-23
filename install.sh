@@ -4,6 +4,7 @@ set -e
 REPO="net2share/dnstm"
 INSTALL_DIR="/usr/local/bin"
 BINARY_NAME="dnstm"
+CONFIG_FILE="/etc/dnstm/config.json"
 FORCE=false
 
 # Parse arguments
@@ -24,6 +25,7 @@ while [[ $# -gt 0 ]]; do
             exit 0
             ;;
         *)
+            echo "Warning: unknown option '$1' ignored (see --help)" >&2
             shift
             ;;
     esac
@@ -53,8 +55,9 @@ if [ "$EUID" -ne 0 ]; then
     error "Please run as root (sudo)"
 fi
 
-# Check if already installed (and working: a broken file is reinstalled)
-if [ -f "${INSTALL_DIR}/${BINARY_NAME}" ] && "${INSTALL_DIR}/${BINARY_NAME}" --version >/dev/null 2>&1; then
+# Check if already installed. A broken binary, or one that was never set up
+# or was left by an uninstall, is replaced by the latest instead.
+if [ -f "$CONFIG_FILE" ] && [ -f "${INSTALL_DIR}/${BINARY_NAME}" ] && "${INSTALL_DIR}/${BINARY_NAME}" --version >/dev/null 2>&1; then
     echo "dnstm is already installed."
     if [ "$FORCE" = true ]; then
         echo "Running update with --force..."
@@ -156,7 +159,25 @@ trap - EXIT
 success "Successfully installed ${BINARY_NAME} ${LATEST_RELEASE} to ${INSTALL_DIR}/${BINARY_NAME}"
 echo ""
 
-# Install transport binaries
+# On a server that is set up already, install puts back what is missing. If
+# nothing is, it says so with an error, which is no failure here.
+if [ -f "$CONFIG_FILE" ]; then
+    echo "dnstm is set up already; putting back anything missing (this may take a few minutes)..."
+    if ! OUTPUT=$("${INSTALL_DIR}/${BINARY_NAME}" install 2>&1); then
+        case "$OUTPUT" in
+            *"already installed. Use --force"*)
+                # Before that error: what upgrade steps of a new version did.
+                echo "$OUTPUT" | sed '/^Error: dnstm is already installed/,$d'
+                echo "dnstm is replaced; the rest was set up already."
+                exit 0
+                ;;
+        esac
+        echo "$OUTPUT" >&2
+        exit 1
+    fi
+    echo "$OUTPUT"
+    exit 0
+fi
 echo "Installing transport binaries..."
 "${INSTALL_DIR}/${BINARY_NAME}" install
 
