@@ -47,7 +47,7 @@ func HandleRouterStart(ctx *actions.Context) error {
 	// Stopping and starting again must not be cut short: services are
 	// disabled on stop, so an interruption in between would leave nothing
 	// on port 53, also after a reboot.
-	release := holdSignals(heldSignals...)
+	release := holdChange()
 	// Restart keeps going past individual failures, so whatever can run
 	// does; then report everything that is not running.
 	err = errors.Join(r.Restart(), checkRunning(servicesToRun(cfg)))
@@ -88,6 +88,7 @@ func HandleRouterStop(ctx *actions.Context) error {
 	}
 
 	ctx.Output.Info("Stopping...")
+	defer holdChange()()
 
 	if err := r.Stop(); err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to stop: %w", err))

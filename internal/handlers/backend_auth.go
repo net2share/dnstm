@@ -44,6 +44,7 @@ func HandleBackendAuth(ctx *actions.Context) error {
 		}
 		backend.Socks = &config.SocksConfig{User: user, Password: password}
 	}
+	defer holdChange()() // the proxy reads the new credentials only at a restart
 	if err := cfg.Save(); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}

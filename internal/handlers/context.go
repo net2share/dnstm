@@ -202,6 +202,17 @@ func HoldLock(unlock func()) (release func()) {
 	return releaseLock
 }
 
+// changeHold is the hold of the change under way, see holdChange.
+var changeHold = func() {}
+
+// holdChange holds signals, as holdSignals does, for a handler that changes
+// services in several steps. The hold ends when the returned func is called
+// or, in the menu, at the screen that waits for the user.
+func holdChange() (release func()) {
+	changeHold = holdSignals(heldSignals...)
+	return changeHold
+}
+
 func releaseLock() {
 	if heldLock != nil {
 		heldLock()

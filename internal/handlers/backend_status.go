@@ -80,6 +80,14 @@ func HandleBackendStatus(ctx *actions.Context) error {
 		infoCfg.Sections = append(infoCfg.Sections, ssSection)
 	}
 
+	status := make(map[string]string)
+	for _, t := range tunnelsUsing {
+		status[t.Tag] = "stopped"
+		if router.NewTunnel(t).IsActive() {
+			status[t.Tag] = "running"
+		}
+	}
+
 	// Show tunnels using this backend
 	tunnelSection := actions.InfoSection{
 		Title: fmt.Sprintf("Tunnels Using This Backend (%d)", len(tunnelsUsing)),
@@ -88,12 +96,8 @@ func HandleBackendStatus(ctx *actions.Context) error {
 		tunnelSection.Rows = []actions.InfoRow{{Value: "None"}}
 	} else {
 		for _, t := range tunnelsUsing {
-			status := "stopped"
-			if router.NewTunnel(t).IsActive() {
-				status = "running"
-			}
 			tunnelSection.Rows = append(tunnelSection.Rows, actions.InfoRow{
-				Value: fmt.Sprintf("• %s (%s, %s)", t.Tag, t.Domain, status),
+				Value: fmt.Sprintf("• %s (%s, %s)", t.Tag, t.Domain, status[t.Tag]),
 			})
 		}
 	}
@@ -138,11 +142,7 @@ func HandleBackendStatus(ctx *actions.Context) error {
 	} else {
 		ctx.Output.Printf("Tunnels using this backend (%d):\n", len(tunnelsUsing))
 		for _, t := range tunnelsUsing {
-			status := "stopped"
-			if router.NewTunnel(t).IsActive() {
-				status = "running"
-			}
-			ctx.Output.Printf("  - %s (%s, %s)\n", t.Tag, t.Domain, status)
+			ctx.Output.Printf("  - %s (%s, %s)\n", t.Tag, t.Domain, status[t.Tag])
 		}
 	}
 	ctx.Output.Println()

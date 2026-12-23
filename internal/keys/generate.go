@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/fsutil"
 	"golang.org/x/crypto/curve25519"
 )
@@ -39,10 +38,10 @@ func Generate(privateKeyPath, publicKeyPath string) (publicKey string, err error
 		return "", err
 	}
 
-	if err := config.WriteFileAtomic(privateKeyPath, []byte(hex.EncodeToString(privateKey[:])+"\n"), 0600); err != nil {
+	if err := fsutil.WriteFileAtomic(privateKeyPath, []byte(hex.EncodeToString(privateKey[:])+"\n"), 0600); err != nil {
 		return "", fmt.Errorf("failed to write private key: %w", err)
 	}
-	if err := config.WriteFileAtomic(publicKeyPath, []byte(publicKeyHex+"\n"), 0644); err != nil {
+	if err := fsutil.WriteFileAtomic(publicKeyPath, []byte(publicKeyHex+"\n"), 0644); err != nil {
 		return "", fmt.Errorf("failed to write public key: %w", err)
 	}
 

@@ -32,6 +32,7 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 
 	tunnel := router.NewTunnel(tunnelCfg)
 	cfg, _ := LoadConfig(ctx)
+	status := tunnel.StatusString()
 
 	// Build info config
 	infoCfg := actions.InfoConfig{
@@ -46,7 +47,7 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 			{Key: "Domain", Value: tunnelCfg.Domain},
 			{Key: "Port", Value: tunnelPortRow(cfg, tunnelCfg)},
 			{Key: "Service", Value: tunnel.ServiceName},
-			{Key: "Status", Value: tunnel.StatusString()},
+			{Key: "Status", Value: status},
 		},
 	}
 	if tunnelCfg.Transport == config.TransportDNSTT && tunnelCfg.DNSTT != nil {
@@ -138,7 +139,7 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 
 	// CLI mode - print to console
 	ctx.Output.Println()
-	ctx.Output.Println(tunnel.GetFormattedInfo(tunnelPortRow(cfg, tunnelCfg)))
+	ctx.Output.Println(tunnel.GetFormattedInfo(tunnelPortRow(cfg, tunnelCfg), status))
 
 	if tunnelCfg.Transport == config.TransportSlipstream {
 		fingerprint, err := certs.ReadCertificateFingerprint(tunnelCfg.CertPath())

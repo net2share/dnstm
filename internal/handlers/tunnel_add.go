@@ -568,6 +568,8 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 		return failProgress(ctx, actions.BackendNotFoundError(tunnelCfg.Backend))
 	}
 
+	// Until the config is saved, nothing knows the new unit.
+	defer holdChange()()
 	if err := createTunnelService(tunnelCfg, backend, serviceMode); err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to create service: %w", err))
 	}

@@ -137,8 +137,8 @@ func (t *Tunnel) StatusString() string {
 }
 
 // GetFormattedInfo returns formatted information about the tunnel, with
-// port as its Port line.
-func (t *Tunnel) GetFormattedInfo(port string) string {
+// port and status as those lines.
+func (t *Tunnel) GetFormattedInfo(port, status string) string {
 	info := fmt.Sprintf(`Tag:       %s
 Transport: %s
 Backend:   %s
@@ -153,7 +153,7 @@ Status:    %s
 		t.Domain,
 		port,
 		t.ServiceName,
-		t.StatusString(),
+		status,
 	)
 	if t.Transport == config.TransportDNSTT && t.Config != nil && t.Config.DNSTT != nil {
 		info += fmt.Sprintf("MTU:       %d\n", t.Config.DNSTT.MTU)

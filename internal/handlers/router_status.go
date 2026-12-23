@@ -24,6 +24,30 @@ func HandleRouterStatus(ctx *actions.Context) error {
 		return fmt.Errorf("failed to create router: %w", err)
 	}
 
+	// Each state is read once, for either output below.
+	state := func(active, installed bool) string {
+		switch {
+		case !installed:
+			return actions.SymbolError + " Not installed"
+		case active:
+			return actions.SymbolRunning + " Running"
+		}
+		return actions.SymbolStopped + " Stopped"
+	}
+	tunnelStatus := make(map[string]string)
+	var routerStatus string
+	if cfg.IsSingleMode() {
+		if t := r.GetTunnel(cfg.Route.Active); t != nil {
+			tunnelStatus[t.Tag] = state(t.IsActive(), true)
+		}
+	} else {
+		svc := r.GetDNSRouterService()
+		routerStatus = state(svc.IsActive(), svc.IsServiceInstalled())
+		for _, t := range r.Tunnels() {
+			tunnelStatus[t.Tag] = state(t.IsActive(), t.IsInstalled())
+		}
+	}
+
 	// Build info config for TUI
 	infoCfg := actions.InfoConfig{
 		Title: "Router Status",
@@ -42,10 +66,7 @@ func HandleRouterStatus(ctx *actions.Context) error {
 		if cfg.Route.Active != "" {
 			tunnel := r.GetTunnel(cfg.Route.Active)
 			if tunnel != nil {
-				status := actions.SymbolStopped + " Stopped"
-				if tunnel.IsActive() {
-					status = actions.SymbolRunning + " Running"
-				}
+				status := tunnelStatus[tunnel.Tag]
 				transportName := config.GetTransportTypeDisplayName(tunnel.Transport)
 				mainSection.Rows = append(mainSection.Rows, actions.InfoRow{
 					Key: "Active", Value: fmt.Sprintf("%s (%s) %s", cfg.Route.Active, transportName, status),
@@ -77,14 +98,6 @@ func HandleRouterStatus(ctx *actions.Context) error {
 		}
 	} else {
 		// Multi-tunnel mode status
-		svc := r.GetDNSRouterService()
-		routerStatus := actions.SymbolStopped + " Stopped"
-		if svc.IsActive() {
-			routerStatus = actions.SymbolRunning + " Running"
-		}
-		if !svc.IsServiceInstalled() {
-			routerStatus = actions.SymbolError + " Not installed"
-		}
 
 		mainSection := actions.InfoSection{
 			Rows: []actions.InfoRow{
@@ -105,13 +118,7 @@ func HandleRouterStatus(ctx *actions.Context) error {
 		} else {
 			for _, tunnel := range tunnels {
 				tag := tunnel.Tag
-				status := actions.SymbolStopped + " Stopped"
-				if tunnel.IsActive() {
-					status = actions.SymbolRunning + " Running"
-				}
-				if !tunnel.IsInstalled() {
-					status = actions.SymbolError + " Not installed"
-				}
+				status := tunnelStatus[tunnel.Tag]
 
 				transportName := config.GetTransportTypeDisplayName(tunnel.Transport)
 				defaultMarker := ""
@@ -145,10 +152,7 @@ func HandleRouterStatus(ctx *actions.Context) error {
 		if cfg.Route.Active != "" {
 			tunnel := r.GetTunnel(cfg.Route.Active)
 			if tunnel != nil {
-				status := actions.SymbolStopped + " Stopped"
-				if tunnel.IsActive() {
-					status = actions.SymbolRunning + " Running"
-				}
+				status := tunnelStatus[tunnel.Tag]
 				transportName := config.GetTransportTypeDisplayName(tunnel.Transport)
 				lines = append(lines, fmt.Sprintf("Active: %s (%s) %s", cfg.Route.Active, transportName, status))
 				lines = append(lines, fmt.Sprintf("  %s %s %s %s", actions.SymbolBranch, tunnel.Domain, actions.SymbolArrow, TunnelListen(cfg, tunnel.Tag, tunnel.Port)))
@@ -169,14 +173,6 @@ func HandleRouterStatus(ctx *actions.Context) error {
 			}
 		}
 	} else {
-		svc := r.GetDNSRouterService()
-		routerStatus := actions.SymbolStopped + " Stopped"
-		if svc.IsActive() {
-			routerStatus = actions.SymbolRunning + " Running"
-		}
-		if !svc.IsServiceInstalled() {
-			routerStatus = actions.SymbolError + " Not installed"
-		}
 		lines = append(lines, fmt.Sprintf("DNS Router: %s (port 53)", routerStatus))
 		lines = append(lines, "")
 		lines = append(lines, "Tunnels:")
@@ -187,13 +183,7 @@ func HandleRouterStatus(ctx *actions.Context) error {
 		} else {
 			for _, tunnel := range tunnels {
 				tag := tunnel.Tag
-				status := actions.SymbolStopped + " Stopped"
-				if tunnel.IsActive() {
-					status = actions.SymbolRunning + " Running"
-				}
-				if !tunnel.IsInstalled() {
-					status = actions.SymbolError + " Not installed"
-				}
+				status := tunnelStatus[tunnel.Tag]
 
 				transportName := config.GetTransportTypeDisplayName(tunnel.Transport)
 				defaultMarker := ""
