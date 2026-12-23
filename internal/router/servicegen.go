@@ -26,8 +26,9 @@ func NewServiceGenerator() *ServiceGenerator {
 
 // GetBindOptions returns the appropriate BuildOptions for the given mode.
 // For single mode: binds to EXTERNAL_IP:53
-// For multi mode: binds to 127.0.0.1:cfg.Port
-func (sg *ServiceGenerator) GetBindOptions(cfg *config.TunnelConfig, mode ServiceMode) (*transport.BuildOptions, error) {
+// For multi mode: binds to 127.0.0.1:t.Port
+func (sg *ServiceGenerator) GetBindOptions(cfg *config.Config, t *config.TunnelConfig, mode ServiceMode) (*transport.BuildOptions, error) {
+	proxy := cfg.GetBackendByTag(config.BuiltinSocksTag)
 	if mode == ServiceModeSingle {
 		externalIP, err := network.GetExternalIP()
 		if err != nil {
@@ -36,12 +37,14 @@ func (sg *ServiceGenerator) GetBindOptions(cfg *config.TunnelConfig, mode Servic
 		return &transport.BuildOptions{
 			BindHost: externalIP,
 			BindPort: 53,
+			Proxy:    proxy,
 		}, nil
 	}
 
 	// Multi mode - bind to localhost on config port
 	return &transport.BuildOptions{
 		BindHost: "127.0.0.1",
-		BindPort: cfg.Port,
+		BindPort: t.Port,
+		Proxy:    proxy,
 	}, nil
 }

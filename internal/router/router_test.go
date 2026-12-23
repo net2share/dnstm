@@ -148,7 +148,7 @@ func TestServiceGenerator_GetBindOptions_Multi(t *testing.T) {
 		Domain: "test.example.com",
 	}
 
-	opts, err := sg.GetBindOptions(cfg, ServiceModeMulti)
+	opts, err := sg.GetBindOptions(&config.Config{}, cfg, ServiceModeMulti)
 	if err != nil {
 		t.Fatalf("GetBindOptions failed: %v", err)
 	}

@@ -166,16 +166,24 @@ func renderUnit(cfg *ServiceConfig) (string, error) {
 		caps = "AmbientCapabilities=CAP_NET_BIND_SERVICE\nCapabilityBoundingSet=CAP_NET_BIND_SERVICE\n"
 	}
 
+	wants := "network-online.target"
+	for _, name := range cfg.Wants {
+		if err := checkSingleLine("Wants", name); err != nil {
+			return "", fmt.Errorf("service %s: %w", cfg.Name, err)
+		}
+		wants += " " + name + ".service"
+	}
+
 	return fmt.Sprintf(`[Unit]
-Description=%s
-After=network-online.target
-Wants=network-online.target
+Description=%[1]s
+After=%[2]s
+Wants=%[2]s
 
 [Service]
 Type=simple
-User=%s
-Group=%s
-ExecStart=%s
+User=%[3]s
+Group=%[4]s
+ExecStart=%[5]s
 Restart=always
 RestartSec=5
 StandardOutput=journal
@@ -186,7 +194,7 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-%s%sProtectKernelTunables=yes
+%[6]s%[7]sProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictRealtime=yes
@@ -196,5 +204,5 @@ LockPersonality=yes
 
 [Install]
 WantedBy=multi-user.target
-`, escapeSpecifiers(cfg.Description), cfg.User, cfg.Group, execStart, paths.String(), caps), nil
+`, escapeSpecifiers(cfg.Description), wants, cfg.User, cfg.Group, execStart, paths.String(), caps), nil
 }

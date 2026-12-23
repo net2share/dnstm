@@ -22,6 +22,8 @@ type ServiceConfig struct {
 	// InaccessiblePaths are hidden from the service; missing ones are ignored.
 	InaccessiblePaths []string
 	BindToPrivileged  bool // Whether service needs CAP_NET_BIND_SERVICE
+	// Wants lists dnstm services that are started with this one.
+	Wants []string
 }
 
 // GetServicePath returns the systemd service file path for a service name.

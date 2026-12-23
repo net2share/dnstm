@@ -77,6 +77,8 @@ var errBlocked = errors.New("destination not allowed")
 type Server struct {
 	// User and Password, when both are set, are required from clients.
 	User, Password string
+	// User2 and Password2, if set, are accepted besides those.
+	User2, Password2 string
 	// MaxConns caps concurrent client connections; more are closed at once.
 	MaxConns int
 	// MaxHandshakes caps connections not yet through the handshake (method
@@ -332,9 +334,11 @@ func (s *Server) negotiate(c net.Conn) error {
 	if _, err := io.ReadFull(c, pass); err != nil {
 		return err
 	}
-	userOK := subtle.ConstantTimeCompare(user, []byte(s.User))
-	passOK := subtle.ConstantTimeCompare(pass, []byte(s.Password))
-	if ver[0] != 1 || userOK&passOK != 1 {
+	ok := subtle.ConstantTimeCompare(user, []byte(s.User)) & subtle.ConstantTimeCompare(pass, []byte(s.Password))
+	if s.User2 != "" && s.Password2 != "" {
+		ok |= subtle.ConstantTimeCompare(user, []byte(s.User2)) & subtle.ConstantTimeCompare(pass, []byte(s.Password2))
+	}
+	if ver[0] != 1 || ok != 1 {
 		c.Write([]byte{1, 1})
 		return errors.New("authentication failed")
 	}

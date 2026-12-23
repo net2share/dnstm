@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
 )
@@ -100,6 +102,45 @@ func checkRunning(names []string) error {
 		return fmt.Errorf("services did not stay running: %s (see journalctl -u %s)", strings.Join(down, ", "), down[0])
 	}
 	return nil
+}
+
+// stopTunnel is a seam for tests.
+var stopTunnel = func(t *config.TunnelConfig) error { return router.NewTunnel(t).Stop() }
+
+// proxiedTunnels returns the tunnels among the named services that connect
+// out through the SOCKS proxy.
+func proxiedTunnels(cfg *config.Config, names []string) []*config.TunnelConfig {
+	var tunnels []*config.TunnelConfig
+	for i := range cfg.Tunnels {
+		t := &cfg.Tunnels[i]
+		if b := cfg.GetBackendByTag(t.Backend); b != nil && b.BlocksPrivate() && slices.Contains(names, router.GetServiceName(t.Tag)) {
+			tunnels = append(tunnels, t)
+		}
+	}
+	return tunnels
+}
+
+// checkTunnels is checkRunning for tunnels just started. Those that connect
+// out through the SOCKS proxy are stopped if it does not run: whatever else
+// listens on its port may let their clients reach private addresses.
+func checkTunnels(cfg *config.Config, names []string) error {
+	proxied := proxiedTunnels(cfg, names)
+	if len(proxied) > 0 && !slices.Contains(names, proxy.ServiceName) {
+		names = append(slices.Clone(names), proxy.ServiceName)
+	}
+	err := checkRunning(names)
+	if len(proxied) == 0 || isServiceActive(proxy.ServiceName) {
+		return err
+	}
+	errs := []error{err}
+	for _, t := range proxied {
+		if err := stopTunnel(t); err != nil {
+			errs = append(errs, fmt.Errorf("tunnel '%s' still runs, without block_private: %w", t.Tag, err))
+			continue
+		}
+		errs = append(errs, fmt.Errorf("tunnel '%s' was stopped: its backend has block_private, which needs the SOCKS proxy; if another program holds port %d, stop it, then run 'dnstm tunnel start -t %s'", t.Tag, cfg.Proxy.Port, t.Tag))
+	}
+	return errors.Join(errs...)
 }
 
 // held is the first signal (other than SIGPIPE, which only makes writes

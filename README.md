@@ -164,7 +164,8 @@ Example `config.json` (certs/keys auto-generated when paths are omitted):
       "type": "shadowsocks",
       "shadowsocks": {
         "password": "mypass123",
-        "method": "aes-256-gcm"
+        "method": "aes-256-gcm",
+        "block_private": true
       }
     },
     {

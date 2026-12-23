@@ -274,7 +274,7 @@ func (r *Router) prepareUnit(tag string, mode ServiceMode) (*pendingUnit, error)
 	if b == nil {
 		return nil, fmt.Errorf("backend '%s' not found for tunnel '%s'", t.Backend, tag)
 	}
-	opts, err := NewServiceGenerator().GetBindOptions(t, mode)
+	opts, err := NewServiceGenerator().GetBindOptions(r.config, t, mode)
 	if err != nil {
 		return nil, fmt.Errorf("tunnel '%s': %w", tag, err)
 	}
