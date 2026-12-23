@@ -66,6 +66,7 @@ func HandleTunnelStart(ctx *actions.Context) error {
 	} else {
 		ctx.Output.Info("Starting tunnel...")
 	}
+	followAddress(ctx, cfg)
 	if err := startTunnel(tunnel); err != nil {
 		restoreEnabled(ctx, tunnelCfg, cfg, wasEnabled)
 		return failProgress(ctx, fmt.Errorf("failed to %s tunnel: %w", verb, err))
@@ -155,7 +156,8 @@ func HandleTunnelStop(ctx *actions.Context) error {
 
 // HandleTunnelRestart restarts a running tunnel.
 func HandleTunnelRestart(ctx *actions.Context) error {
-	if _, err := RequireConfig(ctx); err != nil {
+	cfg, err := RequireConfig(ctx)
+	if err != nil {
 		return err
 	}
 
@@ -180,6 +182,9 @@ func HandleTunnelRestart(ctx *actions.Context) error {
 	ctx.Output.Info("Restarting tunnel...")
 	defer holdChange()()
 
+	if tag == cfg.Route.Active {
+		followAddress(ctx, cfg)
+	}
 	if err := tunnel.Restart(); err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to restart tunnel: %w", err))
 	}
@@ -191,6 +196,14 @@ func HandleTunnelRestart(ctx *actions.Context) error {
 	ctx.Output.Success(fmt.Sprintf("Tunnel '%s' restarted", tag))
 	endProgress(ctx)
 	return nil
+}
+
+// followAddress updates the active single-mode tunnel after the server's
+// address changed. If it cannot, the start reports why the tunnel is down.
+func followAddress(ctx *actions.Context, cfg *config.Config) {
+	if err := router.FollowAddress(cfg); err != nil {
+		ctx.Output.Warning(err.Error())
+	}
 }
 
 // startTunnel starts (or restarts) the tunnel; Start and Restart also enable

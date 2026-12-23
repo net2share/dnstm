@@ -1,0 +1,107 @@
+package router
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+
+	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/network"
+	"github.com/net2share/dnstm/internal/notice"
+	"github.com/net2share/dnstm/internal/service"
+	"github.com/net2share/dnstm/internal/transport"
+)
+
+// FollowAddress regenerates the active single-mode tunnel's unit if the
+// address in it is no longer on the server, so that starting the tunnel can
+// work again. Any other unit is left as it is, also one that names another
+// address than dnstm would choose now.
+func FollowAddress(cfg *config.Config) error {
+	tag := cfg.Route.Active
+	if !cfg.IsSingleMode() || cfg.GetTunnelByTag(tag) == nil {
+		return nil
+	}
+	old, ok := boundAddress(tag)
+	if !ok || !addressGone(old) {
+		return nil
+	}
+	// The address may be back soon, and a bridge such as Docker's must not
+	// take its place: systemd keeps trying the unit as it is.
+	if !network.ExternalIPIsUplink() {
+		return fmt.Errorf("the address %s is not on this server, and no new one was found that is public or on the default route; tunnel '%s' was left as it is. To move it anyway: dnstm router mode multi, then dnstm router mode single", old, tag)
+	}
+	r, err := New(cfg)
+	if err != nil {
+		return err
+	}
+	unit, err := r.prepareUnit(tag, ServiceModeSingle)
+	if err != nil {
+		return fmt.Errorf("the address %s is no longer on this server: %w", old, err)
+	}
+	if err := unit.plan.UpdateService(GetServiceName(tag)); err != nil {
+		return fmt.Errorf("tunnel '%s': %w", tag, err)
+	}
+	if now, ok := boundAddress(tag); ok {
+		notice.Warnf("the address %s is no longer on this server; tunnel '%s' now uses %s", old, tag, now)
+	}
+	return nil
+}
+
+// boundAddress returns the address the tunnel's service listens on. With
+// Shadowsocks it is in the generated config, not in the unit. A unit that is
+// a link is the admin's: masked, or kept elsewhere.
+func boundAddress(tag string) (netip.Addr, bool) {
+	path := service.GetServicePath(GetServiceName(tag))
+	if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() {
+		return netip.Addr{}, false
+	}
+	unit, err := os.ReadFile(path)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	if addr, ok := unitAddress(string(unit)); ok {
+		return addr, true
+	}
+	data, err := os.ReadFile(filepath.Join(config.TunnelsDir, tag, transport.GeneratedConfigFile))
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	var ss struct {
+		Server string `json:"server"`
+	}
+	if json.Unmarshal(data, &ss) != nil {
+		return netip.Addr{}, false
+	}
+	addr, err := netip.ParseAddr(ss.Server)
+	return addr, err == nil
+}
+
+// listenFlag finds the listen address of slipstream-server, dnstt-server and
+// vaydns-server on a command line without its quotes.
+var listenFlag = regexp.MustCompile(`(?m)^ExecStart=.*? (?:--dns-listen-host|-udp) ([0-9.]+)(?::[0-9]+)?(?: |$)`)
+
+func unitAddress(unit string) (netip.Addr, bool) {
+	m := listenFlag.FindStringSubmatch(strings.ReplaceAll(unit, `"`, ""))
+	if m == nil {
+		return netip.Addr{}, false
+	}
+	addr, err := netip.ParseAddr(m[1])
+	return addr, err == nil
+}
+
+// addressGone reports whether the server cannot listen on addr because it
+// does not have it. Trying it also gets net.ipv4.ip_nonlocal_bind right.
+func addressGone(addr netip.Addr) bool {
+	conn, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.AddrPortFrom(addr, 0)))
+	if err == nil {
+		conn.Close()
+	}
+	return errors.Is(err, syscall.EADDRNOTAVAIL)
+}

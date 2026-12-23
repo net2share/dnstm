@@ -82,6 +82,10 @@ func (r *Router) startSingleMode() error {
 
 	allowPort53()
 
+	if err := FollowAddress(r.config); err != nil {
+		notice.Warnf("%v", err)
+	}
+
 	// Start the tunnel
 	if err := tunnel.Start(); err != nil {
 		return fmt.Errorf("failed to start tunnel %s: %w", active, err)
