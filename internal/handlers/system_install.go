@@ -312,7 +312,8 @@ func ensureSocksProxy(ctx *actions.Context, cfg *config.Config, newBinary bool) 
 			return fmt.Errorf("failed to save the proxy port: %w", err)
 		}
 	}
-	running := proxy.IsRunning()
+	// Not IsRunning: a proxy that waits for its next restart is started at once.
+	running := service.IsServiceActive(proxy.ServiceName)
 	unit := service.GetServicePath(proxy.ServiceName)
 	before, _ := os.ReadFile(unit)
 	if err := proxy.CreateService(); err != nil {
