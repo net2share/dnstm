@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
@@ -14,6 +15,23 @@ func init() {
 	actions.SetTunnelHandler(actions.ActionTunnelStart, HandleTunnelStart)
 	actions.SetTunnelHandler(actions.ActionTunnelStop, HandleTunnelStop)
 	actions.SetTunnelHandler(actions.ActionTunnelRestart, HandleTunnelRestart)
+}
+
+// noteStoppedTunnels names the tunnels that should run in multi mode but do
+// not, as after router stop: starting one tunnel does not start the others.
+func noteStoppedTunnels(ctx *actions.Context, cfg *config.Config) {
+	if !cfg.IsMultiMode() {
+		return
+	}
+	var stopped []string
+	for i := range cfg.Tunnels {
+		if t := &cfg.Tunnels[i]; t.IsEnabled() && !router.NewTunnel(t).IsRunning() {
+			stopped = append(stopped, t.Tag)
+		}
+	}
+	if len(stopped) > 0 {
+		ctx.Output.Info(fmt.Sprintf("Not running: %s. Start one with 'dnstm tunnel start -t <tag>', or all with 'dnstm router start', which also restarts the running ones", strings.Join(stopped, ", ")))
+	}
 }
 
 // HandleTunnelStart enables and starts a tunnel.
@@ -78,6 +96,7 @@ func HandleTunnelStart(ctx *actions.Context) error {
 		return failProgress(ctx, fmt.Errorf("tunnel '%s' was %s, but not everything is running: %w", tag, done, err))
 	}
 	ctx.Output.Success(fmt.Sprintf("Tunnel '%s' %s", tag, done))
+	noteStoppedTunnels(ctx, cfg)
 
 	endProgress(ctx)
 	return nil
@@ -194,6 +213,7 @@ func HandleTunnelRestart(ctx *actions.Context) error {
 	}
 
 	ctx.Output.Success(fmt.Sprintf("Tunnel '%s' restarted", tag))
+	noteStoppedTunnels(ctx, cfg)
 	endProgress(ctx)
 	return nil
 }

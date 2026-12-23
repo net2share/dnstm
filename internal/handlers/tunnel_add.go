@@ -278,6 +278,9 @@ func addTunnelNonInteractive(ctx *actions.Context, cfg *config.Config) error {
 	if transportType != config.TransportSlipstream && transportType != config.TransportDNSTT && transportType != config.TransportVayDNS {
 		return fmt.Errorf("invalid transport type: %s (must be slipstream, dnstt, or vaydns)", transportType)
 	}
+	if err := checkTransportFlags(ctx, transportType); err != nil {
+		return err
+	}
 	if err := transport.Available(transportType); err != nil {
 		return err
 	}
@@ -376,6 +379,32 @@ func addTunnelNonInteractive(ctx *actions.Context, cfg *config.Config) error {
 	tunnelCfg.Port = port
 
 	return createTunnel(ctx, tunnelCfg, cfg)
+}
+
+// vaydnsFlags are the tunnel add flags that only VayDNS has.
+var vaydnsFlags = []string{
+	"dnstt-compat", "clientid-size", "idle-timeout", "keepalive", "fallback",
+	"queue-size", "kcp-window-size", "queue-overflow", "log-level", "record-type",
+}
+
+// checkTransportFlags refuses flags that would have no effect on a tunnel of
+// this transport.
+func checkTransportFlags(ctx *actions.Context, t config.TransportType) error {
+	var unused []string
+	if t == config.TransportSlipstream && ctx.Given["mtu"] {
+		unused = append(unused, "--mtu")
+	}
+	if t != config.TransportVayDNS {
+		for _, name := range vaydnsFlags {
+			if ctx.Given[name] {
+				unused = append(unused, "--"+name)
+			}
+		}
+	}
+	if len(unused) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s cannot be used with --transport %s", strings.Join(unused, ", "), t)
 }
 
 // confirmModeSwitch asks whether to switch from single to multi mode when
@@ -599,6 +628,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 		}
 		ctx.Output.Status("Tunnel started")
 		ctx.Output.Success(fmt.Sprintf("Tunnel '%s' created and started!", tunnelCfg.Tag))
+		noteStoppedTunnels(ctx, cfg)
 	}
 	ctx.Output.Println()
 
