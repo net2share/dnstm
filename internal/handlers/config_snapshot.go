@@ -16,7 +16,6 @@ import (
 	"github.com/net2share/dnstm/internal/fsutil"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
-	"github.com/net2share/dnstm/internal/system"
 	"github.com/net2share/dnstm/internal/transport"
 )
 
@@ -39,7 +38,7 @@ type systemSnapshot struct {
 	// Shadowsocks config.json), keyed by path. Their units only reference
 	// them, so the unit files alone cannot restore those tunnels.
 	generated map[string]fileState
-	tags      []string // of the tunnels in the config
+	tags      []string // of the installed units
 }
 
 // fileState is a file's content and mode at snapshot time, or its target if
@@ -48,6 +47,8 @@ type fileState struct {
 	link    string
 	content []byte
 	mode    os.FileMode
+	uid     int
+	gid     int
 }
 
 // generatedTunnelFiles lists the files dnstm generates in tunnel directories,
@@ -102,8 +103,12 @@ func readFileState(path string) (fileState, error) {
 	if !fi.Mode().IsRegular() {
 		return fileState{}, errors.New("not a regular file")
 	}
-	content, err := io.ReadAll(f)
-	return fileState{content: content, mode: fi.Mode().Perm()}, err
+	st := fileState{mode: fi.Mode().Perm(), uid: -1, gid: -1}
+	if sys, ok := fi.Sys().(*syscall.Stat_t); ok {
+		st.uid, st.gid = int(sys.Uid), int(sys.Gid)
+	}
+	st.content, err = io.ReadAll(f)
+	return st, err
 }
 
 func takeSnapshot() (*systemSnapshot, error) {
@@ -144,10 +149,10 @@ func takeSnapshot() (*systemSnapshot, error) {
 		s.units[name] = u
 	}
 
-	if cfg, err := config.Load(); err == nil {
-		for _, t := range cfg.Tunnels {
-			s.tags = append(s.tags, t.Tag)
-		}
+	// From the units, which only root can write and which are there also when
+	// the config cannot be read.
+	for _, name := range names {
+		s.tags = append(s.tags, strings.TrimPrefix(name, router.ServicePrefix))
 	}
 	files, err := generatedTunnelFiles(s.tags)
 	if err != nil {
@@ -217,12 +222,7 @@ func (s *systemSnapshot) restore() error {
 			note(os.Symlink(st.link, f))
 			continue
 		}
-		uid, gid, err := system.DnstmIDs()
-		note(err)
-		if err != nil { // still put the content back
-			uid, gid = -1, -1
-		}
-		note(fsutil.WriteFileAtomicOwned(f, st.content, st.mode, uid, gid))
+		note(fsutil.WriteFileAtomicOwned(f, st.content, st.mode, st.uid, st.gid))
 	}
 	if s.config != nil {
 		note(config.WriteConfigFile(config.GetConfigPath(), s.config))
