@@ -13,6 +13,7 @@ import (
 	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/syscmd"
+	"github.com/net2share/dnstm/internal/version"
 	"github.com/net2share/go-corelib/binman"
 )
 
@@ -25,6 +26,7 @@ type UpdateOptions struct {
 // UpdateReport contains information about available updates.
 type UpdateReport struct {
 	DnstmUpdate   *VersionInfo
+	NewMajor      string // newest dnstm release, if of a later major version; never installed
 	BinaryUpdates []BinaryUpdate
 	Warnings      []string
 }
@@ -51,14 +53,16 @@ func (r *UpdateReport) HasUpdates() bool {
 // StatusFunc is a callback for reporting status messages.
 type StatusFunc func(message string)
 
-// GetDnstmLatestVersion fetches the latest dnstm release version from GitHub.
-func GetDnstmLatestVersion() (string, error) {
-	release, err := binman.GetLatestRelease("net2share/dnstm")
-	if err != nil {
-		return "", err
+// Notice says that a new major version exists, or is empty.
+func (r *UpdateReport) Notice() string {
+	if r.NewMajor == "" {
+		return ""
 	}
-	return release.TagName, nil
+	return fmt.Sprintf("dnstm %s, a new major version, is out. Update does not install it; see https://github.com/net2share/dnstm/releases/tag/%s", r.NewMajor, r.NewMajor)
 }
+
+// getReleases is a variable so tests can replace it.
+var getReleases = binman.GetLatestReleaseOfMajor
 
 // CheckForUpdates checks for available updates without applying them.
 func CheckForUpdates(currentDnstmVersion string, opts UpdateOptions) (*UpdateReport, error) {
@@ -66,14 +70,20 @@ func CheckForUpdates(currentDnstmVersion string, opts UpdateOptions) (*UpdateRep
 
 	// Check dnstm updates
 	if !opts.BinariesOnly {
-		latestDnstm, err := GetDnstmLatestVersion()
+		ofMajor, newest, err := getReleases("net2share/dnstm", version.Major)
+		if err == nil && newest == nil {
+			err = errors.New("no releases found")
+		}
+		if newest != nil && binman.CompareVersions(newest.TagName, fmt.Sprintf("v%d", version.Major+1)) >= 0 {
+			report.NewMajor = newest.TagName
+		}
 		if err != nil {
 			report.Warnings = append(report.Warnings,
 				fmt.Sprintf("Failed to check dnstm version: %v", err))
-		} else if IsNewer(currentDnstmVersion, latestDnstm) {
+		} else if ofMajor != nil && IsNewer(currentDnstmVersion, ofMajor.TagName) {
 			report.DnstmUpdate = &VersionInfo{
 				Current: currentDnstmVersion,
-				Latest:  latestDnstm,
+				Latest:  ofMajor.TagName,
 			}
 		}
 	}

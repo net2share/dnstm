@@ -63,6 +63,10 @@ func HandleUpdate(ctx *actions.Context) error {
 		ctx.Output.Warning(w)
 	}
 	checkFailed := len(report.Warnings) > 0
+	notice := report.Notice()
+	if notice != "" {
+		ctx.Output.Info(notice)
+	}
 
 	if !report.HasUpdates() {
 		// Not "up to date": scripts must be able to tell the two apart.
@@ -98,7 +102,10 @@ func HandleUpdate(ctx *actions.Context) error {
 			if report.DnstmUpdate != nil && !binariesOnly && !selfOnly {
 				summary += "\n\n" + newPinsNote
 			}
-			// The progress view with the warnings closes for the dialog.
+			// The progress view with these closes for the dialog.
+			if notice != "" {
+				summary += "\n\n" + notice
+			}
 			if checkFailed {
 				summary += "\n\n" + strings.Join(report.Warnings, "\n")
 			}

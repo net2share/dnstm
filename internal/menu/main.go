@@ -61,9 +61,6 @@ func checkForUpdatesBanner() string {
 	if updateCheckDone {
 		report := updateCheckCache
 		updateCheckMutex.Unlock()
-		if report == nil || !report.HasUpdates() {
-			return ""
-		}
 		return formatUpdateBanner(report)
 	}
 
@@ -94,9 +91,6 @@ func checkForUpdatesBanner() string {
 		updateCheckMutex.Lock()
 		report := updateCheckCache
 		updateCheckMutex.Unlock()
-		if report == nil || !report.HasUpdates() {
-			return ""
-		}
 		return formatUpdateBanner(report)
 	}
 
@@ -106,8 +100,11 @@ func checkForUpdatesBanner() string {
 
 // formatUpdateBanner formats the update banner message.
 func formatUpdateBanner(report *updater.UpdateReport) string {
-	if report == nil || !report.HasUpdates() {
+	if report == nil {
 		return ""
+	}
+	if !report.HasUpdates() {
+		return report.Notice()
 	}
 
 	var parts []string
@@ -126,7 +123,11 @@ func formatUpdateBanner(report *updater.UpdateReport) string {
 			bu.Binary, current, bu.LatestVersion))
 	}
 
-	return fmt.Sprintf("Updates available: %s", strings.Join(parts, ", "))
+	banner := "Updates available: " + strings.Join(parts, ", ")
+	if notice := report.Notice(); notice != "" {
+		banner += "\n" + notice
+	}
+	return banner
 }
 
 // buildTunnelSummary builds a summary string for the main menu header.

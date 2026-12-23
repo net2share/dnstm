@@ -302,7 +302,8 @@ dnstm update --binaries                # Only transport binaries (add --force to
 
 The update process:
 
-- Checks GitHub for a newer dnstm release, verifies it against the release's SHA-256 checksum and replaces `/usr/local/bin/dnstm`; a running DNS router and SOCKS proxy are restarted on the new binary
+- Checks GitHub for a newer dnstm release of the same major version, verifies it against the release's SHA-256 checksum and replaces `/usr/local/bin/dnstm`; a running DNS router and SOCKS proxy are restarted on the new binary
+- Never installs a new major version (such as 1.0.0 from 0.x), also with `--force`; it only says that one is out
 - Compares installed transport binaries with the versions dnstm pins and installs newer ones the same way, each verified against its release's checksums. After updating itself, dnstm has the new version do this, so the new release's pins apply; a binary missing from disk is installed too
 - Services keep running while files download; each new file replaces the old one in a single step, and only running services that use an updated binary are restarted
 - A failed download or checksum leaves the installed binary and its services untouched
