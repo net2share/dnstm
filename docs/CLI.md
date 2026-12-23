@@ -34,9 +34,9 @@ dnstm install --force --redownload         # Reinstall and replace every binary
 | --------------- | ------------------------------------------------------------------------------------------------- |
 | `--force`, `-f` | Reinstall over an existing install                                                                |
 | `--mode`, `-m`  | Operating mode: `single` (default for a new install) or `multi`. A reinstall keeps the current mode; a different `--mode` switches it, as `dnstm router mode` does |
-| `--redownload`  | Download every transport binary and sshtun-user again at the versions this dnstm pins, replacing broken ones and builds of your own, then restart the running tunnels. Clients are disconnected for a moment. Each file is replaced only once its download is verified |
+| `--redownload`  | Download every transport binary and sshtun-user again at the versions this dnstm pins, replacing those in `/usr/local/bin`, broken ones and builds of your own alike. Then restart the running tunnels, which disconnects their clients for a moment |
 
-`--force` keeps the binaries that are there, whatever their version, so a build of your own survives. If one is broken, add `--redownload`.
+`--force` keeps the binaries that are there, whatever their version, so a build of your own survives. If one is broken, add `--redownload`. Each file is replaced only once its download is verified. If a download fails or you interrupt it, the tunnels are not restarted; run the command again.
 
 This command:
 
