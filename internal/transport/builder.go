@@ -354,13 +354,8 @@ func (b *Builder) PlanTunnelService(tunnel *config.TunnelConfig, backend *config
 // service if it is running or about to (a crash loop, which would restart it
 // on the old unit), removes the old unit and writes the new one.
 func (r *TunnelBuildResult) ReplaceService(serviceName string) error {
-	if err := r.apply(); err != nil {
-		return fmt.Errorf("failed to build service: %w", err)
-	}
-	if service.IsServiceRunning(serviceName) {
-		if err := service.StopService(serviceName); err != nil {
-			return fmt.Errorf("failed to stop service: %w", err)
-		}
+	if err := r.applyStopped(serviceName); err != nil {
+		return err
 	}
 	if service.IsServiceInstalled(serviceName) {
 		if err := service.RemoveService(serviceName); err != nil {
@@ -369,6 +364,30 @@ func (r *TunnelBuildResult) ReplaceService(serviceName string) error {
 	}
 	if err := r.CreateService(serviceName); err != nil {
 		return fmt.Errorf("failed to create service: %w", err)
+	}
+	return nil
+}
+
+// UpdateService is ReplaceService without removing the old unit first: it
+// stays, and stays enabled, if the new one cannot be written.
+func (r *TunnelBuildResult) UpdateService(serviceName string) error {
+	if err := r.applyStopped(serviceName); err != nil {
+		return err
+	}
+	if err := r.CreateService(serviceName); err != nil {
+		return fmt.Errorf("failed to create service: %w", err)
+	}
+	return nil
+}
+
+func (r *TunnelBuildResult) applyStopped(serviceName string) error {
+	if err := r.apply(); err != nil {
+		return fmt.Errorf("failed to build service: %w", err)
+	}
+	if service.IsServiceRunning(serviceName) {
+		if err := service.StopService(serviceName); err != nil {
+			return fmt.Errorf("failed to stop service: %w", err)
+		}
 	}
 	return nil
 }

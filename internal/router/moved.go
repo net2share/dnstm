@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/network"
 	"github.com/net2share/dnstm/internal/notice"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/transport"
@@ -31,6 +32,11 @@ func FollowAddress(cfg *config.Config) error {
 	if !ok || !addressGone(old) {
 		return nil
 	}
+	// The address may be back soon, and a bridge such as Docker's must not
+	// take its place: systemd keeps trying the unit as it is.
+	if !network.HasDefaultRoute() {
+		return fmt.Errorf("the address %s is not on this server, which has no default route; tunnel '%s' was left as it is", old, tag)
+	}
 	r, err := New(cfg)
 	if err != nil {
 		return err
@@ -39,8 +45,8 @@ func FollowAddress(cfg *config.Config) error {
 	if err != nil {
 		return fmt.Errorf("the address %s is no longer on this server: %w", old, err)
 	}
-	if err := unit.write(); err != nil {
-		return err
+	if err := unit.plan.UpdateService(GetServiceName(tag)); err != nil {
+		return fmt.Errorf("tunnel '%s': %w", tag, err)
 	}
 	if now, ok := boundAddress(tag); ok {
 		notice.Warnf("the address %s is no longer on this server; tunnel '%s' now uses %s", old, tag, now)
@@ -49,9 +55,14 @@ func FollowAddress(cfg *config.Config) error {
 }
 
 // boundAddress returns the address the tunnel's service listens on. With
-// Shadowsocks it is in the generated config, not in the unit.
+// Shadowsocks it is in the generated config, not in the unit. A unit that is
+// a link is the admin's: masked, or kept elsewhere.
 func boundAddress(tag string) (netip.Addr, bool) {
-	unit, err := os.ReadFile(service.GetServicePath(GetServiceName(tag)))
+	path := service.GetServicePath(GetServiceName(tag))
+	if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() {
+		return netip.Addr{}, false
+	}
+	unit, err := os.ReadFile(path)
 	if err != nil {
 		return netip.Addr{}, false
 	}

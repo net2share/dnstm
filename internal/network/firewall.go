@@ -388,6 +388,12 @@ func pickExternalIP(addrs []ifaceAddr, defaultIface string) net.IP {
 	}
 }
 
+// HasDefaultRoute reports whether the server has an IPv4 default route. One
+// without it is probably waiting for its address.
+func HasDefaultRoute() bool {
+	return defaultRouteIface() != ""
+}
+
 // defaultRouteIface returns the interface of the main routing table's IPv4
 // default route with the lowest metric, or "" if there is none (or it is a
 // reject or blackhole route).
