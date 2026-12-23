@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/fsutil"
 )
 
 // Default key file names inside a tunnel directory.
@@ -50,7 +50,7 @@ func GetOrCreateInDir(dir string) (*KeyInfo, error) {
 	}
 
 	if current, err := ReadPublicKey(pubPath); err != nil || current != pubKey {
-		if err := config.WriteFileAtomic(pubPath, []byte(pubKey+"\n"), 0644); err != nil {
+		if err := fsutil.WriteFileAtomic(pubPath, []byte(pubKey+"\n"), 0644); err != nil {
 			return nil, fmt.Errorf("failed to write public key: %w", err)
 		}
 	}

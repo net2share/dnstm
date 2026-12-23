@@ -174,6 +174,7 @@ func (t *TUIOutput) EndProgress() {
 		return
 	}
 	releaseLock()
+	changeHold()
 	if !signalHeld() {
 		t.progressView.Done()
 		t.progressView, t.lines = nil, nil

@@ -10,6 +10,7 @@ import (
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/dnsrouter"
+	"github.com/net2share/dnstm/internal/fsutil"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/system"
@@ -148,7 +149,7 @@ func (s *systemSnapshot) restore() error {
 			note(os.Symlink(u.link, path))
 			continue
 		}
-		note(config.WriteFileAtomic(path, u.content, 0644))
+		note(fsutil.WriteFileAtomic(path, u.content, 0644))
 	}
 
 	// Generated tunnel files: put back the old ones and drop ones the failed
@@ -165,7 +166,7 @@ func (s *systemSnapshot) restore() error {
 		}
 	}
 	for f, st := range s.generated {
-		note(config.WriteFileAtomic(f, st.content, st.mode))
+		note(fsutil.WriteFileAtomic(f, st.content, st.mode))
 		note(system.ChownToDnstm(f))
 	}
 	if s.config != nil {

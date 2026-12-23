@@ -57,10 +57,19 @@ func HandleTunnelRemove(ctx *actions.Context) error {
 
 	// Removing the unit and the key directory and saving the config belong
 	// together: a dropped session or Ctrl-C must not stop them halfway.
-	release := holdSignals(heldSignals...)
-	defer release()
+	defer holdChange()()
 
-	// Step 1: Stop and remove service
+	// Step 1: Update config. First, so a failed save leaves the tunnel as it
+	// was rather than in the config without its unit and keys.
+	currentStep++
+	ctx.Output.Step(currentStep, totalSteps, "Updating router configuration...")
+
+	if err := updated.Save(); err != nil {
+		return failProgress(ctx, fmt.Errorf("failed to save config: %w", err))
+	}
+	ctx.Output.Status("Configuration updated")
+
+	// Step 2: Stop and remove service
 	currentStep++
 	ctx.Output.Step(currentStep, totalSteps, "Removing service...")
 	tunnel := router.NewTunnel(tunnelCfg)
@@ -70,7 +79,7 @@ func HandleTunnelRemove(ctx *actions.Context) error {
 		ctx.Output.Status("Service removed")
 	}
 
-	// Step 2: Remove config directory, unless another tunnel's configured
+	// Step 3: Remove config directory, unless another tunnel's configured
 	// key is in it
 	currentStep++
 	ctx.Output.Step(currentStep, totalSteps, "Removing configuration...")
@@ -82,23 +91,12 @@ func HandleTunnelRemove(ctx *actions.Context) error {
 		ctx.Output.Status("Configuration removed")
 	}
 
-	// Step 3: Update config
-	currentStep++
-	ctx.Output.Step(currentStep, totalSteps, "Updating router configuration...")
-
-	if err := updated.Save(); err != nil {
-		release()
-		return failProgress(ctx, fmt.Errorf("failed to save config: %w", err))
-	}
-	ctx.Output.Status("Configuration updated")
-
 	// Multi mode: restart the DNS router so it drops the removed route.
 	if updated.IsMultiMode() {
 		if err := restartDNSRouterIfActive(); err != nil {
 			ctx.Output.Warning("Failed to update DNS router: " + err.Error())
 		}
 	}
-	release() // before the menu waits for Enter
 
 	ctx.Output.Success(fmt.Sprintf("Tunnel '%s' removed!", tag))
 
