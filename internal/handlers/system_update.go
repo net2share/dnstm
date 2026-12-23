@@ -187,6 +187,12 @@ func HandleUpdate(ctx *actions.Context) error {
 			ctx.Output.Info(fmt.Sprintf("dnstm itself was updated to %s; restart it to use the new version", report.DnstmUpdate.Latest))
 		}
 		if ctx.IsInteractive {
+			if selfUpdated {
+				// This menu is the old version, so it must exit too.
+				ctx.Output.Error(err.Error())
+				ctx.Output.EndProgress()
+				return actions.ErrRestartRequired
+			}
 			ctx.Output.EndProgress()
 		}
 		return err

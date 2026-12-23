@@ -90,39 +90,33 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 	// Get or generate tag
 	tag := ctx.GetString("tag")
 
-	suggestedTag := router.GenerateUniqueTunnelTag(cfg.Tunnels)
-	if tag == "" {
-		var confirmed bool
-		tag, confirmed, err = tui.RunInput(tui.InputConfig{
-			Title: "Tunnel Tag",
-			Value: suggestedTag,
-		})
-		if err != nil {
+	checkTag := func(v string) error {
+		v = router.NormalizeTag(v)
+		if err := router.ValidateTag(v); err != nil {
 			return err
 		}
-		if !confirmed {
-			return nil
+		if taken := cfg.TunnelTagTaken(v); taken != "" {
+			return fmt.Errorf("tunnel '%s' already exists", taken)
 		}
-		if tag == "" {
-			tag = suggestedTag
-		}
+		return nil
 	}
-
-	tag = router.NormalizeTag(tag)
-	if err := router.ValidateTag(tag); err != nil {
+	if tag == "" {
+		var ok bool
+		tag, ok, err = promptUntilValid("Tunnel Tag", "", router.GenerateUniqueTunnelTag(cfg.Tunnels), checkTag)
+		if err != nil || !ok {
+			return err
+		}
+	} else if err := checkTag(tag); err != nil {
 		return fmt.Errorf("invalid tag: %w", err)
 	}
-
-	if taken := cfg.TunnelTagTaken(tag); taken != "" {
-		return actions.TunnelExistsError(taken)
-	}
+	tag = router.NormalizeTag(tag)
 
 	// Get domain
 	domain, ok, err := promptUntilValid("Domain", "e.g., t1.example.com", "", func(v string) error {
 		if v == "" {
 			return errors.New("domain is required")
 		}
-		return nil
+		return cfg.CheckNewDomain(v)
 	})
 	if err != nil || !ok {
 		return err

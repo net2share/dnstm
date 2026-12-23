@@ -116,6 +116,19 @@ func isInstalledBinary() bool {
 	return err1 == nil && err2 == nil && os.SameFile(self, installed)
 }
 
+// startedInstalled is whether this process was binary.DnstmPath at its start.
+var startedInstalled = isInstalledBinary()
+
+// ReplacedSinceStart reports whether another dnstm was installed over the one
+// this process, such as an open menu, was started from. It would write files
+// as the old version knows them, losing what the new one added.
+func ReplacedSinceStart() bool {
+	// Not os.Executable, which keeps the path from the start.
+	self, err1 := os.Stat("/proc/self/exe")
+	installed, err2 := os.Stat(binary.DnstmPath)
+	return startedInstalled && err1 == nil && err2 == nil && !os.SameFile(self, installed)
+}
+
 // MarkUpgradesApplied records every upgrade step as run: a new install has
 // nothing to upgrade.
 func MarkUpgradesApplied() error {

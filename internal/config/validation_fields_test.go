@@ -10,13 +10,13 @@ func TestValidateDomain(t *testing.T) {
 	bad := []string{"localhost", "t.example.com.", ".example.com", "t..example.com", "-t.example.com",
 		"t-.example.com", "t example.com", "t.example.com\nX", strings.Repeat("a", 64) + ".com"}
 	for _, d := range ok {
-		if err := validateDomain(d); err != nil {
-			t.Errorf("validateDomain(%q) = %v", d, err)
+		if err := ValidateDomain(d); err != nil {
+			t.Errorf("ValidateDomain(%q) = %v", d, err)
 		}
 	}
 	for _, d := range bad {
-		if err := validateDomain(d); err == nil {
-			t.Errorf("validateDomain(%q) accepted", d)
+		if err := ValidateDomain(d); err == nil {
+			t.Errorf("ValidateDomain(%q) accepted", d)
 		}
 	}
 }
@@ -110,5 +110,23 @@ func TestValidateSlipstreamKeyPair(t *testing.T) {
 		if err := cfg.Validate(); err != nil {
 			t.Errorf("both set: %v", err)
 		}
+	}
+}
+
+func TestCheckNewDomain(t *testing.T) {
+	cfg := &Config{Route: RouteConfig{Mode: "multi"}, Tunnels: []TunnelConfig{{Tag: "one", Domain: "T.example.com"}}}
+	for domain, want := range map[string]string{
+		"other.example.com": "",
+		"not a domain":      "at least two labels",
+		"T.example.com":     "already used by one",
+		"t.example.com":     "as 'T.example.com' (DNS names ignore case)",
+	} {
+		if err := cfg.CheckNewDomain(domain); (err != nil) != (want != "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", domain, err, want)
+		}
+	}
+	cfg.Route.Mode = "single"
+	if err := cfg.CheckNewDomain("t.example.com"); err != nil {
+		t.Errorf("single mode allows a domain twice: %v", err)
 	}
 }

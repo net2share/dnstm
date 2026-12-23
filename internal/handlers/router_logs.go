@@ -24,6 +24,6 @@ func HandleRouterLogs(ctx *actions.Context) error {
 		return fmt.Errorf("failed to get logs: %w", err)
 	}
 
-	ctx.Output.Println(logs)
+	showLogs(ctx, "Logs: DNS router", logs)
 	return nil
 }
