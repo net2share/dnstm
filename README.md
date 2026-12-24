@@ -311,6 +311,7 @@ sudo dnstm router mode multi
 ## Requirements
 
 - Linux (Debian/Ubuntu, RHEL/CentOS/Fedora) on amd64 or arm64. On 386 and armv7 (ARMv7 with VFPv3), only VayDNS is offered: Slipstream and DNSTT have no server builds there, and Shadowsocks backends, which need Slipstream, are not offered either
+- For Slipstream tunnels: glibc 2.28 or later (Debian 10, Ubuntu 20.04, RHEL 8 or newer)
 - Root access
 - systemd
 - Domain with NS records pointing to your server
