@@ -1,3 +1,5 @@
+//go:build linux
+
 package testserver
 
 import (
@@ -20,8 +22,8 @@ import (
 // Unit is the state of a systemd unit.
 type Unit struct {
 	Running bool
-	// Failing units exit as soon as they start, and systemd keeps
-	// restarting them.
+	// Failing units exit as soon as they start. systemd starts them again
+	// after some seconds, for which a test calls RetryFailing.
 	Failing bool
 	Enabled bool
 }
@@ -38,18 +40,11 @@ type process struct {
 // systemctl does what systemd does with dnstm's units. A changed unit file
 // counts from the next daemon-reload, and an address can be used once.
 func (s *Server) systemctl(args ...string) (string, int) {
-	s.retryFailing()
+	s.adopt()
 	name := strings.TrimSuffix(args[len(args)-1], ".service")
 	switch args[0] {
 	case "daemon-reload":
-		clear(s.loaded)
-		names, err := service.InstalledServices("")
-		if err != nil {
-			s.t.Fatal(err)
-		}
-		for _, n := range names {
-			s.load(n)
-		}
+		s.reload()
 		return "", 0
 	case "show": // -p PROPERTY --value UNIT
 		if len(args) != 5 {
@@ -81,6 +76,7 @@ func (s *Server) systemctl(args ...string) (string, int) {
 		if !service.IsServiceInstalled(name) {
 			return "Unit " + name + ".service does not exist\n", 1
 		}
+		s.reload() // as the real one does
 		if text, _ := s.load(name); text == "" && args[0] == "enable" {
 			return "Unit " + name + ".service is masked\n", 1
 		}
@@ -101,9 +97,10 @@ func (s *Server) systemctl(args ...string) (string, int) {
 	case text == "" && (args[0] == "start" || args[0] == "restart"):
 		return "Unit " + name + ".service is masked.\n", 1
 	}
+	started := true
 	switch args[0] {
 	case "start":
-		s.start(name)
+		started = s.start(name)
 	case "stop":
 		s.stop(name)
 		for _, n := range s.partOf(name) {
@@ -116,13 +113,38 @@ func (s *Server) systemctl(args ...string) (string, int) {
 			s.stop(n)
 		}
 		s.stop(name)
-		s.start(name)
+		started = s.start(name)
 		for _, n := range parts {
 			s.log("restart", n, name)
 			s.start(n)
 		}
 	}
+	if !started {
+		return "Job for " + name + ".service failed because the control process exited with error code.\n", 1
+	}
 	return "", 0
+}
+
+// reload reads the unit files again.
+func (s *Server) reload() {
+	clear(s.loaded)
+	names, err := service.InstalledServices("")
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	for _, n := range names {
+		s.load(n)
+	}
+}
+
+// adopt starts the processes of units that the test itself set to Running.
+func (s *Server) adopt() {
+	for name, u := range s.Units {
+		if _, ok := s.processes[name]; u.Running && !ok {
+			text, _ := s.load(name)
+			s.processes[name] = process{text: text, listens: s.listens(name, text)}
+		}
+	}
 }
 
 // log adds what systemd does by itself to Calls.
@@ -167,10 +189,12 @@ func (s *Server) partOf(name string) []string {
 	return names
 }
 
-func (s *Server) start(name string) {
+// start starts a unit. As systemctl, it reports only a failed start check: a
+// program that exits at once has started.
+func (s *Server) start(name string) (ok bool) {
 	u := s.Units[name]
 	if u.Running {
-		return
+		return true
 	}
 	text, _ := s.load(name)
 	for _, w := range settings(text, "Wants") {
@@ -181,14 +205,36 @@ func (s *Server) start(name string) {
 		}
 	}
 	p := process{text: text, listens: s.listens(name, text)}
-	u.Running = !slices.ContainsFunc(p.listens, s.listening) &&
-		// dnstm socks check, the only start check.
-		(len(settings(text, "ExecStartPre")) == 0 || s.Units[proxy.ServiceName].Running)
+	hasCheck := len(settings(text, "ExecStartPre")) > 0
+	// The only check there is: dnstm socks check.
+	ok = !hasCheck || s.canRun(text) && s.Units[proxy.ServiceName].Running
+	u.Running = ok && s.canRun(text) && !slices.ContainsFunc(p.listens, s.listening)
 	u.Failing = !u.Running
 	s.Units[name] = u
 	if u.Running {
 		s.processes[name] = p
 	}
+	return ok
+}
+
+// canRun reports whether a unit's user, group and program exist.
+func (s *Server) canRun(text string) bool {
+	for _, u := range settings(text, "User") {
+		if _, ok := s.Users[u]; !ok {
+			return false
+		}
+	}
+	for _, g := range settings(text, "Group") {
+		if _, ok := s.Groups[g]; !ok {
+			return false
+		}
+	}
+	command := settings(text, "ExecStart")
+	if len(command) == 0 {
+		return false
+	}
+	_, err := os.Stat(s.Path(strings.Trim(command[0], `"`)))
+	return err == nil
 }
 
 func (s *Server) stop(name string) {
@@ -198,8 +244,10 @@ func (s *Server) stop(name string) {
 	delete(s.processes, name)
 }
 
-// retryFailing is systemd's restart of the units that exited.
-func (s *Server) retryFailing() {
+// RetryFailing lets the time pass after which systemd starts the failing
+// units again.
+func (s *Server) RetryFailing() {
+	s.adopt()
 	for _, name := range slices.Sorted(maps.Keys(s.Units)) {
 		if s.Units[name].Failing {
 			s.start(name)
@@ -209,6 +257,7 @@ func (s *Server) retryFailing() {
 
 // listening reports whether a unit or another program has the UDP address.
 func (s *Server) listening(addr string) bool {
+	s.adopt()
 	_, port, _ := net.SplitHostPort(addr)
 	if n, _ := strconv.Atoi(port); s.UsedPorts[n] {
 		return true
@@ -277,7 +326,10 @@ func (s *Server) Unit(name string) string {
 
 // Running returns the unit text that the unit's process started with, or ""
 // if it does not run.
-func (s *Server) Running(name string) string { return s.processes[name].text }
+func (s *Server) Running(name string) string {
+	s.adopt()
+	return s.processes[name].text
+}
 
 // ss lists who listens on a port, for -Hlunp "sport = :PORT".
 func (s *Server) ss(args ...string) (string, int) {

@@ -1,3 +1,5 @@
+//go:build linux
+
 package testserver
 
 import (
@@ -248,34 +250,57 @@ func TestSystemd(t *testing.T) {
 		return strings.TrimSpace(string(out))
 	}
 
-	write("a", `"/x" "-udp" "`+IP+`:53"`)
+	const dnstm = `"/usr/local/bin/dnstm"`
+	write("a", dnstm+` "-udp" "`+IP+`:53"`)
 	run("start", "a")
 	if network.CheckUDPPort(53) == nil {
 		t.Error("port 53 is free while a unit uses it")
 	}
-	write("b", `"/x" "-udp" "`+IP+`:53"`)
+	write("b", dnstm+` "-udp" "`+IP+`:53"`)
 	run("start", "b")
 	if got := run("is-active", "b"); got != "activating" {
 		t.Errorf("a unit whose port is taken is %q", got)
 	}
 	run("stop", "a")
+	if got := run("is-active", "b"); got != "activating" {
+		t.Errorf("a failing unit is %q before systemd starts it again", got)
+	}
+	s.RetryFailing()
 	if got := run("is-active", "b"); got != "active" {
 		t.Errorf("a unit whose port became free is %q", got)
 	}
 
-	write("b", "/new")
+	write("b", dnstm+" new")
 	run("restart", "b")
-	if strings.Contains(s.Running("b"), "/new") {
+	if strings.Contains(s.Running("b"), " new") {
 		t.Error("a changed unit file counts without a daemon-reload")
 	}
 	run("daemon-reload")
 	run("start", "b")
-	if strings.Contains(s.Running("b"), "/new") {
+	if strings.Contains(s.Running("b"), " new") {
 		t.Error("starting a running unit restarted it")
 	}
 	run("restart", "b")
-	if !strings.Contains(s.Running("b"), "/new") {
+	if !strings.Contains(s.Running("b"), " new") {
 		t.Error("the unit does not run its new file")
+	}
+
+	write("c", dnstm+"\nExecStartPre=check")
+	if err := syscmd.Command("systemctl", "start", "c").Run(); err == nil {
+		t.Error("a unit started without the SOCKS proxy its start check needs")
+	}
+	write("d", dnstm+"\nGroup=missing")
+	write("e", "/missing")
+	for _, name := range []string{"d", "e"} {
+		run("start", name)
+		if got := run("is-active", name); got != "activating" {
+			t.Errorf("%s, which cannot run, is %q", name, got)
+		}
+	}
+	write("f", dnstm+` "-udp" "127.0.0.1:5310"`)
+	s.Units["f"] = Unit{Running: true}
+	if config.IsPortFree(5310) {
+		t.Error("a unit set to Running does not use its port")
 	}
 }
 

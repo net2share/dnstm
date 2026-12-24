@@ -1,3 +1,5 @@
+//go:build linux
+
 // Package testserver simulates a server for tests: dnstm's handlers run
 // against a temporary directory and a pretend systemd, as a normal user,
 // without network, and touch nothing else on the machine.
