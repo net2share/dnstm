@@ -20,7 +20,7 @@ status=0
 for arch in amd64 arm64; do
   file="$tmp/slipstream-server-$arch"
   curl -sSfL --retry 3 -o "$file" "$repo/releases/download/$pin/slipstream-server-linux-$arch"
-  included=$(grep -aoE 'OpenSSL [0-9]+\.[0-9]+\.[0-9]+ ' "$file" | sort -u | cut -d' ' -f2 || true)
+  included=$(grep -aoE 'OpenSSL [0-9]+\.[0-9]+\.[0-9]+[a-z]* ' "$file" | sort -u | cut -d' ' -f2 || true)
   if [[ ! "$included" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "slipstream-server $pin ($arch): cannot tell its OpenSSL version, found: ${included:-none}" >&2
     exit 1
@@ -39,6 +39,6 @@ for arch in amd64 arm64; do
 done
 
 if ((status)); then
-  echo "Outdated: release slipstream-rust-build with the latest OpenSSL, then pin that release in dnstm." >&2
+  echo "Outdated: release slipstream-rust-build with the latest OpenSSL, then pin that release in dnstm and release dnstm." >&2
 fi
 exit "$status"

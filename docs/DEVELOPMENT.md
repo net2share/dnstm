@@ -40,7 +40,9 @@ Users running `dnstm update` will then receive the new binary versions. When `dn
 
 ### OpenSSL in slipstream
 
-The slipstream binaries include their own copy of OpenSSL, which system updates do not reach. Every Monday, the "OpenSSL in slipstream" workflow compares it with the latest release of its series and fails if it is older. Then raise the version in [slipstream-rust-build](https://github.com/net2share/slipstream-rust-build), release it, and pin that release here. To check by hand, run `./scripts/check-openssl.sh`.
+The slipstream binaries include their own copy of OpenSSL, which system updates do not reach. Every Monday, the "OpenSSL in slipstream" workflow compares it with the latest release of its series and fails if it is older. Then raise the version in [slipstream-rust-build](https://github.com/net2share/slipstream-rust-build), release it, pin that release here, and release dnstm.
+
+To check by hand, run `./scripts/check-openssl.sh`. It does not notice when the series itself goes out of support (3.5: April 2030), and GitHub stops scheduled workflows after 60 days without activity in the repository.
 
 ### Version Manifest
 
