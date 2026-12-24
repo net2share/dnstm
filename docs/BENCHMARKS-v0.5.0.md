@@ -2,6 +2,8 @@
 
 This document presents benchmark results for dnstm v0.5.0, comparing single-tunnel mode versus multi-tunnel mode (dnsrouter) for different tunnel types.
 
+> **Note:** These results are from January 2026. Since v0.8.0, dnstm uses a built-in SOCKS5 proxy instead of microsocks, a reworked DNS router and newer transport versions, so current numbers may differ. VayDNS was not tested.
+
 ## Test Configuration
 
 - **Test File:** 10MB (speedtest.tele2.net/10MB.zip)

@@ -72,6 +72,17 @@ make dev-build
 make install
 ```
 
+## Releases
+
+[release-please](https://github.com/googleapis/release-please) keeps a release pull request open on `main`, with the version and `CHANGELOG.md` taken from the conventional commit messages. Merging it (`.github/workflows/release-please.yml`):
+
+1. Tags the version and creates the release as a draft
+2. Runs the tests of `test.yml` on the tag
+3. Builds the binaries for amd64, arm64, 386 and armv7
+4. Uploads them with their SHA-256 files and publishes the release
+
+Servers are offered the version only once it is published. If a job fails, the release stays a draft: use "Re-run failed jobs", since a new run of the whole workflow does not see the release as created. `dnstm update` does not cross a major version, so a new major version needs its own upgrade path.
+
 ## Code Style
 
 ```bash
@@ -195,10 +206,12 @@ dnstm uses a unified action system for both CLI and interactive menu modes.
 
 ```go
 Register(&Action{
-    ID:     ActionBackendAdd,
-    Parent: ActionBackend,
-    Use:    "add",
-    Short:  "Add a new backend",
+    ID:           ActionBackendAdd,
+    Parent:       ActionBackend,
+    Use:          "add",
+    Short:        "Add a new backend",
+    RequiresRoot: true,
+    Exclusive:    true, // changes the server: holds the lock while it runs
     // Inputs are ordered for interactive flow: type → tag → type-specific fields
     Inputs: []InputField{
         {
@@ -211,8 +224,8 @@ Register(&Action{
         {
             Name:      "tag",
             Label:     "Tag",
+            ShortFlag: 't',
             Type:      InputTypeText,
-            Required:  true,
         },
         {
             Name:      "address",
@@ -227,10 +240,20 @@ Register(&Action{
 })
 ```
 
+Set `Exclusive` on every action that changes the server, so two never run at once, and `RequiresInstalled` on those that need the transport binaries. `Confirm` asks in the menu and needs `--force` on the command line.
+
+The handler is registered in `internal/handlers`:
+
+```go
+func init() {
+    actions.SetBackendHandler(actions.ActionBackendAdd, HandleBackendAdd)
+}
+```
+
 ### Input Types
 
 - `InputTypeText` - Text input field
-- `InputTypePassword` - Hidden text input
+- `InputTypePassword` - Hidden text input; the CLI also gets a `--<name>-stdin` flag
 - `InputTypeNumber` - Numeric input
 - `InputTypeSelect` - Single-select dropdown
 - `InputTypeBool` - Boolean flag (CLI-only)

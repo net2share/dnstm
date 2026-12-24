@@ -63,8 +63,8 @@ flowchart TB
     end
 
     C -->|DNS Queries| R
-    R -->|UDP/TCP :53| T1
-    R -->|UDP/TCP :53| DR
+    R -->|UDP :53| T1
+    R -->|UDP :53| DR
 
     DR --> T2
     DR --> T3
@@ -101,7 +101,7 @@ t.example.com.   IN  NS  ns.example.com.
 curl -sSL https://raw.githubusercontent.com/net2share/dnstm/main/install.sh | sudo bash
 ```
 
-The installer verifies the binary against the release's SHA-256 checksum before installing it.
+The installer verifies the binary against the release's SHA-256 checksum before installing it. To upgrade a server, see [Upgrading](docs/UPGRADING.md); from v0.7.1, the update must run twice.
 
 ### Configuration Methods
 
@@ -114,7 +114,12 @@ sudo dnstm
 
 #### 2. CLI Commands
 
+In single mode, the default, only the active tunnel runs: the first one you add, until you change it with `router switch`. To run all of these at once, switch to multi mode first.
+
 ```bash
+# Run several tunnels at once (optional)
+sudo dnstm router mode multi
+
 # Add slipstream + socks tunnel
 sudo dnstm tunnel add -t slip-socks --transport slipstream --backend socks --domain t1.example.com
 
@@ -246,7 +251,7 @@ Example `config.json` (certs/keys auto-generated when paths are omitted):
 
 ### Share with Client
 
-Generate a `dnst://` URL ([dnst-url-spec](https://github.com/net2share/dnst-url-spec) v1.0) to share tunnel configuration with a client such as [dnstc](https://github.com/net2share/dnstc) (once it reads this format: net2share/dnstc#12):
+Generate a `dnst://` URL ([dnst-url-spec](https://github.com/net2share/dnst-url-spec) v1.0) to share tunnel configuration with a client such as [dnstc](https://github.com/net2share/dnstc). dnstc does not support VayDNS tunnels or custom backends yet; see [Client Setup](docs/CLIENT.md) for those:
 
 ```bash
 # SOCKS or Shadowsocks tunnel
@@ -298,6 +303,7 @@ sudo dnstm router mode multi
 - [CLI Reference](docs/CLI.md) - Complete command reference
 - [Configuration](docs/CONFIGURATION.md) - Configuration files and options
 - [Client Setup](docs/CLIENT.md) - Client-side connection guides
+- [Upgrading](docs/UPGRADING.md) - Upgrading a server, also from v0.7.1
 - [Development](docs/DEVELOPMENT.md) - Action-based architecture and adding commands
 - [Testing](docs/TESTING.md) - Testing guide and remote test setup
 - [Benchmarks](docs/BENCHMARKS-v0.5.0.md) - Performance benchmarks
