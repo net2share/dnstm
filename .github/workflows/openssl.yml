@@ -1,0 +1,21 @@
+name: OpenSSL in slipstream
+
+# Fails when the pinned slipstream binaries include an outdated OpenSSL.
+on:
+  schedule:
+    - cron: '23 6 * * 1' # Mondays
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Compare with the latest release
+        run: ./scripts/check-openssl.sh
