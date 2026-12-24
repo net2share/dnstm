@@ -104,8 +104,8 @@ func readFileState(path string) (fileState, error) {
 		return fileState{}, errors.New("not a regular file")
 	}
 	st := fileState{mode: fi.Mode().Perm(), uid: -1, gid: -1}
-	if sys, ok := fi.Sys().(*syscall.Stat_t); ok {
-		st.uid, st.gid = int(sys.Uid), int(sys.Gid)
+	if uid, gid, ok := fsutil.Owner(path, fi); ok {
+		st.uid, st.gid = uid, gid
 	}
 	st.content, err = io.ReadAll(f)
 	return st, err

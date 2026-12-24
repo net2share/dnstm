@@ -67,6 +67,9 @@ func GeneratePassword() string {
 
 // GetDefaultSSHAddress returns the default SSH server address.
 func GetDefaultSSHAddress() string {
+	if SSHPortHook != nil {
+		return "127.0.0.1:" + SSHPortHook()
+	}
 	return "127.0.0.1:" + osdetect.DetectSSHPort()
 }
 

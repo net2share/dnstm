@@ -13,12 +13,13 @@ import (
 	"strings"
 
 	"github.com/net2share/dnstm/internal/fsutil"
+	"github.com/net2share/dnstm/internal/syscmd"
 )
 
-const (
-	ConfigDir  = "/etc/dnstm"
-	ConfigFile = "config.json"
-)
+// ConfigDir is a variable only for tests (see package seams).
+var ConfigDir = "/etc/dnstm"
+
+const ConfigFile = "config.json"
 
 // TunnelsDir holds one key-material directory per tunnel. It is a variable so
 // tests can point it at a temporary directory.
@@ -137,8 +138,8 @@ const configGroup = "dnstm"
 // when dnstm runs as root and the group exists, by the dnstm group.
 func WriteConfigFile(path string, data []byte) error {
 	gid := -1
-	if os.Geteuid() == 0 {
-		g, err := user.LookupGroup(configGroup)
+	if syscmd.Geteuid() == 0 {
+		g, err := syscmd.LookupGroup(configGroup)
 		var missing user.UnknownGroupError
 		switch {
 		case err == nil:

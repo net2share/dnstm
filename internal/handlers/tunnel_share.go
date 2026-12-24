@@ -283,7 +283,7 @@ type sshLoginResult struct {
 func sshLogin(addr, user string, cred sshCredential, partialOK bool) (sshLoginResult, error) {
 	res := sshLoginResult{used: map[string]bool{}}
 	deadline := time.Now().Add(sshProbeTimeout)
-	conn, err := (&net.Dialer{Deadline: deadline}).Dial("tcp", addr)
+	conn, err := dialSSH(addr, deadline)
 	if err != nil {
 		return res, fmt.Errorf("%w: %v", errSSHConnect, err)
 	}

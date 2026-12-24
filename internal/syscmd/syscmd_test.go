@@ -9,7 +9,7 @@ import (
 )
 
 func TestCommandRunsInOwnProcessGroup(t *testing.T) {
-	out, err := Command("sh", "-c", "ps -o pgid= -p $$").Output()
+	out, err := Real("sh", "-c", "ps -o pgid= -p $$").Output()
 	if err != nil {
 		t.Skipf("ps unavailable: %v", err)
 	}

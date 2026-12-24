@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/net2share/dnstm/internal/golden"
+	"github.com/net2share/dnstm/internal/syscmd"
 )
 
 // fakeIptables keeps one rule per line in $FAKE_DIR/<name>.rules. It uses
@@ -95,9 +96,10 @@ func fakeHost(t *testing.T, cmds map[string]string) string {
 			t.Fatal(err)
 		}
 	}
+	syscmd.CommandHook = syscmd.Real
 	prev, prevMarks := sysconfigDir, firewalldMarks
 	sysconfigDir, firewalldMarks = filepath.Join(dir, "sysconfig"), filepath.Join(dir, "firewalld-ports")
-	t.Cleanup(func() { sysconfigDir, firewalldMarks = prev, prevMarks })
+	t.Cleanup(func() { sysconfigDir, firewalldMarks, syscmd.CommandHook = prev, prevMarks, nil })
 	return dir
 }
 

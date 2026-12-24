@@ -5,6 +5,7 @@ package syscmd
 import (
 	"os/exec"
 	"syscall"
+	"testing"
 )
 
 // Command returns a command that runs in its own process group. Signals the
@@ -14,6 +15,17 @@ import (
 // commands whose output is captured: a background process group cannot read
 // from the terminal.
 func Command(name string, args ...string) *exec.Cmd {
+	if CommandHook != nil {
+		return CommandHook(name, args...)
+	}
+	if testing.Testing() {
+		return refused(name, args...)
+	}
+	return Real(name, args...)
+}
+
+// Real is Command without the hook of tests.
+func Real(name string, args ...string) *exec.Cmd {
 	cmd := exec.Command(name, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	return cmd

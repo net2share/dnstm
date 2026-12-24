@@ -13,10 +13,9 @@ import (
 
 // microsocks served the socks backend before the built-in proxy. These
 // remove it from servers set up by older versions of dnstm.
-const (
-	microsocksService = "microsocks"
-	microsocksBinary  = "/usr/local/bin/microsocks"
-)
+const microsocksService = "microsocks"
+
+var microsocksBinary = "/usr/local/bin/microsocks"
 
 // MicrosocksInstalled reports whether the microsocks unit exists.
 func MicrosocksInstalled() bool {

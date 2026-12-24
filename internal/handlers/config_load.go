@@ -343,6 +343,12 @@ func checkReadableByDnstm(tag, path string) error {
 	return nil
 }
 
+// What ProtectHome= and PrivateTmp= hide from a service.
+var (
+	hiddenHomes = []string{"/home", "/root", "/run/user"}
+	hiddenTmps  = []string{"/tmp", "/var/tmp"}
+)
+
 // hiddenFromTunnel returns the directories a tunnel's service cannot see.
 // dnstm writes its units with ProtectHome=yes and PrivateTmp=yes; for a unit
 // that exists, its effective values are used, since a drop-in may relax them
@@ -359,10 +365,10 @@ func hiddenFromTunnel(tag string) []string {
 	}
 	var hidden []string
 	if protectHome == "yes" || protectHome == "tmpfs" {
-		hidden = append(hidden, "/home", "/root", "/run/user")
+		hidden = append(hidden, hiddenHomes...)
 	}
 	if privateTmp != "no" {
-		hidden = append(hidden, "/tmp", "/var/tmp")
+		hidden = append(hidden, hiddenTmps...)
 	}
 	return hidden
 }

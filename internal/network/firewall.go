@@ -34,21 +34,21 @@ func DetectFirewall() FirewallType {
 	if ufwActive() {
 		return FirewallUFW
 	}
-	if _, err := exec.LookPath("iptables"); err == nil {
+	if _, err := syscmd.LookPath("iptables"); err == nil {
 		return FirewallIptables
 	}
 	return FirewallNone
 }
 
 func firewalldActive() bool {
-	if _, err := exec.LookPath("firewall-cmd"); err != nil {
+	if _, err := syscmd.LookPath("firewall-cmd"); err != nil {
 		return false
 	}
 	return syscmd.Command("systemctl", "is-active", "--quiet", "firewalld").Run() == nil
 }
 
 func ufwInstalled() bool {
-	_, err := exec.LookPath("ufw")
+	_, err := syscmd.LookPath("ufw")
 	return err == nil
 }
 
@@ -103,7 +103,7 @@ func RemovePort53Rules() (unmarked []string, err error) {
 		kept, err := removeFirewalld()
 		unmarked = append(unmarked, kept...)
 		errs = append(errs, err)
-	} else if _, err := exec.LookPath("firewall-offline-cmd"); err == nil {
+	} else if _, err := syscmd.LookPath("firewall-offline-cmd"); err == nil {
 		// Installed but stopped: it would open the ports when it starts.
 		for _, port := range markedFirewalld() {
 			errs = append(errs, run("firewall-offline-cmd", "--remove-port="+port))
@@ -255,7 +255,7 @@ func removeFirewalld() (unmarked []string, err error) {
 func unmarkedIptables() []string {
 	var cmds []string
 	for _, bin := range []string{"iptables", "ip6tables"} {
-		if _, err := exec.LookPath(bin); err != nil {
+		if _, err := syscmd.LookPath(bin); err != nil {
 			continue
 		}
 		out, err := syscmd.Command(bin, append(lockWait, "-S", "INPUT")...).Output()
@@ -270,7 +270,7 @@ func unmarkedIptables() []string {
 		}
 	}
 	if len(cmds) > 0 {
-		if _, err := exec.LookPath("netfilter-persistent"); err == nil {
+		if _, err := syscmd.LookPath("netfilter-persistent"); err == nil {
 			cmds = append(cmds, "netfilter-persistent save")
 		} else if saved := filepath.Join(sysconfigDir, "iptables"); fileExists(saved) {
 			cmds = append(cmds, "iptables-save > "+saved)
@@ -307,7 +307,7 @@ func iptablesPort53(add bool) error {
 	var errs []error
 	changed := false
 	for _, bin := range []string{"iptables", "ip6tables"} {
-		if _, err := exec.LookPath(bin); err != nil {
+		if _, err := syscmd.LookPath(bin); err != nil {
 			continue
 		}
 		// IPv6 may be disabled (ipv6.disable=1) or unsupported in a
@@ -387,7 +387,7 @@ var sysconfigDir = "/etc/sysconfig"
 // persists them (netfilter-persistent or iptables-services); otherwise it
 // does nothing.
 func saveIptablesRules() error {
-	if _, err := exec.LookPath("netfilter-persistent"); err == nil {
+	if _, err := syscmd.LookPath("netfilter-persistent"); err == nil {
 		return run("netfilter-persistent", "save")
 	}
 	var errs []error
@@ -455,6 +455,9 @@ func ResolveListenAddress(addr string) string {
 // pickExternalIP from the addresses of the interfaces that are up. A cloud
 // server behind 1:1 NAT has only private ones.
 func GetExternalIP() (string, error) {
+	if ExternalIPHook != nil {
+		return ExternalIPHook()
+	}
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		return "", fmt.Errorf("failed to get interfaces: %w", err)
@@ -548,6 +551,9 @@ func pickExternalIP(addrs []ifaceAddr, defaultIface string) net.IP {
 // which has no hardware address. Otherwise it may be a VPN's, or a bridge's
 // such as Docker's, while the server waits for its own address.
 func ExternalIPIsUplink() bool {
+	if IsUplinkHook != nil {
+		return IsUplinkHook()
+	}
 	s, err := GetExternalIP()
 	if err != nil {
 		return false
@@ -571,7 +577,7 @@ func ExternalIPIsUplink() bool {
 // default route with the lowest metric, or "" if there is none (or it is a
 // reject or blackhole route).
 func defaultRouteIface() string {
-	data, err := os.ReadFile("/proc/net/route")
+	data, err := os.ReadFile(routeTable)
 	if err != nil {
 		return ""
 	}
@@ -610,6 +616,9 @@ func IsUDPPortAvailable(port int) bool {
 // CheckUDPPort binds the UDP port on the external IP (on all addresses if
 // there is none) and returns the bind error, if any.
 func CheckUDPPort(port int) error {
+	if CheckUDPPortHook != nil {
+		return CheckUDPPortHook(port)
+	}
 	addr := fmt.Sprintf(":%d", port)
 	if externalIP, err := GetExternalIP(); err == nil {
 		addr = net.JoinHostPort(externalIP, fmt.Sprint(port))
@@ -624,6 +633,9 @@ func CheckUDPPort(port int) error {
 // WaitForPortAvailable waits for a UDP port to become available.
 // Returns true if port becomes available within timeout, false otherwise.
 func WaitForPortAvailable(port int, timeout time.Duration) bool {
+	if CheckUDPPortHook != nil {
+		timeout = min(timeout, waitWithHook)
+	}
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		if IsUDPPortAvailable(port) {

@@ -154,6 +154,9 @@ func allocatePort(usedPorts map[int]bool) int {
 
 // IsPortFree checks if a port is free on the system (both TCP and UDP on 127.0.0.1).
 func IsPortFree(port int) bool {
+	if PortFreeHook != nil {
+		return PortFreeHook(port)
+	}
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {

@@ -20,6 +20,7 @@ import (
 	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
+	"github.com/net2share/dnstm/internal/syscmd"
 	"github.com/net2share/dnstm/internal/system"
 	"github.com/net2share/dnstm/internal/transport"
 	"github.com/net2share/dnstm/internal/updater"
@@ -155,7 +156,7 @@ type upgradeState struct {
 // while steps run; RaiseHeldSignal delivers one afterwards. It warns when a
 // newer dnstm has run steps this one does not have, whatever binary this is.
 func RunPendingUpgrades(out UpgradeOutput) error {
-	if os.Geteuid() != 0 || !config.ConfigExists() {
+	if syscmd.Geteuid() != 0 || !config.ConfigExists() {
 		return nil
 	}
 	// Checked before the lock, so commands run while the menu changes
