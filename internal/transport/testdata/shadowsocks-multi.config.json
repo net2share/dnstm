@@ -1,0 +1,10 @@
+{
+    "method": "aes-256-gcm",
+    "mode": "tcp_only",
+    "password": "secret",
+    "plugin": "/usr/local/bin/slipstream-server",
+    "plugin_mode": "tcp_only",
+    "plugin_opts": "domain=t.example.com;dns-listen-host=127.0.0.1;dns-listen-port=5310;cert=/etc/dnstm/tunnels/tag/cert.pem;key=/etc/dnstm/tunnels/tag/key.pem",
+    "server": "127.0.0.1",
+    "server_port": 5310
+}

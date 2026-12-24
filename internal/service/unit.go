@@ -132,8 +132,8 @@ func checkSingleLine(field, s string) error {
 	return nil
 }
 
-// renderUnit renders the unit file for cfg.
-func renderUnit(cfg *ServiceConfig) (string, error) {
+// RenderUnit renders the unit file for cfg.
+func RenderUnit(cfg *ServiceConfig) (string, error) {
 	execStart, err := ExecLine(cfg.Command)
 	if err != nil {
 		return "", fmt.Errorf("service %s: %w", cfg.Name, err)

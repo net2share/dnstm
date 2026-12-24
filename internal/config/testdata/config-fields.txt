@@ -1,0 +1,45 @@
+listen struct omitempty
+listen.address string omitempty
+proxy struct omitempty
+proxy.port int omitempty
+backends[] struct omitempty
+backends[].tag string
+backends[].type string
+backends[].address string omitempty
+backends[].shadowsocks *struct omitempty
+backends[].shadowsocks.method string omitempty
+backends[].shadowsocks.password string
+backends[].shadowsocks.block_private bool omitempty
+backends[].socks *struct omitempty
+backends[].socks.user string
+backends[].socks.password string
+tunnels[] struct omitempty
+tunnels[].tag string
+tunnels[].enabled *bool omitempty
+tunnels[].transport string
+tunnels[].backend string
+tunnels[].domain string
+tunnels[].port int omitempty
+tunnels[].slipstream *struct omitempty
+tunnels[].slipstream.cert string omitempty
+tunnels[].slipstream.key string omitempty
+tunnels[].dnstt *struct omitempty
+tunnels[].dnstt.mtu int omitempty
+tunnels[].dnstt.private_key string omitempty
+tunnels[].vaydns *struct omitempty
+tunnels[].vaydns.mtu int omitempty
+tunnels[].vaydns.private_key string omitempty
+tunnels[].vaydns.idle_timeout string omitempty
+tunnels[].vaydns.keep_alive string omitempty
+tunnels[].vaydns.fallback string omitempty
+tunnels[].vaydns.dnstt_compat bool omitempty
+tunnels[].vaydns.clientid_size int omitempty
+tunnels[].vaydns.queue_size int omitempty
+tunnels[].vaydns.kcp_window_size int omitempty
+tunnels[].vaydns.queue_overflow string omitempty
+tunnels[].vaydns.log_level string omitempty
+tunnels[].vaydns.record_type string omitempty
+route struct omitempty
+route.mode string omitempty
+route.active string omitempty
+route.default string omitempty

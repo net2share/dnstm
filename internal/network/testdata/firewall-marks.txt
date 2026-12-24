@@ -1,0 +1,2 @@
+rule comment: dnstm
+firewalld ports: /etc/dnstm/firewalld-ports

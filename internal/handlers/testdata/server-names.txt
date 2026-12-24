@@ -1,0 +1,19 @@
+config: /etc/dnstm/config.json
+tunnel directory: /etc/dnstm/tunnels/tag
+binary versions: /etc/dnstm/versions.json
+upgrade steps run: /etc/dnstm/upgrade.json
+upgrade renames: /etc/dnstm/upgrade-renames.json
+lock: /run/dnstm.lock
+dnstm: /usr/local/bin/dnstm
+user: dnstm
+tunnel unit: /etc/systemd/system/dnstm-tag.service
+router unit: /etc/systemd/system/dnstm-dnsrouter.service
+proxy unit: /etc/systemd/system/dnstm-socks.service
+built-in backend: socks
+backend type: socks
+backend type: ssh
+backend type: shadowsocks
+backend type: custom
+transport: slipstream
+transport: dnstt
+transport: vaydns

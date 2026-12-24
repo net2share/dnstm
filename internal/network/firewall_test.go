@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/net2share/dnstm/internal/golden"
 )
 
 // fakeIptables keeps one rule per line in $FAKE_DIR/<name>.rules. It uses
@@ -435,4 +437,9 @@ func TestRemoveKeepsUnmarkedRules(t *testing.T) {
 	if kept, err := RemovePort53Rules(); err != nil || !slices.Equal(kept, []string{"iptables -D INPUT -p udp --dport 53 -j ACCEPT", "iptables -D INPUT -p udp --dport 53 -j ACCEPT", "netfilter-persistent save"}) {
 		t.Errorf("iptables: kept %q, %v", kept, err)
 	}
+}
+
+// Uninstall finds the rules and ports an older version added by these.
+func TestFirewallMarkNames(t *testing.T) {
+	golden.Check(t, "firewall-marks.txt", "rule comment: "+ruleComment+"\nfirewalld ports: "+firewalldMarks+"\n")
 }
