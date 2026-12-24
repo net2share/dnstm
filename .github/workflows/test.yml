@@ -55,6 +55,16 @@ jobs:
       - name: Unit tests (linux/386, fewer transports)
         run: GOARCH=386 go test ./internal/...
 
+      # scripts/legacy-seams.patch adds the test hooks (internal/seams and
+      # others) to the 0.x code on main.
+      - name: Test hooks still apply to main
+        run: |
+          git fetch --depth 1 origin main
+          git worktree add --detach "$RUNNER_TEMP/main" FETCH_HEAD
+          cd "$RUNNER_TEMP/main"
+          git apply "$GITHUB_WORKSPACE/scripts/legacy-seams.patch"
+          go test -race ./internal/testserver ./internal/network ./internal/syscmd
+
       # Downloads the tunnel binaries from GitHub.
       - name: End-to-end tests
         run: go test -v ./tests/...

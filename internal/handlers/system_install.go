@@ -20,7 +20,7 @@ import (
 	"github.com/net2share/dnstm/internal/updater"
 )
 
-const installPath = binary.DnstmPath
+var installPath = binary.DnstmPath
 
 func init() {
 	actions.SetSystemHandler(actions.ActionInstall, HandleInstall)

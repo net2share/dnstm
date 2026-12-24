@@ -250,15 +250,17 @@ func toBinmanDef(def BinaryDef) binman.BinaryDef {
 	}
 }
 
-const (
+// The install paths are variables only for tests (see package seams).
+var (
 	// DefaultInstallDir is the default directory for production binaries.
 	DefaultInstallDir = "/usr/local/bin"
 	// DnstmPath is where dnstm is installed. Units refer to this path, so
 	// installs and self-updates write here whatever binary is running.
 	DnstmPath = DefaultInstallDir + "/dnstm"
-	// DefaultTestBinDir is the default directory for test binaries.
-	DefaultTestBinDir = "tests/.testbin"
 )
+
+// DefaultTestBinDir is the default directory for test binaries.
+const DefaultTestBinDir = "tests/.testbin"
 
 // Manager handles binary resolution and downloading.
 type Manager struct {
@@ -275,7 +277,7 @@ func NewManager(binDir string) *Manager {
 // NewDefaultManager creates a binary manager that auto-detects the environment.
 // In test mode, uses tests/.testbin. In production, uses /usr/local/bin.
 func NewDefaultManager() *Manager {
-	if isTestEnvironment() {
+	if isTestEnvironment() && !fakeRoot {
 		return NewManager(getTestBinDir())
 	}
 	return NewManager(DefaultInstallDir)
@@ -325,6 +327,9 @@ func (m *Manager) EnsureInstalled(binType BinaryType) (string, error) {
 		return "", fmt.Errorf("binary %s not supported on %s", binType, Platform())
 	}
 
+	if fakeRoot && !m.bm.IsInstalled(bd) {
+		return m.InstalledPath(binType), fakeDownload(binType, bd.PinnedVersion)
+	}
 	path, err := m.bm.EnsureInstalled(bd, nil)
 	if err != nil {
 		return "", fmt.Errorf("failed to install %s: %w", binType, err)
@@ -345,6 +350,9 @@ func (m *Manager) DownloadVersion(binType BinaryType, version string) error {
 		return fmt.Errorf("binary %s not supported on %s", binType, Platform())
 	}
 
+	if fakeRoot {
+		return fakeDownload(binType, version)
+	}
 	return m.bm.Download(bd, version, nil)
 }
 

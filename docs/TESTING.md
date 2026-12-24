@@ -17,6 +17,7 @@ dnstm uses a three-tier testing approach:
 - `*_test.go` - Test files live alongside the code they test
 - `internal/testutil/` - Shared test utilities
 - `internal/golden/` - Compares output with files in `testdata/` (see [Server formats](#server-formats))
+- `internal/testserver/` - A simulated server (see [Simulated server](#simulated-server))
 - `tests/integration/` - Integration tests: config round-trips (they do not run CLI commands or systemd)
 - `tests/e2e/` - End-to-end tests with real binaries
 
@@ -59,6 +60,16 @@ If you meant the change:
 1. Check that existing servers get it, usually with an [upgrade step](ARCHITECTURE.md#upgrades). A new config field needs a step too, as older versions use the number of steps to notice a newer one. Only ever append steps: servers record how many have run, so a moved or removed one is skipped or runs twice.
 2. Update the files with `UPDATE_GOLDEN=1 go test ./internal/...` and review their diff.
 3. Say in the PR that the format changed, so the migration tool can follow.
+
+### Simulated server
+
+`testserver.New(t)` runs dnstm's handlers on a temporary directory with a pretend `systemctl`, as a normal user and without network. `s.Run` runs a handler; `s.Units`, `s.Owners` and `s.Calls` show what it did. A test adds other programs to `s.Commands`. Such tests cannot run in parallel, as the hooks they use are global. In every other test, `syscmd.Command` refuses to run anything unless the test sets `syscmd.CommandHook`.
+
+The hooks (`seams.go` in several packages) and the simulated server are not on `main`. `scripts/legacy-seams.patch` adds them to a copy of its code, and CI checks that it still applies. After changing them, or when that check fails, write it again from the commit on `main` they are based on:
+
+```bash
+git add -N internal && git diff --binary <main commit> -- internal > scripts/legacy-seams.patch
+```
 
 ### Integration Tests
 

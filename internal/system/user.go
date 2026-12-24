@@ -4,14 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 
+	"github.com/net2share/dnstm/internal/fsutil"
 	"github.com/net2share/dnstm/internal/syscmd"
 )
 
@@ -22,11 +21,11 @@ const (
 
 // CreateSystemUser creates a system user with no home directory and nologin shell.
 func CreateSystemUser(username string) error {
-	if _, err := user.Lookup(username); err == nil {
+	if _, err := syscmd.LookupUser(username); err == nil {
 		return nil
 	}
 
-	_, err := user.LookupGroup(username)
+	_, err := syscmd.LookupGroup(username)
 	cmd := syscmd.Command("useradd", useraddArgs(username, err == nil)...)
 
 	if output, err := cmd.CombinedOutput(); err != nil {
@@ -58,7 +57,7 @@ func useraddArgs(username string, groupExists bool) []string {
 // and false, false if there was nothing to do: no dnstm user, or the group
 // is its primary group already.
 func RepairDnstmGroup(root string) (repaired, created bool, err error) {
-	u, err := user.Lookup(DnstmUser)
+	u, err := syscmd.LookupUser(DnstmUser)
 	if err != nil {
 		return false, false, nil
 	}
@@ -85,7 +84,7 @@ func RepairDnstmGroup(root string) (repaired, created bool, err error) {
 	uid, _ := strconv.Atoi(u.Uid)
 	oldGid, _ := strconv.Atoi(u.Gid)
 	newGid, _ := strconv.Atoi(gid)
-	if err := regroup(root, uid, oldGid, newGid, os.Lchown); err != nil {
+	if err := regroup(root, uid, oldGid, newGid, fsutil.Lchown); err != nil {
 		return false, false, err
 	}
 	if err := run("usermod", "-g", DnstmUser, DnstmUser); err != nil {
@@ -148,7 +147,7 @@ func regroup(root string, uid, oldGid, newGid int, chown func(string, int, int) 
 
 // UserExists checks if a system user exists.
 func UserExists(username string) bool {
-	_, err := user.Lookup(username)
+	_, err := syscmd.LookupUser(username)
 	return err == nil
 }
 
@@ -157,11 +156,11 @@ func UserExists(username string) bool {
 // group has other members or is another user's primary group. userdel does
 // the same only when USERGROUPS_ENAB is yes.
 func RemoveSystemUser(username string) error {
-	u, err := user.Lookup(username)
+	u, err := syscmd.LookupUser(username)
 	if err != nil {
 		return nil
 	}
-	g, err := user.LookupGroup(username)
+	g, err := syscmd.LookupGroup(username)
 	ownGroup := err == nil && g.Gid == u.Gid
 	if err := run("userdel", username); err != nil {
 		return err
@@ -220,7 +219,7 @@ func RemoveDnstmUser() error {
 
 // DnstmIDs returns the dnstm user's uid and primary gid.
 func DnstmIDs() (uid, gid int, err error) {
-	u, err := user.Lookup(DnstmUser)
+	u, err := syscmd.LookupUser(DnstmUser)
 	if err != nil {
 		return 0, 0, fmt.Errorf("user %s not found: %w", DnstmUser, err)
 	}
@@ -260,11 +259,11 @@ func CheckDnstmUserCanRead(path string, hidden []string) error {
 	if err := checkNotHidden(path, hidden); err != nil {
 		return err
 	}
-	runuser, err := exec.LookPath("runuser")
+	runuser, err := syscmd.LookPath("runuser")
 	if err != nil {
 		return nil
 	}
-	head, err := exec.LookPath("head")
+	head, err := syscmd.LookPath("head")
 	if err != nil {
 		return nil
 	}

@@ -1,0 +1,1348 @@
+diff --git a/internal/binary/binary.go b/internal/binary/binary.go
+index 7d509d5..3f20fa8 100644
+--- a/internal/binary/binary.go
++++ b/internal/binary/binary.go
+@@ -250,16 +250,18 @@ func toBinmanDef(def BinaryDef) binman.BinaryDef {
+ 	}
+ }
+ 
+-const (
++// The install paths are variables only for tests (see package seams).
++var (
+ 	// DefaultInstallDir is the default directory for production binaries.
+ 	DefaultInstallDir = "/usr/local/bin"
+ 	// DnstmPath is where dnstm is installed. Units refer to this path, so
+ 	// installs and self-updates write here whatever binary is running.
+ 	DnstmPath = DefaultInstallDir + "/dnstm"
+-	// DefaultTestBinDir is the default directory for test binaries.
+-	DefaultTestBinDir = "tests/.testbin"
+ )
+ 
++// DefaultTestBinDir is the default directory for test binaries.
++const DefaultTestBinDir = "tests/.testbin"
++
+ // Manager handles binary resolution and downloading.
+ type Manager struct {
+ 	bm *binman.Manager
+@@ -275,7 +277,7 @@ func NewManager(binDir string) *Manager {
+ // NewDefaultManager creates a binary manager that auto-detects the environment.
+ // In test mode, uses tests/.testbin. In production, uses /usr/local/bin.
+ func NewDefaultManager() *Manager {
+-	if isTestEnvironment() {
++	if isTestEnvironment() && !fakeRoot {
+ 		return NewManager(getTestBinDir())
+ 	}
+ 	return NewManager(DefaultInstallDir)
+@@ -325,6 +327,9 @@ func (m *Manager) EnsureInstalled(binType BinaryType) (string, error) {
+ 		return "", fmt.Errorf("binary %s not supported on %s", binType, Platform())
+ 	}
+ 
++	if fakeRoot && !m.bm.IsInstalled(bd) {
++		return m.InstalledPath(binType), fakeDownload(binType, bd.PinnedVersion)
++	}
+ 	path, err := m.bm.EnsureInstalled(bd, nil)
+ 	if err != nil {
+ 		return "", fmt.Errorf("failed to install %s: %w", binType, err)
+@@ -345,6 +350,9 @@ func (m *Manager) DownloadVersion(binType BinaryType, version string) error {
+ 		return fmt.Errorf("binary %s not supported on %s", binType, Platform())
+ 	}
+ 
++	if fakeRoot {
++		return fakeDownload(binType, version)
++	}
+ 	return m.bm.Download(bd, version, nil)
+ }
+ 
+diff --git a/internal/binary/seams.go b/internal/binary/seams.go
+new file mode 100644
+index 0000000..cf945fc
+--- /dev/null
++++ b/internal/binary/seams.go
+@@ -0,0 +1,27 @@
++package binary
++
++import (
++	"fmt"
++
++	"github.com/net2share/dnstm/internal/seams"
++)
++
++// fakeRoot is set while a test runs on a root of its own: the binaries are
++// the ones in its DefaultInstallDir, and nothing is downloaded.
++var fakeRoot bool
++
++// DownloadHook, set by tests, replaces downloads on a test's own root. It
++// puts the binary at InstalledPath.
++var DownloadHook func(binType BinaryType, version string) error
++
++func fakeDownload(binType BinaryType, version string) error {
++	if DownloadHook == nil {
++		return fmt.Errorf("test: no DownloadHook for %s %s", binType, version)
++	}
++	return DownloadHook(binType, version)
++}
++
++func init() {
++	seams.Paths(&DefaultInstallDir, &DnstmPath)
++	seams.OnRoot(func(root string) { fakeRoot = root != "/" })
++}
+diff --git a/internal/config/config.go b/internal/config/config.go
+index 279f166..c9d9a82 100644
+--- a/internal/config/config.go
++++ b/internal/config/config.go
+@@ -13,12 +13,13 @@ import (
+ 	"strings"
+ 
+ 	"github.com/net2share/dnstm/internal/fsutil"
++	"github.com/net2share/dnstm/internal/syscmd"
+ )
+ 
+-const (
+-	ConfigDir  = "/etc/dnstm"
+-	ConfigFile = "config.json"
+-)
++// ConfigDir is a variable only for tests (see package seams).
++var ConfigDir = "/etc/dnstm"
++
++const ConfigFile = "config.json"
+ 
+ // TunnelsDir holds one key-material directory per tunnel. It is a variable so
+ // tests can point it at a temporary directory.
+@@ -137,8 +138,8 @@ const configGroup = "dnstm"
+ // when dnstm runs as root and the group exists, by the dnstm group.
+ func WriteConfigFile(path string, data []byte) error {
+ 	gid := -1
+-	if os.Geteuid() == 0 {
+-		g, err := user.LookupGroup(configGroup)
++	if syscmd.Geteuid() == 0 {
++		g, err := syscmd.LookupGroup(configGroup)
+ 		var missing user.UnknownGroupError
+ 		switch {
+ 		case err == nil:
+diff --git a/internal/config/defaults.go b/internal/config/defaults.go
+index 451f825..506d55c 100644
+--- a/internal/config/defaults.go
++++ b/internal/config/defaults.go
+@@ -154,6 +154,9 @@ func allocatePort(usedPorts map[int]bool) int {
+ 
+ // IsPortFree checks if a port is free on the system (both TCP and UDP on 127.0.0.1).
+ func IsPortFree(port int) bool {
++	if PortFreeHook != nil {
++		return PortFreeHook(port)
++	}
+ 	addr := fmt.Sprintf("127.0.0.1:%d", port)
+ 	ln, err := net.Listen("tcp", addr)
+ 	if err != nil {
+diff --git a/internal/config/seams.go b/internal/config/seams.go
+new file mode 100644
+index 0000000..24dd7e3
+--- /dev/null
++++ b/internal/config/seams.go
+@@ -0,0 +1,22 @@
++package config
++
++import (
++	"path/filepath"
++
++	"github.com/net2share/dnstm/internal/seams"
++)
++
++// PortFreeHook, set by tests, replaces IsPortFree.
++var PortFreeHook func(port int) bool
++
++func init() {
++	seams.Paths(&ConfigDir, &TunnelsDir, &LockPath)
++	for t, info := range BackendTypeRegistry {
++		if real := info.Binary; real != "" {
++			seams.OnRoot(func(root string) {
++				info.Binary = filepath.Join(root, real)
++				BackendTypeRegistry[t] = info
++			})
++		}
++	}
++}
+diff --git a/internal/fsutil/seams.go b/internal/fsutil/seams.go
+new file mode 100644
+index 0000000..db5089e
+--- /dev/null
++++ b/internal/fsutil/seams.go
+@@ -0,0 +1,22 @@
++package fsutil
++
++import "os"
++
++// ChownHook, set by tests, gets the ownership a file at path would be
++// given.
++var ChownHook func(path string, uid, gid int) error
++
++func chown(f *os.File, path string, uid, gid int) error {
++	if ChownHook != nil {
++		return ChownHook(path, uid, gid)
++	}
++	return f.Chown(uid, gid)
++}
++
++// Lchown is os.Lchown.
++func Lchown(path string, uid, gid int) error {
++	if ChownHook != nil {
++		return ChownHook(path, uid, gid)
++	}
++	return os.Lchown(path, uid, gid)
++}
+diff --git a/internal/fsutil/write.go b/internal/fsutil/write.go
+index 07d6c3a..f4610ec 100644
+--- a/internal/fsutil/write.go
++++ b/internal/fsutil/write.go
+@@ -31,7 +31,7 @@ func WriteFileAtomicOwned(path string, data []byte, perm os.FileMode, uid, gid i
+ 		return err
+ 	}
+ 	if uid != -1 || gid != -1 {
+-		if err := tmp.Chown(uid, gid); err != nil {
++		if err := chown(tmp, path, uid, gid); err != nil {
+ 			tmp.Close()
+ 			return err
+ 		}
+diff --git a/internal/handlers/context.go b/internal/handlers/context.go
+index 13d4c9a..0df3e1e 100644
+--- a/internal/handlers/context.go
++++ b/internal/handlers/context.go
+@@ -67,6 +67,9 @@ func GeneratePassword() string {
+ 
+ // GetDefaultSSHAddress returns the default SSH server address.
+ func GetDefaultSSHAddress() string {
++	if SSHPortHook != nil {
++		return "127.0.0.1:" + SSHPortHook()
++	}
+ 	return "127.0.0.1:" + osdetect.DetectSSHPort()
+ }
+ 
+diff --git a/internal/handlers/seams.go b/internal/handlers/seams.go
+new file mode 100644
+index 0000000..565fbe9
+--- /dev/null
++++ b/internal/handlers/seams.go
+@@ -0,0 +1,20 @@
++package handlers
++
++import (
++	"time"
++
++	"github.com/net2share/dnstm/internal/seams"
++)
++
++func init() { seams.Paths(&installPath, &upgradeStatePath, &renamePlanPath) }
++
++// SSHPortHook, set by tests, replaces the look at sshd's configuration.
++var SSHPortHook func() string
++
++// SetHealthCheckDelay lets tests shorten the wait of checkRunning. The
++// returned func restores it.
++func SetHealthCheckDelay(d time.Duration) (restore func()) {
++	prev := healthCheckDelay
++	healthCheckDelay = d
++	return func() { healthCheckDelay = prev }
++}
+diff --git a/internal/handlers/system_install.go b/internal/handlers/system_install.go
+index 0a6d130..3006314 100644
+--- a/internal/handlers/system_install.go
++++ b/internal/handlers/system_install.go
+@@ -20,7 +20,7 @@ import (
+ 	"github.com/net2share/dnstm/internal/updater"
+ )
+ 
+-const installPath = binary.DnstmPath
++var installPath = binary.DnstmPath
+ 
+ func init() {
+ 	actions.SetSystemHandler(actions.ActionInstall, HandleInstall)
+diff --git a/internal/handlers/upgrade.go b/internal/handlers/upgrade.go
+index 9558849..5ecba55 100644
+--- a/internal/handlers/upgrade.go
++++ b/internal/handlers/upgrade.go
+@@ -20,6 +20,7 @@ import (
+ 	"github.com/net2share/dnstm/internal/proxy"
+ 	"github.com/net2share/dnstm/internal/router"
+ 	"github.com/net2share/dnstm/internal/service"
++	"github.com/net2share/dnstm/internal/syscmd"
+ 	"github.com/net2share/dnstm/internal/system"
+ 	"github.com/net2share/dnstm/internal/transport"
+ 	"github.com/net2share/dnstm/internal/updater"
+@@ -155,7 +156,7 @@ type upgradeState struct {
+ // while steps run; RaiseHeldSignal delivers one afterwards. It warns when a
+ // newer dnstm has run steps this one does not have, whatever binary this is.
+ func RunPendingUpgrades(out UpgradeOutput) error {
+-	if os.Geteuid() != 0 || !config.ConfigExists() {
++	if syscmd.Geteuid() != 0 || !config.ConfigExists() {
+ 		return nil
+ 	}
+ 	// Checked before the lock, so commands run while the menu changes
+diff --git a/internal/installer/seams.go b/internal/installer/seams.go
+new file mode 100644
+index 0000000..17784f1
+--- /dev/null
++++ b/internal/installer/seams.go
+@@ -0,0 +1,9 @@
++package installer
++
++import "github.com/net2share/dnstm/internal/seams"
++
++func init() {
++	for i := range transportBinaries {
++		seams.Paths(&transportBinaries[i])
++	}
++}
+diff --git a/internal/network/firewall.go b/internal/network/firewall.go
+index ca3e219..c5d888a 100644
+--- a/internal/network/firewall.go
++++ b/internal/network/firewall.go
+@@ -34,21 +34,21 @@ func DetectFirewall() FirewallType {
+ 	if ufwActive() {
+ 		return FirewallUFW
+ 	}
+-	if _, err := exec.LookPath("iptables"); err == nil {
++	if _, err := syscmd.LookPath("iptables"); err == nil {
+ 		return FirewallIptables
+ 	}
+ 	return FirewallNone
+ }
+ 
+ func firewalldActive() bool {
+-	if _, err := exec.LookPath("firewall-cmd"); err != nil {
++	if _, err := syscmd.LookPath("firewall-cmd"); err != nil {
+ 		return false
+ 	}
+ 	return syscmd.Command("systemctl", "is-active", "--quiet", "firewalld").Run() == nil
+ }
+ 
+ func ufwInstalled() bool {
+-	_, err := exec.LookPath("ufw")
++	_, err := syscmd.LookPath("ufw")
+ 	return err == nil
+ }
+ 
+@@ -103,7 +103,7 @@ func RemovePort53Rules() (unmarked []string, err error) {
+ 		kept, err := removeFirewalld()
+ 		unmarked = append(unmarked, kept...)
+ 		errs = append(errs, err)
+-	} else if _, err := exec.LookPath("firewall-offline-cmd"); err == nil {
++	} else if _, err := syscmd.LookPath("firewall-offline-cmd"); err == nil {
+ 		// Installed but stopped: it would open the ports when it starts.
+ 		for _, port := range markedFirewalld() {
+ 			errs = append(errs, run("firewall-offline-cmd", "--remove-port="+port))
+@@ -255,7 +255,7 @@ func removeFirewalld() (unmarked []string, err error) {
+ func unmarkedIptables() []string {
+ 	var cmds []string
+ 	for _, bin := range []string{"iptables", "ip6tables"} {
+-		if _, err := exec.LookPath(bin); err != nil {
++		if _, err := syscmd.LookPath(bin); err != nil {
+ 			continue
+ 		}
+ 		out, err := syscmd.Command(bin, append(lockWait, "-S", "INPUT")...).Output()
+@@ -270,7 +270,7 @@ func unmarkedIptables() []string {
+ 		}
+ 	}
+ 	if len(cmds) > 0 {
+-		if _, err := exec.LookPath("netfilter-persistent"); err == nil {
++		if _, err := syscmd.LookPath("netfilter-persistent"); err == nil {
+ 			cmds = append(cmds, "netfilter-persistent save")
+ 		} else if saved := filepath.Join(sysconfigDir, "iptables"); fileExists(saved) {
+ 			cmds = append(cmds, "iptables-save > "+saved)
+@@ -307,7 +307,7 @@ func iptablesPort53(add bool) error {
+ 	var errs []error
+ 	changed := false
+ 	for _, bin := range []string{"iptables", "ip6tables"} {
+-		if _, err := exec.LookPath(bin); err != nil {
++		if _, err := syscmd.LookPath(bin); err != nil {
+ 			continue
+ 		}
+ 		// IPv6 may be disabled (ipv6.disable=1) or unsupported in a
+@@ -387,7 +387,7 @@ var sysconfigDir = "/etc/sysconfig"
+ // persists them (netfilter-persistent or iptables-services); otherwise it
+ // does nothing.
+ func saveIptablesRules() error {
+-	if _, err := exec.LookPath("netfilter-persistent"); err == nil {
++	if _, err := syscmd.LookPath("netfilter-persistent"); err == nil {
+ 		return run("netfilter-persistent", "save")
+ 	}
+ 	var errs []error
+@@ -455,6 +455,9 @@ func ResolveListenAddress(addr string) string {
+ // pickExternalIP from the addresses of the interfaces that are up. A cloud
+ // server behind 1:1 NAT has only private ones.
+ func GetExternalIP() (string, error) {
++	if ExternalIPHook != nil {
++		return ExternalIPHook()
++	}
+ 	ifaces, err := net.Interfaces()
+ 	if err != nil {
+ 		return "", fmt.Errorf("failed to get interfaces: %w", err)
+@@ -548,6 +551,9 @@ func pickExternalIP(addrs []ifaceAddr, defaultIface string) net.IP {
+ // which has no hardware address. Otherwise it may be a VPN's, or a bridge's
+ // such as Docker's, while the server waits for its own address.
+ func ExternalIPIsUplink() bool {
++	if IsUplinkHook != nil {
++		return IsUplinkHook()
++	}
+ 	s, err := GetExternalIP()
+ 	if err != nil {
+ 		return false
+@@ -571,7 +577,7 @@ func ExternalIPIsUplink() bool {
+ // default route with the lowest metric, or "" if there is none (or it is a
+ // reject or blackhole route).
+ func defaultRouteIface() string {
+-	data, err := os.ReadFile("/proc/net/route")
++	data, err := os.ReadFile(routeTable)
+ 	if err != nil {
+ 		return ""
+ 	}
+@@ -610,6 +616,9 @@ func IsUDPPortAvailable(port int) bool {
+ // CheckUDPPort binds the UDP port on the external IP (on all addresses if
+ // there is none) and returns the bind error, if any.
+ func CheckUDPPort(port int) error {
++	if CheckUDPPortHook != nil {
++		return CheckUDPPortHook(port)
++	}
+ 	addr := fmt.Sprintf(":%d", port)
+ 	if externalIP, err := GetExternalIP(); err == nil {
+ 		addr = net.JoinHostPort(externalIP, fmt.Sprint(port))
+@@ -624,6 +633,9 @@ func CheckUDPPort(port int) error {
+ // WaitForPortAvailable waits for a UDP port to become available.
+ // Returns true if port becomes available within timeout, false otherwise.
+ func WaitForPortAvailable(port int, timeout time.Duration) bool {
++	if CheckUDPPortHook != nil {
++		timeout = min(timeout, waitWithHook)
++	}
+ 	deadline := time.Now().Add(timeout)
+ 	for time.Now().Before(deadline) {
+ 		if IsUDPPortAvailable(port) {
+diff --git a/internal/network/firewall_test.go b/internal/network/firewall_test.go
+index d23809d..a905814 100644
+--- a/internal/network/firewall_test.go
++++ b/internal/network/firewall_test.go
+@@ -9,6 +9,7 @@ import (
+ 	"time"
+ 
+ 	"github.com/net2share/dnstm/internal/golden"
++	"github.com/net2share/dnstm/internal/syscmd"
+ )
+ 
+ // fakeIptables keeps one rule per line in $FAKE_DIR/<name>.rules. It uses
+@@ -95,9 +96,10 @@ func fakeHost(t *testing.T, cmds map[string]string) string {
+ 			t.Fatal(err)
+ 		}
+ 	}
++	syscmd.CommandHook = syscmd.Real
+ 	prev, prevMarks := sysconfigDir, firewalldMarks
+ 	sysconfigDir, firewalldMarks = filepath.Join(dir, "sysconfig"), filepath.Join(dir, "firewalld-ports")
+-	t.Cleanup(func() { sysconfigDir, firewalldMarks = prev, prevMarks })
++	t.Cleanup(func() { sysconfigDir, firewalldMarks, syscmd.CommandHook = prev, prevMarks, nil })
+ 	return dir
+ }
+ 
+diff --git a/internal/network/seams.go b/internal/network/seams.go
+new file mode 100644
+index 0000000..8071680
+--- /dev/null
++++ b/internal/network/seams.go
+@@ -0,0 +1,22 @@
++package network
++
++import (
++	"time"
++
++	"github.com/net2share/dnstm/internal/seams"
++)
++
++// Set by tests, these replace the functions they are named after.
++var (
++	ExternalIPHook   func() (string, error)
++	IsUplinkHook     func() bool
++	CheckUDPPortHook func(port int) error
++)
++
++// waitWithHook is how long WaitForPortAvailable waits with a CheckUDPPortHook.
++const waitWithHook = 200 * time.Millisecond
++
++// routeTable is where defaultRouteIface looks.
++var routeTable = "/proc/net/route"
++
++func init() { seams.Paths(&firewalldMarks, &sysconfigDir, &routeTable) }
+diff --git a/internal/proxy/microsocks.go b/internal/proxy/microsocks.go
+index 7c61d73..ea70a9c 100644
+--- a/internal/proxy/microsocks.go
++++ b/internal/proxy/microsocks.go
+@@ -13,10 +13,9 @@ import (
+ 
+ // microsocks served the socks backend before the built-in proxy. These
+ // remove it from servers set up by older versions of dnstm.
+-const (
+-	microsocksService = "microsocks"
+-	microsocksBinary  = "/usr/local/bin/microsocks"
+-)
++const microsocksService = "microsocks"
++
++var microsocksBinary = "/usr/local/bin/microsocks"
+ 
+ // MicrosocksInstalled reports whether the microsocks unit exists.
+ func MicrosocksInstalled() bool {
+diff --git a/internal/proxy/seams.go b/internal/proxy/seams.go
+new file mode 100644
+index 0000000..70279a6
+--- /dev/null
++++ b/internal/proxy/seams.go
+@@ -0,0 +1,13 @@
++package proxy
++
++import "github.com/net2share/dnstm/internal/seams"
++
++// FindPortHook, set by tests, replaces FindAvailablePort.
++var FindPortHook func() (int, error)
++
++func init() {
++	seams.Paths(&microsocksBinary)
++	for i := range socketTables {
++		seams.Paths(&socketTables[i])
++	}
++}
+diff --git a/internal/proxy/socks.go b/internal/proxy/socks.go
+index 99bd2cd..ac72ae1 100644
+--- a/internal/proxy/socks.go
++++ b/internal/proxy/socks.go
+@@ -75,6 +75,9 @@ func Remove() error {
+ 
+ // FindAvailablePort finds a free loopback TCP port in 10000-59999.
+ func FindAvailablePort() (int, error) {
++	if FindPortHook != nil {
++		return FindPortHook()
++	}
+ 	for range 100 {
+ 		port := 10000 + rand.IntN(50000)
+ 		if l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
+diff --git a/internal/router/moved.go b/internal/router/moved.go
+index bd0e5c6..79141a5 100644
+--- a/internal/router/moved.go
++++ b/internal/router/moved.go
+@@ -99,6 +99,9 @@ func unitAddress(unit string) (netip.Addr, bool) {
+ // addressGone reports whether the server cannot listen on addr because it
+ // does not have it. Trying it also gets net.ipv4.ip_nonlocal_bind right.
+ func addressGone(addr netip.Addr) bool {
++	if AddressGoneHook != nil {
++		return AddressGoneHook(addr)
++	}
+ 	conn, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.AddrPortFrom(addr, 0)))
+ 	if err == nil {
+ 		conn.Close()
+diff --git a/internal/router/seams.go b/internal/router/seams.go
+new file mode 100644
+index 0000000..1e28c73
+--- /dev/null
++++ b/internal/router/seams.go
+@@ -0,0 +1,6 @@
++package router
++
++import "net/netip"
++
++// AddressGoneHook, set by tests, replaces addressGone.
++var AddressGoneHook func(addr netip.Addr) bool
+diff --git a/internal/seams/seams.go b/internal/seams/seams.go
+new file mode 100644
+index 0000000..3553be7
+--- /dev/null
++++ b/internal/seams/seams.go
+@@ -0,0 +1,30 @@
++// Package seams lets a test run dnstm against a temporary directory instead
++// of the server it runs on. Nothing else uses it: without SetRoot, every path
++// keeps its value.
++//
++// The hooks for commands, users, ports and addresses are in the seams.go of
++// syscmd, fsutil, config, network, router, proxy and binary.
++package seams
++
++import "path/filepath"
++
++var apply []func(root string)
++
++// Paths registers absolute paths for SetRoot. Call it from init, when they
++// have their real values.
++func Paths(paths ...*string) {
++	for _, p := range paths {
++		real := *p
++		OnRoot(func(root string) { *p = filepath.Join(root, real) })
++	}
++}
++
++// OnRoot registers what else has to change with the root.
++func OnRoot(f func(root string)) { apply = append(apply, f) }
++
++// SetRoot moves every registered path under root; "/" restores them.
++func SetRoot(root string) {
++	for _, f := range apply {
++		f(root)
++	}
++}
+diff --git a/internal/service/seams.go b/internal/service/seams.go
+new file mode 100644
+index 0000000..b07bcb4
+--- /dev/null
++++ b/internal/service/seams.go
+@@ -0,0 +1,5 @@
++package service
++
++import "github.com/net2share/dnstm/internal/seams"
++
++func init() { seams.Paths(&UnitDir) }
+diff --git a/internal/service/systemd.go b/internal/service/systemd.go
+index a5f40f9..978d5cf 100644
+--- a/internal/service/systemd.go
++++ b/internal/service/systemd.go
+@@ -41,8 +41,9 @@ func GetServicePath(serviceName string) string {
+ // exited (RestartSec=).
+ const RestartDelay = 5 * time.Second
+ 
+-// UnitDir is where dnstm writes its systemd unit files.
+-const UnitDir = "/etc/systemd/system"
++// UnitDir is where dnstm writes its systemd unit files. It is a variable only
++// for tests (see package seams).
++var UnitDir = "/etc/systemd/system"
+ 
+ // InstalledServices returns the names (without ".service") of unit files in
+ // UnitDir whose name starts with prefix.
+diff --git a/internal/syscmd/seams.go b/internal/syscmd/seams.go
+new file mode 100644
+index 0000000..ec1e8bf
+--- /dev/null
++++ b/internal/syscmd/seams.go
+@@ -0,0 +1,56 @@
++package syscmd
++
++import (
++	"fmt"
++	"os"
++	"os/exec"
++	"os/user"
++)
++
++// Set by tests, these replace the functions they are named after.
++var (
++	CommandHook     func(name string, args ...string) *exec.Cmd
++	LookPathHook    func(name string) (string, error)
++	LookupUserHook  func(name string) (*user.User, error)
++	LookupGroupHook func(name string) (*user.Group, error)
++	GeteuidHook     func() int
++)
++
++// refused returns a command that fails to start: a test that forgets
++// CommandHook must not change the machine it runs on.
++func refused(name string, args ...string) *exec.Cmd {
++	return &exec.Cmd{Path: name, Args: append([]string{name}, args...),
++		Err: fmt.Errorf("test ran %q without a syscmd.CommandHook", append([]string{name}, args...))}
++}
++
++// LookPath is exec.LookPath.
++func LookPath(name string) (string, error) {
++	if LookPathHook != nil {
++		return LookPathHook(name)
++	}
++	return exec.LookPath(name)
++}
++
++// LookupUser is user.Lookup.
++func LookupUser(name string) (*user.User, error) {
++	if LookupUserHook != nil {
++		return LookupUserHook(name)
++	}
++	return user.Lookup(name)
++}
++
++// LookupGroup is user.LookupGroup.
++func LookupGroup(name string) (*user.Group, error) {
++	if LookupGroupHook != nil {
++		return LookupGroupHook(name)
++	}
++	return user.LookupGroup(name)
++}
++
++// Geteuid is os.Geteuid.
++func Geteuid() int {
++	if GeteuidHook != nil {
++		return GeteuidHook()
++	}
++	return os.Geteuid()
++}
+diff --git a/internal/syscmd/syscmd.go b/internal/syscmd/syscmd.go
+index 435c784..ec6270a 100644
+--- a/internal/syscmd/syscmd.go
++++ b/internal/syscmd/syscmd.go
+@@ -5,6 +5,7 @@ package syscmd
+ import (
+ 	"os/exec"
+ 	"syscall"
++	"testing"
+ )
+ 
+ // Command returns a command that runs in its own process group. Signals the
+@@ -14,6 +15,17 @@ import (
+ // commands whose output is captured: a background process group cannot read
+ // from the terminal.
+ func Command(name string, args ...string) *exec.Cmd {
++	if CommandHook != nil {
++		return CommandHook(name, args...)
++	}
++	if testing.Testing() {
++		return refused(name, args...)
++	}
++	return Real(name, args...)
++}
++
++// Real is Command without the hook of tests.
++func Real(name string, args ...string) *exec.Cmd {
+ 	cmd := exec.Command(name, args...)
+ 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+ 	return cmd
+diff --git a/internal/syscmd/syscmd_test.go b/internal/syscmd/syscmd_test.go
+index dd2959f..be54ba7 100644
+--- a/internal/syscmd/syscmd_test.go
++++ b/internal/syscmd/syscmd_test.go
+@@ -9,7 +9,7 @@ import (
+ )
+ 
+ func TestCommandRunsInOwnProcessGroup(t *testing.T) {
+-	out, err := Command("sh", "-c", "ps -o pgid= -p $$").Output()
++	out, err := Real("sh", "-c", "ps -o pgid= -p $$").Output()
+ 	if err != nil {
+ 		t.Skipf("ps unavailable: %v", err)
+ 	}
+diff --git a/internal/system/user.go b/internal/system/user.go
+index d5a4776..739859d 100644
+--- a/internal/system/user.go
++++ b/internal/system/user.go
+@@ -4,14 +4,13 @@ import (
+ 	"errors"
+ 	"fmt"
+ 	"io/fs"
+-	"os"
+ 	"os/exec"
+-	"os/user"
+ 	"path/filepath"
+ 	"strconv"
+ 	"strings"
+ 	"syscall"
+ 
++	"github.com/net2share/dnstm/internal/fsutil"
+ 	"github.com/net2share/dnstm/internal/syscmd"
+ )
+ 
+@@ -22,11 +21,11 @@ const (
+ 
+ // CreateSystemUser creates a system user with no home directory and nologin shell.
+ func CreateSystemUser(username string) error {
+-	if _, err := user.Lookup(username); err == nil {
++	if _, err := syscmd.LookupUser(username); err == nil {
+ 		return nil
+ 	}
+ 
+-	_, err := user.LookupGroup(username)
++	_, err := syscmd.LookupGroup(username)
+ 	cmd := syscmd.Command("useradd", useraddArgs(username, err == nil)...)
+ 
+ 	if output, err := cmd.CombinedOutput(); err != nil {
+@@ -58,7 +57,7 @@ func useraddArgs(username string, groupExists bool) []string {
+ // and false, false if there was nothing to do: no dnstm user, or the group
+ // is its primary group already.
+ func RepairDnstmGroup(root string) (repaired, created bool, err error) {
+-	u, err := user.Lookup(DnstmUser)
++	u, err := syscmd.LookupUser(DnstmUser)
+ 	if err != nil {
+ 		return false, false, nil
+ 	}
+@@ -85,7 +84,7 @@ func RepairDnstmGroup(root string) (repaired, created bool, err error) {
+ 	uid, _ := strconv.Atoi(u.Uid)
+ 	oldGid, _ := strconv.Atoi(u.Gid)
+ 	newGid, _ := strconv.Atoi(gid)
+-	if err := regroup(root, uid, oldGid, newGid, os.Lchown); err != nil {
++	if err := regroup(root, uid, oldGid, newGid, fsutil.Lchown); err != nil {
+ 		return false, false, err
+ 	}
+ 	if err := run("usermod", "-g", DnstmUser, DnstmUser); err != nil {
+@@ -148,7 +147,7 @@ func regroup(root string, uid, oldGid, newGid int, chown func(string, int, int)
+ 
+ // UserExists checks if a system user exists.
+ func UserExists(username string) bool {
+-	_, err := user.Lookup(username)
++	_, err := syscmd.LookupUser(username)
+ 	return err == nil
+ }
+ 
+@@ -157,11 +156,11 @@ func UserExists(username string) bool {
+ // group has other members or is another user's primary group. userdel does
+ // the same only when USERGROUPS_ENAB is yes.
+ func RemoveSystemUser(username string) error {
+-	u, err := user.Lookup(username)
++	u, err := syscmd.LookupUser(username)
+ 	if err != nil {
+ 		return nil
+ 	}
+-	g, err := user.LookupGroup(username)
++	g, err := syscmd.LookupGroup(username)
+ 	ownGroup := err == nil && g.Gid == u.Gid
+ 	if err := run("userdel", username); err != nil {
+ 		return err
+@@ -220,7 +219,7 @@ func RemoveDnstmUser() error {
+ 
+ // DnstmIDs returns the dnstm user's uid and primary gid.
+ func DnstmIDs() (uid, gid int, err error) {
+-	u, err := user.Lookup(DnstmUser)
++	u, err := syscmd.LookupUser(DnstmUser)
+ 	if err != nil {
+ 		return 0, 0, fmt.Errorf("user %s not found: %w", DnstmUser, err)
+ 	}
+@@ -260,11 +259,11 @@ func CheckDnstmUserCanRead(path string, hidden []string) error {
+ 	if err := checkNotHidden(path, hidden); err != nil {
+ 		return err
+ 	}
+-	runuser, err := exec.LookPath("runuser")
++	runuser, err := syscmd.LookPath("runuser")
+ 	if err != nil {
+ 		return nil
+ 	}
+-	head, err := exec.LookPath("head")
++	head, err := syscmd.LookPath("head")
+ 	if err != nil {
+ 		return nil
+ 	}
+diff --git a/internal/testserver/run.go b/internal/testserver/run.go
+new file mode 100644
+index 0000000..2d82c03
+--- /dev/null
++++ b/internal/testserver/run.go
+@@ -0,0 +1,53 @@
++package testserver
++
++import (
++	"fmt"
++	"strings"
++
++	"github.com/net2share/dnstm/internal/actions"
++	"github.com/net2share/dnstm/internal/notice"
++)
++
++// Run runs a handler as the command line does, with flag values and
++// arguments, and returns what it printed.
++func (s *Server) Run(handler actions.Handler, values map[string]any, args ...string) (*Output, error) {
++	out := &Output{}
++	given := make(map[string]bool)
++	for name := range values {
++		given[name] = true
++	}
++	defer notice.SetWarner(out.Warning)()
++	err := handler(&actions.Context{Args: args, Values: values, Given: given, Output: out})
++	return out, err
++}
++
++// Output records what a handler prints.
++type Output struct {
++	Lines    []string
++	Warnings []string
++}
++
++func (o *Output) add(text string) { o.Lines = append(o.Lines, strings.Split(text, "\n")...) }
++
++func (o *Output) Printf(format string, args ...any) { o.add(fmt.Sprintf(format, args...)) }
++func (o *Output) Println(args ...any)               { o.add(fmt.Sprint(args...)) }
++func (o *Output) Info(msg string)                   { o.add(msg) }
++func (o *Output) Success(msg string)                { o.add(msg) }
++func (o *Output) Warning(msg string)                { o.Warnings = append(o.Warnings, msg) }
++func (o *Output) Error(msg string)                  { o.add("error: " + msg) }
++func (o *Output) Status(msg string)                 { o.add(msg) }
++func (o *Output) Step(_, _ int, msg string)         { o.add(msg) }
++func (o *Output) Box(title string, lines []string)  { o.add(title); o.add(strings.Join(lines, "\n")) }
++func (o *Output) KV(key, value string) string       { return key + ": " + value }
++func (o *Output) Separator(int)                     {}
++func (o *Output) BeginProgress(title string)        { o.add(title) }
++func (o *Output) EndProgress()                      {}
++func (o *Output) DismissProgress()                  {}
++
++func (o *Output) ShowInfo(cfg actions.InfoConfig) error {
++	o.add(cfg.Title)
++	for _, section := range cfg.Sections {
++		o.add(fmt.Sprintf("%+v", section))
++	}
++	return nil
++}
+diff --git a/internal/testserver/server.go b/internal/testserver/server.go
+new file mode 100644
+index 0000000..3c76629
+--- /dev/null
++++ b/internal/testserver/server.go
+@@ -0,0 +1,281 @@
++// Package testserver simulates a server for tests: dnstm's handlers run
++// against a temporary directory and a pretend systemd, as a normal user,
++// without network, and touch nothing else on the machine.
++package testserver
++
++import (
++	"fmt"
++	"net/netip"
++	"os"
++	"os/exec"
++	"os/user"
++	"path/filepath"
++	"strconv"
++	"strings"
++	"testing"
++
++	"github.com/net2share/dnstm/internal/binary"
++	"github.com/net2share/dnstm/internal/config"
++	"github.com/net2share/dnstm/internal/fsutil"
++	"github.com/net2share/dnstm/internal/handlers"
++	"github.com/net2share/dnstm/internal/network"
++	"github.com/net2share/dnstm/internal/proxy"
++	"github.com/net2share/dnstm/internal/router"
++	"github.com/net2share/dnstm/internal/seams"
++	"github.com/net2share/dnstm/internal/service"
++	"github.com/net2share/dnstm/internal/syscmd"
++)
++
++// IP is the server's address.
++const IP = "203.0.113.10"
++
++// Unit is what systemd knows about a unit.
++type Unit struct{ Running, Enabled bool }
++
++// Owner is what a file or directory was given to.
++type Owner struct{ UID, GID int }
++
++// Command pretends to run a program: it returns what the program prints and
++// its exit code.
++type Command func(args ...string) (out string, code int)
++
++// Server is the simulated server. A test may change its fields at any time.
++type Server struct {
++	Root string
++	// Units holds the units that were started or enabled, by name without
++	// ".service".
++	Units map[string]Unit
++	// Users maps the system users to their uid, which is also the gid of
++	// the group of the same name.
++	Users map[string]int
++	// Owners holds the ownership the server's files would have, by path
++	// without Root. A directory's covers what was in it at that time.
++	Owners map[string]Owner
++	// Commands holds the programs there are, by name. Running another one
++	// fails the test.
++	Commands map[string]Command
++	// Calls lists the commands run, with Root removed.
++	Calls []string
++	// UsedPorts holds the UDP ports that other programs hold.
++	UsedPorts map[int]bool
++
++	t testing.TB
++}
++
++// New starts a server with the dnstm user and every binary, but no config.
++// Only one can exist at a time, so its test must not be parallel.
++func New(t testing.TB) *Server {
++	s := &Server{
++		Root: t.TempDir(), Units: map[string]Unit{}, Users: map[string]int{"dnstm": 990},
++		Owners: map[string]Owner{}, UsedPorts: map[int]bool{}, t: t,
++	}
++	s.Commands = map[string]Command{
++		"systemctl": s.systemctl, "chown": s.chown, "chmod": s.chmod, "getent": s.getent, "useradd": s.useradd,
++	}
++
++	seams.SetRoot(s.Root)
++	syscmd.CommandHook = s.command
++	syscmd.LookPathHook = s.lookPath
++	syscmd.LookupUserHook = s.lookupUser
++	syscmd.LookupGroupHook = s.lookupGroup
++	syscmd.GeteuidHook = func() int { return 0 }
++	fsutil.ChownHook = func(path string, uid, gid int) error { s.own(path, uid, gid); return nil }
++	network.ExternalIPHook = func() (string, error) { return IP, nil }
++	network.IsUplinkHook = func() bool { return true }
++	network.CheckUDPPortHook = func(port int) error {
++		if s.UsedPorts[port] {
++			return fmt.Errorf("UDP port %d is in use", port)
++		}
++		return nil
++	}
++	config.PortFreeHook = func(port int) bool { return !s.UsedPorts[port] }
++	proxy.FindPortHook = func() (int, error) { return 10800, nil }
++	router.AddressGoneHook = func(addr netip.Addr) bool { return addr.String() != IP && !addr.IsLoopback() }
++	handlers.SSHPortHook = func() string { return "22" }
++	restoreDelay := handlers.SetHealthCheckDelay(0)
++	t.Cleanup(func() {
++		restoreDelay()
++		handlers.SSHPortHook = nil
++		router.AddressGoneHook = nil
++		proxy.FindPortHook = nil
++		config.PortFreeHook = nil
++		network.CheckUDPPortHook, network.IsUplinkHook, network.ExternalIPHook = nil, nil, nil
++		fsutil.ChownHook = nil
++		syscmd.GeteuidHook, syscmd.LookupGroupHook, syscmd.LookupUserHook = nil, nil, nil
++		syscmd.LookPathHook, syscmd.CommandHook = nil, nil
++		seams.SetRoot("/")
++	})
++
++	for _, dir := range []string{service.UnitDir, filepath.Dir(config.LockPath), binary.DefaultInstallDir} {
++		if err := os.MkdirAll(dir, 0755); err != nil {
++			t.Fatal(err)
++		}
++	}
++	s.AddBinary("dnstm")
++	for _, def := range binary.ServerBinaries() {
++		t.Setenv(def.EnvVar, "") // would replace the server's own
++		s.AddBinary(string(def.Type))
++	}
++	return s
++}
++
++// AddBinary puts an empty program in the install directory.
++func (s *Server) AddBinary(name string) {
++	s.t.Helper()
++	if err := os.WriteFile(filepath.Join(binary.DefaultInstallDir, name), []byte("#!/bin/false\n"), 0755); err != nil {
++		s.t.Fatal(err)
++	}
++}
++
++// Path returns where the server's file path really is.
++func (s *Server) Path(path string) string { return filepath.Join(s.Root, path) }
++
++// ReadFile returns the server's file path, with Root removed from its text.
++func (s *Server) ReadFile(path string) string {
++	s.t.Helper()
++	data, err := os.ReadFile(s.Path(path))
++	if err != nil {
++		s.t.Fatal(err)
++	}
++	return s.strip(string(data))
++}
++
++// Unit returns the text of a unit file.
++func (s *Server) Unit(name string) string {
++	s.t.Helper()
++	return s.ReadFile("/etc/systemd/system/" + name + ".service")
++}
++
++// strip turns real paths into the server's.
++func (s *Server) strip(text string) string { return strings.ReplaceAll(text, s.Root, "") }
++
++// command returns a real command that prints and exits as the pretended one
++// did: exec.Cmd has no other way to give a result.
++func (s *Server) command(name string, args ...string) *exec.Cmd {
++	call := s.strip(strings.Join(append([]string{name}, args...), " "))
++	s.Calls = append(s.Calls, call)
++	run, ok := s.Commands[filepath.Base(name)]
++	if !ok {
++		s.t.Errorf("the test server has no command for: %s", call)
++		return &exec.Cmd{Path: name, Args: []string{name}, Err: &exec.Error{Name: name, Err: exec.ErrNotFound}}
++	}
++	out, code := run(args...)
++	return exec.Command("/bin/sh", "-c", `printf %s "$1"; exit "$2"`, "sh", out, strconv.Itoa(code))
++}
++
++func (s *Server) lookPath(name string) (string, error) {
++	if _, ok := s.Commands[name]; ok {
++		return "/usr/bin/" + name, nil
++	}
++	return "", &exec.Error{Name: name, Err: exec.ErrNotFound}
++}
++
++// systemctl knows the units by their files in UnitDir. It does not follow
++// dependencies between units (PartOf=, Wants=).
++func (s *Server) systemctl(args ...string) (string, int) {
++	switch args[0] {
++	case "daemon-reload":
++		return "", 0
++	case "show": // no property is set
++		return "\n", 0
++	}
++	name := strings.TrimSuffix(args[len(args)-1], ".service")
++	u, installed := s.Units[name], service.IsServiceInstalled(name)
++	switch args[0] {
++	case "is-active":
++		if u.Running {
++			return "active\n", 0
++		}
++		return "inactive\n", 3
++	case "is-enabled":
++		if u.Enabled {
++			return "enabled\n", 0
++		}
++		return "disabled\n", 1
++	}
++	if !installed && !u.Running {
++		return "Unit " + name + ".service not found.\n", 5
++	}
++	switch args[0] {
++	case "start", "restart":
++		u.Running = true
++	case "stop":
++		u.Running = false
++	case "enable":
++		u.Enabled = true
++	case "disable":
++		u.Enabled = false
++	case "reset-failed":
++	default:
++		s.t.Errorf("the test server's systemctl has no %q", args[0])
++		return "", 1
++	}
++	s.Units[name] = u
++	return "", 0
++}
++
++func (s *Server) own(path string, uid, gid int) { s.Owners[s.strip(path)] = Owner{uid, gid} }
++
++// chown knows "-R user:group path", with names or numbers.
++func (s *Server) chown(args ...string) (string, int) {
++	if len(args) != 3 || args[0] != "-R" {
++		s.t.Errorf("the test server's chown does not know %q", args)
++		return "", 1
++	}
++	u, g, _ := strings.Cut(args[1], ":")
++	s.own(args[2], s.id(u), s.id(g))
++	return "", 0
++}
++
++func (s *Server) id(name string) int {
++	if n, err := strconv.Atoi(name); err == nil {
++		return n
++	}
++	id, ok := s.Users[name]
++	if !ok {
++		s.t.Errorf("chown to unknown user or group %q", name)
++	}
++	return id
++}
++
++// chmod knows "mode path", for a path on this server.
++func (s *Server) chmod(args ...string) (string, int) {
++	mode, err := strconv.ParseUint(args[0], 8, 32)
++	if err != nil || len(args) != 2 || !strings.HasPrefix(args[1], s.Root+"/") {
++		s.t.Errorf("the test server's chmod does not know %q", args)
++		return "", 1
++	}
++	if err := os.Chmod(args[1], os.FileMode(mode)); err != nil {
++		return err.Error(), 1
++	}
++	return "", 0
++}
++
++func (s *Server) getent(args ...string) (string, int) {
++	id, ok := s.Users[args[len(args)-1]]
++	if !ok {
++		return "", 2
++	}
++	return fmt.Sprintf("%s:x:%d:\n", args[len(args)-1], id), 0
++}
++
++func (s *Server) useradd(args ...string) (string, int) {
++	s.Users[args[len(args)-1]] = 900 + len(s.Users)
++	return "", 0
++}
++
++func (s *Server) lookupUser(name string) (*user.User, error) {
++	id, ok := s.Users[name]
++	if !ok {
++		return nil, user.UnknownUserError(name)
++	}
++	return &user.User{Username: name, Uid: strconv.Itoa(id), Gid: strconv.Itoa(id)}, nil
++}
++
++func (s *Server) lookupGroup(name string) (*user.Group, error) {
++	id, ok := s.Users[name]
++	if !ok {
++		return nil, user.UnknownGroupError(name)
++	}
++	return &user.Group{Name: name, Gid: strconv.Itoa(id)}, nil
++}
+diff --git a/internal/testserver/server_test.go b/internal/testserver/server_test.go
+new file mode 100644
+index 0000000..4432f72
+--- /dev/null
++++ b/internal/testserver/server_test.go
+@@ -0,0 +1,173 @@
++package testserver
++
++import (
++	"os"
++	"slices"
++	"strings"
++	"testing"
++
++	"github.com/net2share/dnstm/internal/actions"
++	"github.com/net2share/dnstm/internal/binary"
++	"github.com/net2share/dnstm/internal/config"
++	"github.com/net2share/dnstm/internal/handlers"
++	"github.com/net2share/dnstm/internal/proxy"
++	"github.com/net2share/dnstm/internal/router"
++	"github.com/net2share/dnstm/internal/service"
++	"github.com/net2share/dnstm/internal/syscmd"
++	"github.com/net2share/dnstm/internal/transport"
++)
++
++func newWithDNSTT(t *testing.T) *Server {
++	t.Helper()
++	if err := transport.Available(config.TransportDNSTT); err != nil {
++		t.Skip(err)
++	}
++	return New(t)
++}
++
++// must runs a handler that has to succeed without a warning.
++func must(t *testing.T, s *Server, handler actions.Handler, values map[string]any, args ...string) *Output {
++	t.Helper()
++	out, err := s.Run(handler, values, args...)
++	if err != nil {
++		t.Fatalf("%v\noutput: %s\ncalls: %s", err, strings.Join(out.Lines, "\n"), strings.Join(s.Calls, "\n"))
++	}
++	if len(out.Warnings) > 0 {
++		t.Fatalf("warnings: %q", out.Warnings)
++	}
++	return out
++}
++
++func wantUnit(t *testing.T, s *Server, name string, want Unit) {
++	t.Helper()
++	if got := s.Units[name]; got != want {
++		t.Errorf("%s = %+v, want %+v", name, got, want)
++	}
++}
++
++func wantText(t *testing.T, text, want string) {
++	t.Helper()
++	if !strings.Contains(text, want) {
++		t.Errorf("no %q in:\n%s", want, text)
++	}
++}
++
++// TestHandlersOnServer takes a server through a tunnel's life, to show that
++// the hooks are enough to run the handlers away from the real system.
++func TestHandlersOnServer(t *testing.T) {
++	s := newWithDNSTT(t)
++	if err := router.Initialize(); err != nil {
++		t.Fatal(err)
++	}
++	if err := proxy.CreateService(); err != nil {
++		t.Fatal(err)
++	}
++	if err := proxy.Start(); err != nil {
++		t.Fatal(err)
++	}
++	running, stopped := Unit{Running: true, Enabled: true}, Unit{}
++
++	add := func(tag string) {
++		t.Helper()
++		must(t, s, handlers.HandleTunnelAdd, map[string]any{
++			"transport": "dnstt", "backend": "socks", "domain": tag + ".example.com", "tag": tag,
++		})
++	}
++	add("one")
++	wantUnit(t, s, "dnstm-one", running)
++	wantText(t, s.Unit("dnstm-one"), `ExecStart="/usr/local/bin/dnstt-server" "-udp" "`+IP+`:53"`)
++	if got, want := s.Owners["/etc/dnstm/tunnels/one"], (Owner{990, 990}); got != want {
++		t.Errorf("tunnel directory's owner = %v, want %v", got, want)
++	}
++
++	add("two")
++	wantUnit(t, s, "dnstm-one", running)
++	wantUnit(t, s, "dnstm-two", stopped)
++
++	must(t, s, handlers.HandleRouterSwitch, map[string]any{"tag": "two"})
++	wantUnit(t, s, "dnstm-one", stopped)
++	wantUnit(t, s, "dnstm-two", running)
++	wantText(t, s.Unit("dnstm-one"), `"-udp" "127.0.0.1:`)
++	wantText(t, s.Unit("dnstm-two"), `"-udp" "`+IP+`:53"`)
++
++	must(t, s, handlers.HandleRouterMode, nil, "multi")
++	for _, name := range []string{"dnstm-one", "dnstm-two", "dnstm-dnsrouter"} {
++		wantUnit(t, s, name, running)
++	}
++	wantText(t, s.Unit("dnstm-two"), `"-udp" "127.0.0.1:`)
++
++	s.Calls = nil
++	must(t, s, handlers.HandleBackendAuth, map[string]any{"tag": "socks", "user": "user1", "password": "password1"})
++	wantText(t, s.ReadFile("/etc/dnstm/config.json"), `"password": "password1"`)
++	if !slices.Contains(s.Calls, "systemctl restart dnstm-socks") {
++		t.Errorf("the proxy was not restarted: %q", s.Calls)
++	}
++	if got, want := s.Owners["/etc/dnstm/config.json"], (Owner{-1, 990}); got != want {
++		t.Errorf("config's owner = %v, want %v", got, want)
++	}
++}
++
++// TestFailedSwitchIsUndone has a program hold port 53.
++func TestFailedSwitchIsUndone(t *testing.T) {
++	s := newWithDNSTT(t)
++	if err := router.Initialize(); err != nil {
++		t.Fatal(err)
++	}
++	must(t, s, handlers.HandleTunnelAdd, map[string]any{
++		"transport": "dnstt", "backend": "ssh", "domain": "one.example.com", "tag": "one",
++	})
++	before := s.Unit("dnstm-one")
++
++	s.UsedPorts[53] = true
++	s.Commands["ss"] = func(...string) (string, int) { return "", 0 }
++	if _, err := s.Run(handlers.HandleRouterMode, nil, "multi"); err == nil || !strings.Contains(err.Error(), "previous state restored") {
++		t.Errorf("err = %v, want the previous state restored", err)
++	}
++	wantUnit(t, s, "dnstm-one", Unit{Running: true, Enabled: true})
++	if after := s.Unit("dnstm-one"); after != before {
++		t.Errorf("unit = %s\nwant %s", after, before)
++	}
++	wantText(t, s.ReadFile("/etc/dnstm/config.json"), `"mode": "single"`)
++}
++
++// TestServerEnds checks that New leaves nothing behind.
++func TestServerEnds(t *testing.T) {
++	paths := func() []string {
++		return []string{
++			config.ConfigDir, config.TunnelsDir, config.LockPath, service.UnitDir, binary.DnstmPath,
++			config.BackendTypeRegistry[config.BackendSOCKS].Binary,
++		}
++	}
++	before := paths()
++	t.Run("server", func(t *testing.T) {
++		s := New(t)
++		for _, p := range paths() {
++			if !strings.HasPrefix(p, s.Root+"/") {
++				t.Errorf("%s is not under the server's root", p)
++			}
++		}
++	})
++	if after := paths(); !slices.Equal(after, before) {
++		t.Errorf("paths = %q, want %q", after, before)
++	}
++	if err := syscmd.Command("true").Run(); err == nil {
++		t.Error("a test without a server can run commands")
++	}
++}
++
++// TestDownloads checks that nothing is downloaded unless the test says how.
++func TestDownloads(t *testing.T) {
++	s := newWithDNSTT(t)
++	path := binary.NewDefaultManager().InstalledPath(binary.BinaryDNSTTServer)
++	if err := os.Remove(path); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := binary.NewDefaultManager().EnsureInstalled(binary.BinaryDNSTTServer); err == nil {
++		t.Error("EnsureInstalled succeeded without a DownloadHook")
++	}
++	binary.DownloadHook = func(b binary.BinaryType, _ string) error { s.AddBinary(string(b)); return nil }
++	defer func() { binary.DownloadHook = nil }()
++	if got, err := binary.NewDefaultManager().EnsureInstalled(binary.BinaryDNSTTServer); err != nil || got != path {
++		t.Errorf("EnsureInstalled = %q, %v, want %q", got, err, path)
++	}
++}
+diff --git a/internal/transport/seams.go b/internal/transport/seams.go
+new file mode 100644
+index 0000000..c82e45d
+--- /dev/null
++++ b/internal/transport/seams.go
+@@ -0,0 +1,6 @@
++package transport
++
++import "github.com/net2share/dnstm/internal/seams"
++
++// The manager remembers the directory it was made for.
++func init() { seams.OnRoot(func(string) { binManager = nil }) }

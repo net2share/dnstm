@@ -75,6 +75,9 @@ func Remove() error {
 
 // FindAvailablePort finds a free loopback TCP port in 10000-59999.
 func FindAvailablePort() (int, error) {
+	if FindPortHook != nil {
+		return FindPortHook()
+	}
 	for range 100 {
 		port := 10000 + rand.IntN(50000)
 		if l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {

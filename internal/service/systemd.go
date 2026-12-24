@@ -41,8 +41,9 @@ func GetServicePath(serviceName string) string {
 // exited (RestartSec=).
 const RestartDelay = 5 * time.Second
 
-// UnitDir is where dnstm writes its systemd unit files.
-const UnitDir = "/etc/systemd/system"
+// UnitDir is where dnstm writes its systemd unit files. It is a variable only
+// for tests (see package seams).
+var UnitDir = "/etc/systemd/system"
 
 // InstalledServices returns the names (without ".service") of unit files in
 // UnitDir whose name starts with prefix.

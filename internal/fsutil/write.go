@@ -31,7 +31,7 @@ func WriteFileAtomicOwned(path string, data []byte, perm os.FileMode, uid, gid i
 		return err
 	}
 	if uid != -1 || gid != -1 {
-		if err := tmp.Chown(uid, gid); err != nil {
+		if err := chown(tmp, path, uid, gid); err != nil {
 			tmp.Close()
 			return err
 		}

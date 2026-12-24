@@ -99,6 +99,9 @@ func unitAddress(unit string) (netip.Addr, bool) {
 // addressGone reports whether the server cannot listen on addr because it
 // does not have it. Trying it also gets net.ipv4.ip_nonlocal_bind right.
 func addressGone(addr netip.Addr) bool {
+	if AddressGoneHook != nil {
+		return AddressGoneHook(addr)
+	}
 	conn, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.AddrPortFrom(addr, 0)))
 	if err == nil {
 		conn.Close()
