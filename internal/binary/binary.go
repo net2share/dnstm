@@ -102,7 +102,7 @@ var DefaultBinaries = map[BinaryType]BinaryDef{
 		EnvVar:        "DNSTM_SLIPSTREAM_SERVER_PATH",
 		URLPattern:    "https://github.com/net2share/slipstream-rust-build/releases/download/{version}/slipstream-server-{os}-{arch}",
 		ChecksumURL:   "https://github.com/net2share/slipstream-rust-build/releases/download/{version}/SHA256SUMS",
-		PinnedVersion: "v2026.04.22.1",
+		PinnedVersion: "v2026.12.24.1",
 		Platforms: map[string][]string{
 			"linux": {"amd64", "arm64"},
 		},
@@ -161,7 +161,7 @@ var DefaultBinaries = map[BinaryType]BinaryDef{
 		EnvVar:        "DNSTM_TEST_SLIPSTREAM_CLIENT_PATH",
 		URLPattern:    "https://github.com/net2share/slipstream-rust-build/releases/download/{version}/slipstream-client-{os}-{arch}",
 		ChecksumURL:   "https://github.com/net2share/slipstream-rust-build/releases/download/{version}/SHA256SUMS",
-		PinnedVersion: "v2026.04.22.1",
+		PinnedVersion: "v2026.12.24.1",
 		Platforms: map[string][]string{
 			"linux": {"amd64", "arm64"},
 		},
