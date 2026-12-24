@@ -43,7 +43,7 @@ go test -v ./internal/keys/...
 
 ### Server formats
 
-Existing servers, and the tool that will migrate them to the next major version, read what dnstm writes. The files in `internal/*/testdata/` pin these formats, and a test fails when one changes. Not covered: the layout of `versions.json`, which go-corelib writes.
+Existing servers, and the tool that will migrate them to the next major version, read what dnstm writes. The files in `internal/*/testdata/` pin these formats, and a test fails when one changes.
 
 | Files                                                 | What they pin                                    |
 | ----------------------------------------------------- | ------------------------------------------------ |
@@ -52,6 +52,7 @@ Existing servers, and the tool that will migrate them to the next major version,
 | `internal/handlers/testdata/upgrade-steps.txt`        | The upgrade steps and their order                |
 | `internal/handlers/testdata/server-names.txt`         | Paths, unit names, backend and transport types   |
 | `internal/network/testdata/firewall-marks.txt`        | How dnstm marks its firewall rules               |
+| `internal/updater/testdata/versions.json`             | Installed versions file, written by go-corelib   |
 
 If you meant the change:
 
