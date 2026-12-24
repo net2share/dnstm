@@ -40,7 +40,7 @@ Transports forward traffic to backends:
 
 - One transport handles DNS queries at a time
 - Active transport binds directly to port 53 on the external IP
-- Lower overhead (no router process, no NAT)
+- Lower overhead (no router process)
 - Switch tunnels with `dnstm router switch -t <tag>`
 
 ### Multi-Tunnel Mode
@@ -85,6 +85,12 @@ It forwards standard queries only, with names of at most 255 bytes. It keeps one
 
 Individual systemd services for each configured tunnel. In multi mode each listens on 127.0.0.1 at its own port (assigned from 5310 up); in single mode only the active tunnel runs, on port 53 of the external address. A running tunnel is enabled, so it comes back at boot; a stopped one is disabled.
 
+### SOCKS Proxy (`dnstm-socks`)
+
+Serves the built-in `socks` backend in both modes. It is dnstm itself (`dnstm socks serve`), run as the `dnstm` user on a loopback port. It reads its address and credentials from `config.json`; `/etc/dnstm/tunnels` is hidden from it.
+
+It supports CONNECT only, and refuses destinations on the server and in private and special-purpose ranges, checked on the address it connects to. Tunnels of Shadowsocks backends with `block_private` connect out through it too. Its log does not name destinations: `journalctl -u dnstm-socks`. See [SOCKS5 Backend](CONFIGURATION.md#socks5-backend).
+
 ### Crypto Material (per-tunnel)
 
 Each tunnel stores its cryptographic material in `/etc/dnstm/tunnels/<tag>/`:
@@ -114,7 +120,8 @@ Each tunnel stores its cryptographic material in `/etc/dnstm/tunnels/<tag>/`:
 ├── firewalld-ports       # Ports dnstm opened in firewalld, if any
 ├── upgrade.json          # Upgrade steps this server has run
 └── tunnels/
-    └── <tag>/            # cert.pem and key.pem, or server.key and server.pub
+    └── <tag>/            # cert.pem and key.pem, or server.key and server.pub;
+                          # config.json for a Shadowsocks backend
 
 /usr/local/bin/
 ├── dnstm                 # CLI binary
@@ -127,13 +134,16 @@ Each tunnel stores its cryptographic material in `/etc/dnstm/tunnels/<tag>/`:
 
 ## Upgrades
 
-Servers upgrade in place. When a new dnstm needs to change what an older one set up (services, config, files), it does so in upgrade steps: each runs once, in order, and `/etc/dnstm/upgrade.json` records how many have run. `dnstm update` runs the new version's steps right after updating dnstm, and any dnstm command run as root runs those still pending. A new install records them all as run.
+Servers upgrade in place. When a new dnstm needs to change what an older one set up (services, config, files), it does so in upgrade steps: each runs once, in order, and `/etc/dnstm/upgrade.json` records how many have run. `dnstm update` runs the new version's steps right after updating dnstm, and any dnstm command run as root, except `uninstall`, runs those still pending. A new install records them all as run.
 
 Commands that change the server hold an exclusive lock on `/run/dnstm.lock` (flock, released when the process exits), so two never act on the same config at once; a second fails at once. Upgrade steps wait for it. `update` passes it to the new version it runs, through `DNSTM_LOCK_HELD=1`.
 
+For what to do on a server, see [Upgrading](UPGRADING.md).
+
 The steps so far:
+
 - **The dnstm user gets its own `dnstm` group.** Servers set up where `USERGROUPS_ENAB` is `no` lacked it, so no service started.
-- **Reserved tags are renamed.** A tunnel whose tag is now reserved (`socks`, `dnsrouter`) becomes `<tag>-tunnel`.
+- **Reserved tags are renamed.** A tunnel whose tag is reserved (`socks`, `dnsrouter`, `router`, `default`, `all` or `none`) becomes `<tag>-tunnel`.
 - **Services are made to match the mode.**
   - In single mode, tunnels other than the active one, and the DNS router, are stopped and disabled. The active tunnel is restarted if the router held its port.
   - In multi mode, v0.7.1 never enabled the DNS router, so it was down after a reboot. Now it is enabled, so it starts at boot. If it is down while a tunnel runs or is enabled, it is also started. If every tunnel is down too, it stays down.

@@ -67,6 +67,21 @@
 }
 ```
 
+### General Fields
+
+| Field               | Default      | Description                                                                                                     |
+| ------------------- | ------------ | --------------------------------------------------------------------------------------------------------------- |
+| `listen.address`    | `0.0.0.0:53` | Where the DNS router listens in multi mode; see [Route Configuration](#route-configuration)                     |
+| `proxy.port`        | (none)       | Port for the built-in SOCKS proxy when the config has no `socks` backend. Otherwise the backend's `address` counts |
+| `tunnels[].enabled` | `true`       | Whether the tunnel runs in multi mode. `tunnel start`, `tunnel stop` and mode switches set it                   |
+| `tunnels[].port`    | (assigned)   | Local port the tunnel listens on in multi mode: 1024 to 65535, and different for each tunnel                    |
+
+### Tags
+
+`tunnel add` and `backend add` accept tags of 3 to 63 characters: lowercase letters, digits and single hyphens, starting with a letter. They lowercase the tag and turn underscores into hyphens. `socks`, `dnsrouter`, `router`, `default`, `all` and `none` are reserved.
+
+A loaded config may also use uppercase letters and underscores, and tags of any length up to 200 characters for tunnels. There the reserved tags are refused only for tunnels: `socks` is the built-in backend's tag.
+
 ## Backend Types
 
 ### SOCKS5 Backend
@@ -117,7 +132,21 @@ Use Shadowsocks encryption (Slipstream only, via SIP003 plugin).
 }
 ```
 
-With `block_private`, the tunnels connect out through the built-in SOCKS proxy, which refuses destinations on the server and in private ranges (see above). `dnstm backend add` sets it. Without it, as in backends from before v0.8.0, clients can reach services on the server that listen only on loopback. To change it for an existing backend, export the config, edit it and load it with `dnstm config load`; clients need no change. It needs ssserver 1.25.0 or newer and the `dnstm-socks` service, which starts with the tunnel. Before each start, also at boot, the tunnel checks that the proxy holds its port; while another program does, the tunnel does not run, and systemd retries it every few seconds. If you start or restart the tunnel with dnstm in that situation, dnstm reports it and stops the tunnel. The tunnel stops and restarts with the proxy: after `systemctl stop dnstm-socks`, start both again. `dnstm backend status` says whether the proxy runs. The proxy's limits apply too, such as the 10 idle minutes. After editing the SOCKS credentials in the config file by hand, load it with `dnstm config load` too: the tunnels use a login derived from them.
+With `block_private`, the tunnels connect out through the built-in SOCKS proxy, which refuses destinations on the server and in private ranges (see above). `dnstm backend add` sets it. Without it, as in backends from before v0.8.0, clients can reach services on the server that listen only on loopback.
+
+To change it for an existing backend, export the config, edit it and load it with `dnstm config load`. Clients need no change.
+
+What it needs:
+
+- ssserver 1.25.0 or newer.
+- The `dnstm-socks` service, which starts with the tunnel. `dnstm backend status` says whether it runs. Its limits apply to these tunnels too, such as the 10 idle minutes.
+- After editing the SOCKS credentials in the config file by hand, `dnstm config load`: the tunnels use a login derived from them.
+
+If another program holds the proxy's port:
+
+- When you start or restart the tunnel with dnstm, dnstm reports it and stops the tunnel.
+- From v0.8.1 on, the tunnel also checks before each start, also at boot, that the proxy holds its port. Until it does, the tunnel does not run, and systemd retries it every few seconds. The tunnel also stops and restarts with the proxy: after `systemctl stop dnstm-socks`, start both again.
+- v0.8.0 checks nothing at boot or later, so keep other programs off that port.
 
 Supported methods:
 
@@ -277,6 +306,9 @@ Keys dnstm has no setting for are ignored; `config validate` and `config load` l
 ```
 /etc/dnstm/
 ├── config.json           # Main configuration (JSON)
+├── versions.json         # Installed binary versions
+├── upgrade.json          # Upgrade steps this server has run
+├── firewalld-ports       # Ports dnstm opened in firewalld, if any
 └── tunnels/              # Per-tunnel directories
     └── <tag>/
         ├── cert.pem      # TLS certificate (Slipstream)

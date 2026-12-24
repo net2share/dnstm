@@ -1,0 +1,64 @@
+# Upgrading
+
+## From v0.8.0 or Later
+
+```bash
+sudo dnstm update            # List the updates
+sudo dnstm update --force    # Install them
+```
+
+In the menu, choose Update. After updating itself, dnstm runs the new version's [upgrade steps](ARCHITECTURE.md#upgrades) and installs the binaries that version pins. It stays within the installed major version. See [Update Command](CLI.md#update-command) for the details.
+
+## From v0.7.1
+
+### 1. Back up
+
+Going back to v0.7.1 is not supported: it cannot run the built-in SOCKS proxy, so tunnels to the `socks` backend would stop working. Take a snapshot of the server if you can. Otherwise, export the config and copy `/etc/dnstm`, since the export does not contain the tunnels' keys:
+
+```bash
+sudo dnstm config export -o backup.json
+sudo cp -a /etc/dnstm /root/dnstm-backup
+```
+
+Both contain passwords, and the copy also contains private keys. Keep them private.
+
+### 2. Update twice
+
+```bash
+sudo dnstm update --force   # 1: v0.7.1 installs the new dnstm
+sudo dnstm update --force   # 2: the new dnstm runs its upgrade steps, then installs the binaries it pins
+```
+
+The first run is done by v0.7.1, which does not know about upgrade steps. Running `install.sh` on an installed server is the same as the first run. In the menu, choose Update, start `sudo dnstm` again when it closes, and choose Update once more.
+
+Read the output of the second run: a step that fails is reported and retried by the next dnstm command, and the steps after it wait.
+
+### 3. In multi mode, restart the router
+
+```bash
+sudo dnstm router restart
+```
+
+The DNS router otherwise keeps running v0.7.1's code until a reboot. This restarts the tunnels too, which disconnects their clients for a moment.
+
+### 4. Check
+
+```bash
+sudo dnstm router status
+sudo dnstm update            # Should find nothing more to install
+```
+
+### What changes on the server
+
+[Upgrades](ARCHITECTURE.md#upgrades) lists the steps. The ones you are most likely to notice:
+
+- **SOCKS proxy:** microsocks is replaced by the proxy built into dnstm, on the same port and with the same credentials, or none. It refuses destinations on the server and in private ranges, which microsocks allowed.
+- **Your own SOCKS proxy:** if the `socks` backend had the address of a proxy of yours that is not on loopback, the upgrade replaces the address with the built-in proxy's. Add yours as a `custom` backend and point the tunnels to it.
+- **Tunnel tags:** tunnels named `socks`, `dnsrouter`, `router`, `default`, `all` or `none` become `<tag>-tunnel`. Clients keep working; scripts need the new tag.
+- **Single mode:** only the active tunnel keeps running.
+- **Shadowsocks:** existing backends still let clients reach the server's own services. To stop that, turn on [`block_private`](CONFIGURATION.md#shadowsocks-backend).
+- **SSH users:** if sshtun-user configured sshd, its fail2ban jail now works and bans an address after 5 failed logins in 10 minutes.
+
+`tunnel share` now prints URLs in the format of [dnst-url-spec](https://github.com/net2share/dnst-url-spec) v1.0. Clients that import them need a version that reads it; tunnels already set up on clients are not affected.
+
+The [v0.8.0 release notes](https://github.com/net2share/dnstm/releases/tag/v0.8.0) list every change, including those that can affect scripts.

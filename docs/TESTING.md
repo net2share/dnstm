@@ -80,6 +80,7 @@ E2E tests automatically download required binaries on first run to `tests/.testb
 
 - `dnstt-client`, `dnstt-server` from [net2share/dnstt](https://github.com/net2share/dnstt/releases)
 - `slipstream-client`, `slipstream-server` from [net2share/slipstream-rust-build](https://github.com/net2share/slipstream-rust-build/releases)
+- `vaydns-client`, `vaydns-server` from [net2share/vaydns](https://github.com/net2share/vaydns/releases)
 - `sslocal`, `ssserver` from [shadowsocks-rust](https://github.com/shadowsocks/shadowsocks-rust/releases)
 
 ## Binary Management
@@ -100,6 +101,7 @@ Use environment variables to override binary paths:
 | `DNSTM_SLIPSTREAM_SERVER_PATH` | slipstream-server |
 | `DNSTM_VAYDNS_SERVER_PATH`     | vaydns-server     |
 | `DNSTM_SSSERVER_PATH`          | ssserver          |
+| `DNSTM_SSHTUN_USER_PATH`       | sshtun-user       |
 
 **Client binaries (test only):**
 
@@ -255,4 +257,4 @@ All tests validate that `curl -x socks5h://127.0.0.1:PORT https://httpbin.org/ip
 
 ## CI Integration
 
-CI (`.github/workflows/ci.yml`) builds every release architecture and runs gofmt, `go vet`, staticcheck, govulncheck and shellcheck, the unit tests with `-race`, the unit tests again for linux/386 (which has fewer transports), and the integration and E2E tests.
+CI (`.github/workflows/ci.yml`) builds every release architecture and runs gofmt, `go vet`, staticcheck, deadcode, govulncheck and shellcheck, the unit tests with `-race`, the unit tests again for linux/386 (which has fewer transports), and the integration and E2E tests. A release must pass the same tests before it is built; see [Releases](DEVELOPMENT.md#releases).

@@ -2,7 +2,9 @@
 
 ## Quick Setup with dnstc
 
-The easiest way to connect is using [dnstc](https://github.com/net2share/dnstc) (DNS Tunnel Client). Generate a shareable URL on the server and import it on the client. URLs from this version follow the [dnst:// URL specification](https://github.com/net2share/dnst-url-spec), which dnstc reads once net2share/dnstc#12 is done; until then, use a dnstm v0.7.x URL or the manual setup below.
+The easiest way to connect is using [dnstc](https://github.com/net2share/dnstc) (DNS Tunnel Client). Generate a shareable URL on the server and import it on the client.
+
+dnstc supports Slipstream and DNSTT tunnels with SOCKS, SSH and Shadowsocks backends (Shadowsocks with Slipstream only). For VayDNS tunnels and custom backends, use the manual setup below. URLs from dnstm v0.8.0 and later need a current dnstc: `go install github.com/net2share/dnstc@latest`.
 
 ```bash
 # On the server — generate a shareable URL
@@ -15,10 +17,16 @@ sudo dnstm tunnel share -t my-tunnel --user tunnel-user --password secret
 This outputs a `dnst://` URL containing all connection info (transport, domain, certificates/keys, backend credentials), in the base64-JSON form of the [dnst:// URL specification](https://github.com/net2share/dnst-url-spec); `--readable` gives the human-readable form.
 
 ```bash
-# On the client — import and connect
-dnstc tunnel import dnst://...
-dnstc up
+# On the client — download the client binaries, then import the URL (quote it for the shell)
+dnstc install
+dnstc tunnel import 'dnst://...'
+
+# Linux: install the service once, then start it
+sudo dnstc daemon enable
+dnstc daemon start
 ```
+
+Without systemd, run `dnstc` for its interactive menu. See the [dnstc README](https://github.com/net2share/dnstc#readme) for installing it.
 
 ## Manual Setup
 
@@ -29,7 +37,7 @@ For manual client setup without dnstc, follow the sections below.
 Download client binaries:
 
 - [slipstream-client](https://github.com/net2share/slipstream-rust-build/releases)
-- [dnstt-client](https://www.bamsoftware.com/software/dnstt/)
+- [dnstt-client](https://github.com/net2share/dnstt/releases) (builds of [dnstt](https://www.bamsoftware.com/software/dnstt/))
 - [vaydns-client](https://github.com/net2share/vaydns/releases)
 - [sslocal](https://github.com/shadowsocks/shadowsocks-rust/releases) (for Shadowsocks)
 
@@ -201,19 +209,13 @@ dnstt-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY DOMAIN 127.0.0.1:2222
 ssh -p 2222 user@127.0.0.1
 ```
 
-### 4. Alternative: SSH via ProxyCommand
-
-```bash
-ssh -o ProxyCommand="dnstt-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY DOMAIN 127.0.0.1:%p" user@localhost
-```
-
-### 5. SOCKS Proxy via SSH
+### 4. SOCKS Proxy via SSH
 
 ```bash
 ssh -D 1080 -p 2222 user@127.0.0.1
 ```
 
-### 6. Test with curl
+### 5. Test with curl
 
 ```bash
 # Start SSH with dynamic port forwarding in background
@@ -222,6 +224,20 @@ ssh -D 1080 -f -N -p 2222 user@127.0.0.1
 # Test connection
 curl -x socks5h://127.0.0.1:1080 https://httpbin.org/ip
 ```
+
+## VayDNS Settings
+
+`vaydns-client` must use the same settings as the server. A tunnel added with the defaults needs no extra flags. Otherwise, pass the ones that differ in every `vaydns-client` command below:
+
+| `tunnel add` flag | `vaydns-client` flag | Default                              |
+| ----------------- | -------------------- | ------------------------------------ |
+| `--record-type`   | `-record-type`       | `txt`                                |
+| `--clientid-size` | `-clientid-size`     | `2`                                  |
+| `--idle-timeout`  | `-idle-timeout`      | `10s` (`2m` with `-dnstt-compat`)    |
+| `--keepalive`     | `-keepalive`         | `2s` (`10s` with `-dnstt-compat`)    |
+| `--dnstt-compat`  | `-dnstt-compat`      | off                                  |
+
+`dnstm tunnel share -t <tag> --readable` prints a tunnel's values as URL parameters. For an SSH backend it also needs the user and a password or key.
 
 ## VayDNS SOCKS
 
@@ -238,21 +254,21 @@ Copy the public key (64 hex digits).
 ### 2. Connect
 
 ```bash
-vaydns-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY -domain DOMAIN -socks 127.0.0.1:1080
+vaydns-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY -domain DOMAIN -listen 127.0.0.1:1080
 ```
 
 Or with key file:
 
 ```bash
 scp root@server:/etc/dnstm/tunnels/<tag>/server.pub ./
-vaydns-client -udp 8.8.8.8:53 -pubkey-file server.pub -domain DOMAIN -socks 127.0.0.1:1080
+vaydns-client -udp 8.8.8.8:53 -pubkey-file server.pub -domain DOMAIN -listen 127.0.0.1:1080
 ```
 
 When connecting to a VayDNS tunnel with dnstt-compat mode enabled, you can use either `vaydns-client` with `-dnstt-compat` or the standard `dnstt-client`:
 
 ```bash
 # Using vaydns-client in compat mode
-vaydns-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY -domain DOMAIN -dnstt-compat -socks 127.0.0.1:1080
+vaydns-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY -domain DOMAIN -dnstt-compat -listen 127.0.0.1:1080
 
 # Using dnstt-client (since server is in dnstt-compat mode)
 dnstt-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY DOMAIN 127.0.0.1:1080
@@ -275,7 +291,7 @@ dnstm tunnel status -t <tag>
 ### 2. Start Tunnel
 
 ```bash
-vaydns-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY -domain DOMAIN -socks 127.0.0.1:2222
+vaydns-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY -domain DOMAIN -listen 127.0.0.1:2222
 ```
 
 ### 3. SSH Through Tunnel
@@ -307,7 +323,7 @@ Use any public DNS resolver. Recommended order:
 
 If UDP is blocked, use DNS-over-TLS or DNS-over-HTTPS:
 
-- DNSTT: `-dot 8.8.8.8:853` or `-doh https://dns.google/dns-query`
+- DNSTT and VayDNS: `-dot 8.8.8.8:853` or `-doh https://dns.google/dns-query`, in place of `-udp`
 
 ## Troubleshooting
 
@@ -325,7 +341,15 @@ If UDP is blocked, use DNS-over-TLS or DNS-over-HTTPS:
    dnstm tunnel logs -t <tag>
    ```
 
-3. Try a different DNS resolver (8.8.8.8 vs 1.1.1.1)
+3. For a SOCKS backend, check the proxy's log:
+
+   ```bash
+   journalctl -u dnstm-socks
+   ```
+
+4. For VayDNS, check that the client uses the server's [settings](#vaydns-settings)
+
+5. Try a different DNS resolver (8.8.8.8 vs 1.1.1.1)
 
 ### Certificate Mismatch (Slipstream)
 

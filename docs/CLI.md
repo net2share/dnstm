@@ -98,7 +98,7 @@ dnstm tunnel add -t my-tunnel \
 
 | Flag                | Description                                                        |
 | ------------------- | ------------------------------------------------------------------ |
-| `--tag`, `-t`       | Tunnel tag (auto-generated if omitted)                             |
+| `--tag`, `-t`       | Tunnel tag (auto-generated if omitted; see [Tags](CONFIGURATION.md#tags)) |
 | `--transport`       | Transport type: `slipstream`, `dnstt`, or `vaydns`                 |
 | `--backend`, `-b`   | Backend tag to forward traffic to                                  |
 | `--domain`, `-d`    | Domain name                                                        |
@@ -154,7 +154,7 @@ dnstm tunnel share -t slip-socks --readable
 
 For an SSH backend, share first logs in to the SSH server with the credentials given, so a URL with wrong ones is never made. Given both `--password` and `--key`, it checks them together, as for a server that wants both (`AuthenticationMethods publickey,password`), and each on its own otherwise.
 
-The generated URL encodes transport config (domain, cert/pubkey), backend config (type, credentials), and can be imported with `dnstc tunnel import` once dnstc reads the specification's format. URLs from dnstm v0.7.x and earlier use an older format (with a `v` field, and the SSH key as `key`).
+The generated URL encodes transport config (domain, cert/pubkey), backend config (type, credentials), and can be imported with `dnstc tunnel import`, except for VayDNS tunnels and custom backends, which dnstc does not support yet. URLs from dnstm v0.7.x and earlier use an older format (with a `v` field, and the SSH key as `key`).
 
 ### Passwords
 
@@ -240,6 +240,8 @@ dnstm config export
 # Export to file
 dnstm config export -o backup.json
 ```
+
+The export contains the backends' passwords in plain text, so keep it private. It does not contain the tunnels' keys and certificates, only their paths: for a full backup, also copy `/etc/dnstm/tunnels`.
 
 ### Config Load
 
@@ -327,6 +329,8 @@ dnstm update --binaries                # Only transport binaries (add --force to
 
 `--self` and `--binaries` cannot be used together. If the check for a new dnstm release fails, update says so, whatever else it finds. If it fails and nothing else was found, update exits non-zero, so a script can tell "could not check" from "up to date".
 
+To upgrade from v0.7.1, see [Upgrading](UPGRADING.md).
+
 The update process:
 
 - Checks GitHub for a newer dnstm release of the same major version, verifies it against the release's SHA-256 checksum and replaces `/usr/local/bin/dnstm`; a running DNS router and SOCKS proxy are restarted on the new binary
@@ -389,6 +393,9 @@ sudo dnstm router status
 ```bash
 # Install in multi mode
 sudo dnstm install --mode multi
+
+# Add the Shadowsocks backend the first tunnel uses
+sudo dnstm backend add --type shadowsocks -t ss-primary
 
 # Add tunnels with different transports
 sudo dnstm tunnel add -t slipstream-1 \
