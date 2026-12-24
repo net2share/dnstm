@@ -3,9 +3,11 @@ package handlers
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/golden"
 )
 
 func TestUpgradeState(t *testing.T) {
@@ -24,6 +26,25 @@ func TestUpgradeState(t *testing.T) {
 	os.WriteFile(upgradeStatePath, []byte("{"), 0644)
 	if _, err := upgradesApplied(); err == nil {
 		t.Error("a corrupt state file was read as valid")
+	}
+}
+
+// Servers record only how many steps they have run, so steps are appended and
+// never moved or removed.
+func TestUpgradeStepList(t *testing.T) {
+	var names strings.Builder
+	for _, s := range upgradeSteps {
+		names.WriteString(s.name + "\n")
+	}
+	golden.Check(t, "upgrade-steps.txt", names.String())
+
+	upgradeStatePath = filepath.Join(t.TempDir(), "upgrade.json")
+	t.Cleanup(func() { upgradeStatePath = filepath.Join(config.ConfigDir, "upgrade.json") })
+	if err := saveUpgradesApplied(3); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(upgradeStatePath); err != nil || string(data) != "{\"applied\":3}\n" {
+		t.Errorf("upgrade.json holds %q, %v", data, err)
 	}
 }
 

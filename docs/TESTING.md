@@ -16,6 +16,7 @@ dnstm uses a three-tier testing approach:
 
 - `*_test.go` - Test files live alongside the code they test
 - `internal/testutil/` - Shared test utilities
+- `internal/golden/` - Compares output with files in `testdata/` (see [Server formats](#server-formats))
 - `tests/integration/` - Integration tests: config round-trips (they do not run CLI commands or systemd)
 - `tests/e2e/` - End-to-end tests with real binaries
 
@@ -39,6 +40,22 @@ make test-unit
 go test -v ./internal/config/...
 go test -v ./internal/keys/...
 ```
+
+### Server formats
+
+Existing servers, and the tool that will migrate them to the next major version, read what dnstm writes. The files in `internal/*/testdata/` pin these formats, and a test fails when one changes:
+
+| Files                                                 | What they pin                                    |
+| ----------------------------------------------------- | ------------------------------------------------ |
+| `internal/{transport,proxy,dnsrouter}/testdata/`      | systemd units and the Shadowsocks `config.json`  |
+| `internal/config/testdata/config-fields.txt`          | The fields of `/etc/dnstm/config.json`           |
+| `internal/handlers/testdata/upgrade-steps.txt`        | The upgrade steps and their order                |
+
+If you meant the change:
+
+1. Check that existing servers get it, usually with an [upgrade step](ARCHITECTURE.md#upgrades). A new config field needs a step too, as older versions use the number of steps to notice a newer one.
+2. Update the files with `UPDATE_GOLDEN=1 go test ./internal/...` and review their diff.
+3. Say in the PR that the format changed, so the migration tool can follow.
 
 ### Integration Tests
 

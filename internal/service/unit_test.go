@@ -70,7 +70,7 @@ func TestRenderUnit_NoInjection(t *testing.T) {
 		Command:       []string{"/bin/x", "127.0.0.1:22\nExecStartPre=+/bin/sh -c id"},
 		ReadOnlyPaths: []string{"/opt/50%/k"},
 	}
-	unit, err := renderUnit(cfg)
+	unit, err := RenderUnit(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestRenderUnit_NoInjection(t *testing.T) {
 	cfg.InaccessiblePaths = []string{"/etc/dnstm/tunnels"}
 	cfg.PartOf = []string{"dnstm-socks"}
 	cfg.StartCheck = []string{"/bin/check", "50%"}
-	unit, err = renderUnit(cfg)
+	unit, err = RenderUnit(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,12 +96,12 @@ func TestRenderUnit_NoInjection(t *testing.T) {
 	}
 
 	cfg.Description = "evil\n[Service]"
-	if _, err := renderUnit(cfg); err == nil {
+	if _, err := RenderUnit(cfg); err == nil {
 		t.Error("newline in Description accepted")
 	}
 	cfg.Description = "ok"
 	cfg.ReadWritePaths = []string{"/var/lib/a b"}
-	if _, err := renderUnit(cfg); err == nil {
+	if _, err := RenderUnit(cfg); err == nil {
 		t.Error("path with a space accepted")
 	}
 }

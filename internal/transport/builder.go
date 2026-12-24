@@ -71,6 +71,10 @@ type TunnelBuildResult struct {
 
 // CreateService creates a systemd service for the tunnel.
 func (r *TunnelBuildResult) CreateService(serviceName string) error {
+	return service.CreateGenericService(r.unit(serviceName))
+}
+
+func (r *TunnelBuildResult) unit(serviceName string) *service.ServiceConfig {
 	cfg := &service.ServiceConfig{
 		Name:             serviceName,
 		Description:      fmt.Sprintf("dnstm tunnel: %s", serviceName),
@@ -86,7 +90,7 @@ func (r *TunnelBuildResult) CreateService(serviceName string) error {
 		cfg.PartOf = []string{proxy.ServiceName}
 		cfg.StartCheck = []string{binary.DnstmPath, "socks", "check", r.proxyAddr}
 	}
-	return service.CreateGenericService(cfg)
+	return cfg
 }
 
 // BuildTunnelService builds a tunnel's service: it works out the unit, then

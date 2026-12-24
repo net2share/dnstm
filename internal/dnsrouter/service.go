@@ -28,7 +28,11 @@ func NewService() *Service {
 
 // CreateService creates the systemd service for the DNS router.
 func (s *Service) CreateService() error {
-	cfg := &service.ServiceConfig{
+	return service.CreateGenericService(s.unit())
+}
+
+func (s *Service) unit() *service.ServiceConfig {
+	return &service.ServiceConfig{
 		Name:             ServiceName,
 		Description:      "DNSTM DNS Router",
 		User:             system.DnstmUser,
@@ -37,8 +41,6 @@ func (s *Service) CreateService() error {
 		ReadOnlyPaths:    []string{config.ConfigDir},
 		BindToPrivileged: true,
 	}
-
-	return service.CreateGenericService(cfg)
 }
 
 // Start enables and starts the DNS router, so it also comes back at boot.

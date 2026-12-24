@@ -21,10 +21,15 @@ const (
 	ServiceName = "dnstm-socks"
 )
 
-// CreateService writes the proxy's unit. It runs as the dnstm user, which
-// can read the config file; the tunnels' key directory is hidden from it.
+// CreateService writes the proxy's unit.
 func CreateService() error {
-	return service.CreateGenericService(&service.ServiceConfig{
+	return service.CreateGenericService(unit())
+}
+
+// unit describes the proxy's unit. It runs as the dnstm user, which can read
+// the config file; the tunnels' key directory is hidden from it.
+func unit() *service.ServiceConfig {
+	return &service.ServiceConfig{
 		Name:              ServiceName,
 		Description:       "DNSTM SOCKS5 proxy",
 		User:              system.DnstmUser,
@@ -32,7 +37,7 @@ func CreateService() error {
 		Command:           []string{binary.DnstmPath, "socks", "serve"},
 		ReadOnlyPaths:     []string{config.ConfigDir},
 		InaccessiblePaths: []string{config.TunnelsDir},
-	})
+	}
 }
 
 // Start enables and starts the proxy. A failure to enable is a warning. It

@@ -69,7 +69,7 @@ func runSystemctl(action, serviceName string) error {
 
 // CreateGenericService writes the unit file for cfg and reloads systemd.
 func CreateGenericService(cfg *ServiceConfig) error {
-	content, err := renderUnit(cfg)
+	content, err := RenderUnit(cfg)
 	if err != nil {
 		return err
 	}
