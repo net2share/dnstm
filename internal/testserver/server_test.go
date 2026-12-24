@@ -10,6 +10,8 @@ import (
 	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/handlers"
+	"github.com/net2share/dnstm/internal/keys"
+	"github.com/net2share/dnstm/internal/network"
 	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
@@ -76,8 +78,8 @@ func TestHandlersOnServer(t *testing.T) {
 	add("one")
 	wantUnit(t, s, "dnstm-one", running)
 	wantText(t, s.Unit("dnstm-one"), `ExecStart="/usr/local/bin/dnstt-server" "-udp" "`+IP+`:53"`)
-	if got, want := s.Owners["/etc/dnstm/tunnels/one"], (Owner{990, 990}); got != want {
-		t.Errorf("tunnel directory's owner = %v, want %v", got, want)
+	if got, want := s.Owner("/etc/dnstm/tunnels/one/server.key"), (User{990, 990}); got != want {
+		t.Errorf("key's owner = %v, want %v", got, want)
 	}
 
 	add("two")
@@ -93,6 +95,9 @@ func TestHandlersOnServer(t *testing.T) {
 	must(t, s, handlers.HandleRouterMode, nil, "multi")
 	for _, name := range []string{"dnstm-one", "dnstm-two", "dnstm-dnsrouter"} {
 		wantUnit(t, s, name, running)
+		if s.Running(name) != s.Unit(name) {
+			t.Errorf("%s does not run its current unit", name)
+		}
 	}
 	wantText(t, s.Unit("dnstm-two"), `"-udp" "127.0.0.1:`)
 
@@ -102,32 +107,176 @@ func TestHandlersOnServer(t *testing.T) {
 	if !slices.Contains(s.Calls, "systemctl restart dnstm-socks") {
 		t.Errorf("the proxy was not restarted: %q", s.Calls)
 	}
-	if got, want := s.Owners["/etc/dnstm/config.json"], (Owner{-1, 990}); got != want {
+	if got, want := s.Owner("/etc/dnstm/config.json"), (User{0, 990}); got != want {
 		t.Errorf("config's owner = %v, want %v", got, want)
 	}
 }
 
-// TestFailedSwitchIsUndone has a program hold port 53.
+// TestFailedSwitchIsUndone has another program hold the port that the tunnel
+// uses in multi mode.
 func TestFailedSwitchIsUndone(t *testing.T) {
-	s := newWithDNSTT(t)
-	if err := router.Initialize(); err != nil {
-		t.Fatal(err)
-	}
+	s := install(t)
 	must(t, s, handlers.HandleTunnelAdd, map[string]any{
-		"transport": "dnstt", "backend": "ssh", "domain": "one.example.com", "tag": "one",
+		"transport": "slipstream", "backend": "shadow", "domain": "one.example.com", "tag": "one", "port": 5400,
 	})
 	before := s.Unit("dnstm-one")
+	generated := s.ReadFile("/etc/dnstm/tunnels/one/config.json")
 
-	s.UsedPorts[53] = true
-	s.Commands["ss"] = func(...string) (string, int) { return "", 0 }
-	if _, err := s.Run(handlers.HandleRouterMode, nil, "multi"); err == nil || !strings.Contains(err.Error(), "previous state restored") {
+	s.UsedPorts[5400] = true
+	if _, err := s.Run(handlers.HandleRouterMode, nil, "multi"); err == nil || !strings.Contains(err.Error(), "(previous state restored)") {
 		t.Errorf("err = %v, want the previous state restored", err)
 	}
 	wantUnit(t, s, "dnstm-one", Unit{Running: true, Enabled: true})
 	if after := s.Unit("dnstm-one"); after != before {
 		t.Errorf("unit = %s\nwant %s", after, before)
 	}
+	if after := s.ReadFile("/etc/dnstm/tunnels/one/config.json"); after != generated {
+		t.Errorf("config.json = %s\nwant %s", after, generated)
+	}
+	if got, want := s.Owner("/etc/dnstm/tunnels/one/config.json"), (User{990, 990}); got != want {
+		t.Errorf("config.json's owner = %v, want %v", got, want)
+	}
 	wantText(t, s.ReadFile("/etc/dnstm/config.json"), `"mode": "single"`)
+}
+
+// install installs dnstm and adds the Shadowsocks backend "shadow", whose
+// tunnels need the SOCKS proxy.
+func install(t *testing.T) *Server {
+	t.Helper()
+	if err := transport.BackendAvailable(config.BackendShadowsocks); err != nil {
+		t.Skip(err)
+	}
+	s := New(t)
+	must(t, s, handlers.HandleInstall, nil)
+	must(t, s, handlers.HandleBackendAdd, map[string]any{"type": "shadowsocks", "tag": "shadow"})
+	return s
+}
+
+// TestInstalledServer covers what New's other hooks are for: a fresh copy of
+// dnstm, services that restart together, an external key, upgrade steps, an
+// update without network, and uninstall.
+func TestInstalledServer(t *testing.T) {
+	s := install(t)
+	must(t, s, handlers.HandleTunnelAdd, map[string]any{
+		"transport": "slipstream", "backend": "shadow", "domain": "one.example.com", "tag": "one",
+	})
+
+	s.Calls = nil
+	must(t, s, handlers.HandleBackendAuth, map[string]any{"tag": "socks", "user": "user1", "password": "password1"})
+	if !slices.Contains(s.Calls, "systemd: restart dnstm-one with dnstm-socks") {
+		t.Errorf("the tunnel did not restart with the proxy: %q", s.Calls)
+	}
+
+	for _, dir := range []string{"/etc/keys", "/home/admin"} {
+		if err := os.MkdirAll(s.Path(dir), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := keys.GenerateInDir(s.Path(dir)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	load := func(dir string) error {
+		cfg, err := config.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.Tunnels = append(cfg.Tunnels, config.TunnelConfig{
+			Tag: "two", Transport: config.TransportDNSTT, Backend: "socks", Domain: "two.example.com", Port: 5401,
+			DNSTT: &config.DNSTTConfig{MTU: config.DefaultMTU, PrivateKey: s.Path(dir + "/server.key")},
+		})
+		file := s.Path("/new.json")
+		if err := cfg.SaveToPath(file); err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.Run(handlers.HandleConfigLoad, nil, file)
+		return err
+	}
+	if err := load("/home/admin"); err == nil || !strings.Contains(err.Error(), "cannot see") {
+		t.Errorf("load with a key in /home: %v", err)
+	}
+	if err := load("/etc/keys"); err != nil {
+		t.Errorf("load with a key in /etc: %v", err)
+	}
+	wantText(t, s.Unit("dnstm-two"), "/etc/keys/server.key")
+
+	if err := os.Remove(s.Path("/etc/dnstm/upgrade.json")); err != nil {
+		t.Fatal(err)
+	}
+	s.Users["dnstm"], s.Groups = User{990, 100}, map[string]int{"users": 100}
+	if err := s.own(s.Path("/etc/dnstm/tunnels/one"), 990, 100); err != nil {
+		t.Fatal(err)
+	}
+	if err := handlers.RunPendingUpgrades(&Output{}); err != nil {
+		t.Fatal(err)
+	}
+	wantText(t, s.ReadFile("/etc/dnstm/upgrade.json"), "applied")
+	if u := s.Users["dnstm"]; u.GID != s.Groups["dnstm"] || s.Owner("/etc/dnstm/tunnels/one") != u {
+		t.Errorf("dnstm = %v, groups = %v, tunnel directory's owner = %v", u, s.Groups, s.Owner("/etc/dnstm/tunnels/one"))
+	}
+
+	if out, err := s.Run(handlers.HandleUpdate, map[string]any{"force": true}); !strings.Contains(strings.Join(append(out.Lines, out.Warnings...), "\n"), errOffline.Error()) {
+		t.Errorf("update did not say it is offline: %v, %q, %q", err, out.Lines, out.Warnings)
+	}
+
+	must(t, s, handlers.HandleUninstall, nil)
+	if names, _ := service.InstalledServices(""); len(names) > 0 || len(s.processes) > 0 || len(s.Users) > 0 {
+		t.Errorf("left: units %q, processes %v, users %v", names, s.processes, s.Users)
+	}
+
+	if err := os.Remove(binary.DnstmPath); err != nil {
+		t.Fatal(err)
+	}
+	binary.DownloadHook = func(b binary.BinaryType, _ string) error { s.AddBinary(string(b)); return nil }
+	must(t, s, handlers.HandleInstall, nil)
+	if fi, err := os.Lstat(binary.DnstmPath); err != nil || !fi.Mode().IsRegular() {
+		t.Errorf("dnstm was not copied: %v, %v", fi, err)
+	}
+}
+
+// TestSystemd checks what the pretended systemd does when dnstm gets it
+// wrong.
+func TestSystemd(t *testing.T) {
+	s := New(t)
+	write := func(name, command string) {
+		t.Helper()
+		if err := os.WriteFile(service.GetServicePath(name), []byte("[Service]\nExecStart="+command+"\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(args ...string) string {
+		out, _ := syscmd.Command("systemctl", args...).Output()
+		return strings.TrimSpace(string(out))
+	}
+
+	write("a", `"/x" "-udp" "`+IP+`:53"`)
+	run("start", "a")
+	if network.CheckUDPPort(53) == nil {
+		t.Error("port 53 is free while a unit uses it")
+	}
+	write("b", `"/x" "-udp" "`+IP+`:53"`)
+	run("start", "b")
+	if got := run("is-active", "b"); got != "activating" {
+		t.Errorf("a unit whose port is taken is %q", got)
+	}
+	run("stop", "a")
+	if got := run("is-active", "b"); got != "active" {
+		t.Errorf("a unit whose port became free is %q", got)
+	}
+
+	write("b", "/new")
+	run("restart", "b")
+	if strings.Contains(s.Running("b"), "/new") {
+		t.Error("a changed unit file counts without a daemon-reload")
+	}
+	run("daemon-reload")
+	run("start", "b")
+	if strings.Contains(s.Running("b"), "/new") {
+		t.Error("starting a running unit restarted it")
+	}
+	run("restart", "b")
+	if !strings.Contains(s.Running("b"), "/new") {
+		t.Error("the unit does not run its new file")
+	}
 }
 
 // TestServerEnds checks that New leaves nothing behind.
@@ -150,6 +299,9 @@ func TestServerEnds(t *testing.T) {
 	if after := paths(); !slices.Equal(after, before) {
 		t.Errorf("paths = %q, want %q", after, before)
 	}
+	if binary.DownloadHook != nil {
+		t.Error("the DownloadHook is still set")
+	}
 	if err := syscmd.Command("true").Run(); err == nil {
 		t.Error("a test without a server can run commands")
 	}
@@ -166,7 +318,6 @@ func TestDownloads(t *testing.T) {
 		t.Error("EnsureInstalled succeeded without a DownloadHook")
 	}
 	binary.DownloadHook = func(b binary.BinaryType, _ string) error { s.AddBinary(string(b)); return nil }
-	defer func() { binary.DownloadHook = nil }()
 	if got, err := binary.NewDefaultManager().EnsureInstalled(binary.BinaryDNSTTServer); err != nil || got != path {
 		t.Errorf("EnsureInstalled = %q, %v, want %q", got, err, path)
 	}

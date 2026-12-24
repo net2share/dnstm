@@ -63,12 +63,16 @@ If you meant the change:
 
 ### Simulated server
 
-`testserver.New(t)` runs dnstm's handlers on a temporary directory with a pretend `systemctl`, as a normal user and without network. `s.Run` runs a handler; `s.Units`, `s.Owners` and `s.Calls` show what it did. A test adds other programs to `s.Commands`. Such tests cannot run in parallel, as the hooks they use are global. In every other test, `syscmd.Command` refuses to run anything unless the test sets `syscmd.CommandHook`.
+`testserver.New(t)` runs dnstm's handlers on a temporary directory with a pretend systemd, as a normal user and without network. `s.Run` runs a handler. `s.Units`, `s.Running`, `s.Owner` and `s.Calls` show the result, and `s.Commands` holds the programs there are. The server is offline until a test sets hooks such as `binary.DownloadHook`. These tests cannot run in parallel, as the hooks are global.
 
-The hooks (`seams.go` in several packages) and the simulated server are not on `main`. `scripts/legacy-seams.patch` adds them to a copy of its code, and CI checks that it still applies. After changing them, or when that check fails, write it again from the commit on `main` they are based on:
+In every other test, `syscmd.Command` refuses to run anything unless the test sets `syscmd.CommandHook`.
+
+The hooks (`seams.go` in several packages) and the simulated server are not on `main`. `scripts/legacy-seams.patch` adds them to a copy of its code, and CI checks that it still applies. To change them, or when that check fails, write the patch again from a checkout of `main`:
 
 ```bash
-git add -N internal && git diff --binary <main commit> -- internal > scripts/legacy-seams.patch
+git worktree add --detach ../dnstm-seams origin/main && cd ../dnstm-seams
+git apply -3 <next checkout>/scripts/legacy-seams.patch   # then edit and run the tests
+git add internal && git diff --cached --binary -- internal > <next checkout>/scripts/legacy-seams.patch
 ```
 
 ### Integration Tests

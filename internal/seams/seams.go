@@ -2,8 +2,8 @@
 // of the server it runs on. Nothing else uses it: without SetRoot, every path
 // keeps its value.
 //
-// The hooks for commands, users, ports and addresses are in the seams.go of
-// syscmd, fsutil, config, network, router, proxy and binary.
+// The hooks for everything else, such as commands, users and downloads, are in
+// the seams.go of the packages they belong to.
 package seams
 
 import "path/filepath"

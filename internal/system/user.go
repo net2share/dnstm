@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/net2share/dnstm/internal/fsutil"
 	"github.com/net2share/dnstm/internal/syscmd"
@@ -134,8 +133,7 @@ func regroup(root string, uid, oldGid, newGid int, chown func(string, int, int) 
 		if err != nil {
 			return err
 		}
-		st, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || int(st.Uid) != uid || int(st.Gid) != oldGid {
+		if u, g, ok := fsutil.Owner(path, info); !ok || u != uid || g != oldGid {
 			return nil
 		}
 		if err := chown(path, -1, newGid); err != nil && !errors.Is(err, fs.ErrNotExist) {

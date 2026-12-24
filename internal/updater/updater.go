@@ -63,7 +63,12 @@ func (r *UpdateReport) Notice() string {
 }
 
 // getReleases is a variable so tests can replace it.
-var getReleases = binman.GetLatestReleaseOfMajor
+var getReleases = func(repo string, major int) (ofMajor, newest *binman.GitHubRelease, err error) {
+	if ReleasesHook != nil {
+		return ReleasesHook(repo, major)
+	}
+	return binman.GetLatestReleaseOfMajor(repo, major)
+}
 
 // CheckForUpdates checks for available updates without applying them.
 func CheckForUpdates(currentDnstmVersion string, opts UpdateOptions) (*UpdateReport, error) {
@@ -138,6 +143,9 @@ func checkBinaryUpdates(manifest *VersionManifest) []BinaryUpdate {
 // checking it against the release's checksum. The services that run the
 // dnstm binary (DnstmServices) keep the old one until restarted.
 func PerformSelfUpdate(latestVersion string, statusFn StatusFunc) error {
+	if SelfUpdateHook != nil {
+		return SelfUpdateHook(latestVersion)
+	}
 	if !binary.CPUSupported() {
 		return fmt.Errorf("no dnstm release runs on this CPU: the 32-bit ARM builds need ARMv7 with VFPv3")
 	}
