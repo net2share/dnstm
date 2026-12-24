@@ -1,0 +1,10 @@
+{
+  "versions": {
+    "dnstt-server": "v1.2.3",
+    "slipstream-server": "v1.2.3",
+    "sshtun-user": "v1.2.3",
+    "ssserver": "v1.2.3",
+    "vaydns-server": "v1.2.3"
+  },
+  "updated_at": "TIME"
+}
