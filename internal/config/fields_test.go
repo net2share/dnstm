@@ -28,14 +28,17 @@ func listFields(t *testing.T, out *strings.Builder, prefix string, typ reflect.T
 		}
 		name, options, _ := strings.Cut(tag, ",")
 		path := prefix + name
-		ft := f.Type
+		ft, kind := f.Type, ""
+		if ft.Kind() == reflect.Pointer { // unset is not the same as zero
+			kind = "*"
+		}
 		for ft.Kind() == reflect.Pointer || ft.Kind() == reflect.Slice {
 			if ft.Kind() == reflect.Slice {
 				path += "[]"
 			}
 			ft = ft.Elem()
 		}
-		fmt.Fprintln(out, strings.TrimSpace(fmt.Sprintf("%s %s %s", path, ft.Kind(), options)))
+		fmt.Fprintln(out, strings.TrimSpace(fmt.Sprintf("%s %s %s", path, kind+ft.Kind().String(), options)))
 		if ft.Kind() == reflect.Struct {
 			listFields(t, out, path+".", ft)
 		}
