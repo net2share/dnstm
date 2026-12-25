@@ -67,14 +67,16 @@ func ufwActive() bool {
 // ruleComment marks the iptables and ufw rules dnstm adds, so they can be found again.
 const ruleComment = "dnstm"
 
-// port53Rules are the INPUT rules that accept DNS traffic.
+// port53Rules are the INPUT rules for port 53: the one dnstm adds, then the
+// TCP one that versions up to 0.8.0 added too, which is only removed.
 var port53Rules = [][]string{
 	{"INPUT", "-p", "udp", "--dport", "53", "-m", "comment", "--comment", ruleComment, "-j", "ACCEPT"},
 	{"INPUT", "-p", "tcp", "--dport", "53", "-m", "comment", "--comment", ruleComment, "-j", "ACCEPT"},
 }
 
-// AllowPort53 opens port 53 (UDP and TCP) in the active firewall. It is
-// idempotent and touches nothing else: no NAT, no reloads.
+// AllowPort53 opens port 53 in the active firewall, for UDP only: nothing
+// listens on TCP. It is idempotent and touches nothing else: no NAT, no
+// reloads, and no TCP rule of an older version.
 func AllowPort53() error {
 	switch DetectFirewall() {
 	case FirewallFirewalld:
@@ -118,7 +120,7 @@ func RemovePort53Rules() (unmarked []string, err error) {
 	return append(unmarked, unmarkedIptables()...), errors.Join(errs...)
 }
 
-// port53 are the ports to open, as ufw and firewalld write them.
+// port53 are the ports of port53Rules, as ufw and firewalld write them.
 var port53 = []string{"53/udp", "53/tcp"}
 
 // ufwRule returns the rule that opens port (allow or limit) as 'ufw show
@@ -143,7 +145,7 @@ func ufwRule(port string) (rule, comment string, err error) {
 // adding it again would replace its comment.
 func allowUFW() error {
 	var errs []error
-	for _, port := range port53 {
+	for _, port := range port53[:1] {
 		switch rule, _, err := ufwRule(port); {
 		case err != nil: // open it, though uninstall will not know it
 			errs = append(errs, run("ufw", "allow", port))
@@ -200,12 +202,20 @@ func firewalldHas(port string) (bool, error) {
 	return false, nil
 }
 
-// allowFirewalld opens the ports, and records those that were not open.
+// allowFirewalld opens the port, and records it if it was not open.
 func allowFirewalld() error {
-	marks := markedFirewalld()
-	before := len(marks)
+	before := markedFirewalld()
+	marks := slices.DeleteFunc(slices.Clone(before), func(port string) bool {
+		if slices.Contains(port53[:1], port) {
+			return false // opened again below
+		}
+		// The admin closed it. Forget it, so that uninstall leaves it alone
+		// if they open it for something else.
+		open, err := firewalldHas(port)
+		return err == nil && !open
+	})
 	var args []string
-	for _, port := range port53 {
+	for _, port := range port53[:1] {
 		args = append(args, "--add-port="+port)
 		if slices.Contains(marks, port) {
 			continue
@@ -222,7 +232,7 @@ func allowFirewalld() error {
 	if err := run("firewall-cmd", append([]string{"--permanent"}, args...)...); err != nil {
 		return err
 	}
-	if len(marks) == before {
+	if slices.Equal(marks, before) {
 		return nil
 	}
 	if err := fsutil.WriteFileAtomic(firewalldMarks, []byte(strings.Join(marks, "\n")+"\n"), 0644); err != nil {
@@ -300,10 +310,14 @@ func chainReadable(bin string) (bool, error) {
 	return false, nil
 }
 
-// iptablesPort53 adds the port-53 rules once, or removes every copy, for
+// iptablesPort53 adds the UDP rule once, or removes every copy of both, for
 // IPv4 and (when the host has it) IPv6. It carries on past a failure so one
 // family cannot block the other, and saves only if something changed.
 func iptablesPort53(add bool) error {
+	rules := port53Rules
+	if add {
+		rules = rules[:1]
+	}
 	var errs []error
 	changed := false
 	for _, bin := range []string{"iptables", "ip6tables"} {
@@ -323,7 +337,7 @@ func iptablesPort53(add bool) error {
 				continue
 			}
 		}
-		for _, rule := range port53Rules {
+		for _, rule := range rules {
 			if add {
 				present, err := hasRule(bin, rule)
 				if err == nil && !present {

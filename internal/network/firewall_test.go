@@ -142,8 +142,8 @@ func countCalls(t *testing.T, dir, prefix string) int {
 func wantPort53Rules(t *testing.T, dir, bin string) {
 	t.Helper()
 	got := rules(t, dir, bin)
-	if len(got) != 2 || !strings.Contains(got[0]+got[1], "-p udp") || !strings.Contains(got[0]+got[1], "-p tcp") {
-		t.Errorf("%s rules = %q, want the udp and tcp rule once each", bin, got)
+	if len(got) != 1 || got[0] != strings.Join(port53Rules[0], " ") {
+		t.Errorf("%s rules = %q, want the udp rule once", bin, got)
 	}
 }
 
@@ -217,8 +217,8 @@ func TestAddEndsWhenCheckNeverFindsTheRule(t *testing.T) {
 	dir := iptablesHost(t)
 	t.Setenv("FAKE_FAIL_iptables_C", "1")
 	within(t, func() { AllowPort53() })
-	if n := countCalls(t, dir, "iptables -w 5 -I"); n != 2 {
-		t.Errorf("inserted %d times, want once per rule", n)
+	if n := countCalls(t, dir, "iptables -w 5 -I"); n != 1 {
+		t.Errorf("inserted %d times, want once", n)
 	}
 }
 
@@ -288,8 +288,8 @@ func TestUFW(t *testing.T) {
 	if err := AllowPort53(); err != nil {
 		t.Fatal(err)
 	}
-	if countCalls(t, dir, "ufw allow 53/udp") != 1 || countCalls(t, dir, "ufw allow 53/tcp") != 1 {
-		t.Error("ufw allow 53/udp and 53/tcp not run")
+	if countCalls(t, dir, "ufw allow 53/udp comment dnstm") != 1 || countCalls(t, dir, "ufw allow") != 1 {
+		t.Error("want ufw allow 53/udp alone")
 	}
 	if got := rules(t, dir, "iptables"); len(got) != 0 {
 		t.Errorf("iptables rules = %q, want none under active ufw", got)
@@ -325,9 +325,9 @@ func TestFirewalld(t *testing.T) {
 	if err := AllowPort53(); err != nil {
 		t.Fatal(err)
 	}
-	if countCalls(t, dir, "firewall-cmd --add-port=53/udp --add-port=53/tcp") != 1 ||
-		countCalls(t, dir, "firewall-cmd --permanent --add-port=53/udp --add-port=53/tcp") != 1 {
-		t.Error("firewalld runtime and permanent ports not added")
+	if got := lines(t, filepath.Join(dir, "calls")); !slices.Contains(got, "firewall-cmd --add-port=53/udp") ||
+		!slices.Contains(got, "firewall-cmd --permanent --add-port=53/udp") {
+		t.Errorf("calls = %q, want 53/udp alone added, runtime and permanent", got)
 	}
 	if countCalls(t, dir, "firewall-cmd --reload") != 0 {
 		t.Error("firewalld reloaded")
@@ -419,7 +419,7 @@ func TestRemoveKeepsUnmarkedRules(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if got := read(dir, tt.file); strings.Count(got, "53/") != 2 {
+			if got := read(dir, tt.file); strings.Count(got, "53/udp") != 1 {
 				t.Errorf("rules after two adds:\n%s", got)
 			}
 			kept, err := RemovePort53Rules()
@@ -433,9 +433,78 @@ func TestRemoveKeepsUnmarkedRules(t *testing.T) {
 	}
 
 	dir := iptablesHost(t)
-	write(dir, "iptables.rules", "INPUT -p udp -m udp --dport 53 -j ACCEPT\nINPUT -p udp -m udp --dport 53 -j ACCEPT\nINPUT -s 10.0.0.1 -p udp --dport 53 -j ACCEPT\n")
-	if kept, err := RemovePort53Rules(); err != nil || !slices.Equal(kept, []string{"iptables -D INPUT -p udp --dport 53 -j ACCEPT", "iptables -D INPUT -p udp --dport 53 -j ACCEPT", "netfilter-persistent save"}) {
+	write(dir, "iptables.rules", "INPUT -p udp -m udp --dport 53 -j ACCEPT\nINPUT -p tcp -m tcp --dport 53 -j ACCEPT\nINPUT -p udp -m udp --dport 53 -j ACCEPT\nINPUT -s 10.0.0.1 -p udp --dport 53 -j ACCEPT\n")
+	if kept, err := RemovePort53Rules(); err != nil || !slices.Equal(kept, []string{"iptables -D INPUT -p udp --dport 53 -j ACCEPT", "iptables -D INPUT -p tcp --dport 53 -j ACCEPT", "iptables -D INPUT -p udp --dport 53 -j ACCEPT", "netfilter-persistent save"}) {
 		t.Errorf("iptables: kept %q, %v", kept, err)
+	}
+}
+
+// Versions up to 0.8.0 opened TCP too: that rule stays, does not come back
+// once the admin removes it, and goes with uninstall.
+func TestOldTCPRule(t *testing.T) {
+	t.Setenv("FAKE_UFW", "active")
+	tcp := strings.Join(port53Rules[1], " ")
+	for _, tt := range []struct{ name, tool, script, file, old string }{
+		{"iptables", "iptables", fakeIptables, "iptables.rules", tcp + "\n" + strings.Join(port53Rules[0], " ") + "\n"},
+		{"ufw", "ufw", fakeUFW, "ufw.rules", "ufw allow 53/udp comment 'dnstm'\nufw allow 53/tcp comment 'dnstm'\n"},
+		{"firewalld", "firewall-cmd", fakeFirewalld, "firewalld.ports", "53/udp\n53/tcp\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := fakeHost(t, map[string]string{tt.tool: tt.script, "systemctl": fakeLogger})
+			state := filepath.Join(dir, tt.file)
+			for path, data := range map[string]string{state: tt.old, firewalldMarks: "53/udp\n53/tcp\n"} {
+				if err := os.WriteFile(path, []byte(data), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := AllowPort53(); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := os.ReadFile(state); string(got) != tt.old {
+				t.Errorf("rules changed to:\n%s", got)
+			}
+			if kept, err := RemovePort53Rules(); err != nil || len(kept) != 0 {
+				t.Errorf("RemovePort53Rules = %q, %v", kept, err)
+			}
+			if got, _ := os.ReadFile(state); len(got) != 0 {
+				t.Errorf("left after uninstall:\n%s", got)
+			}
+			if err := AllowPort53(); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := os.ReadFile(state); strings.Contains(string(got), "tcp") {
+				t.Errorf("the TCP rule came back:\n%s", got)
+			}
+		})
+	}
+}
+
+// A TCP port the admin closed and later opened again is theirs.
+func TestFirewalldForgetsClosedPort(t *testing.T) {
+	dir := fakeHost(t, map[string]string{"firewall-cmd": fakeFirewalld, "systemctl": fakeLogger})
+	state := filepath.Join(dir, "firewalld.ports")
+	write := func(path, data string) {
+		if err := os.WriteFile(path, []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(state, "53/udp\n") // 53/tcp closed by hand
+	write(firewalldMarks, "53/udp\n53/tcp\n")
+	if err := AllowPort53(); err != nil {
+		t.Fatal(err)
+	}
+	if got := markedFirewalld(); !slices.Equal(got, []string{"53/udp"}) {
+		t.Errorf("marks = %q, want 53/udp alone", got)
+	}
+	write(state, "53/udp\n53/tcp\n")
+	if err := AllowPort53(); err != nil {
+		t.Fatal(err)
+	}
+	if kept, err := RemovePort53Rules(); err != nil || len(kept) != 2 {
+		t.Errorf("RemovePort53Rules = %q, %v; want the commands for 53/tcp", kept, err)
+	}
+	if got, _ := os.ReadFile(state); string(got) != "53/tcp\n" {
+		t.Errorf("ports after uninstall: %q, want 53/tcp kept", got)
 	}
 }
 

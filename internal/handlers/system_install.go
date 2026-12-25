@@ -189,7 +189,7 @@ func HandleInstall(ctx *actions.Context) error {
 	case err != nil:
 		ctx.Output.Warning("Firewall configuration: " + err.Error())
 	default:
-		ctx.Output.Status("Firewall configured (port 53 UDP/TCP)")
+		ctx.Output.Status("Firewall configured (port 53 UDP)")
 	}
 
 	// Step 7: Record the binaries' versions
