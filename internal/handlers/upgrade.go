@@ -53,10 +53,9 @@ func rewriteShadowsocksUnits(out UpgradeOutput) error {
 	}
 	var errs []error
 	var restarted []string
-	for i := range cfg.Tunnels {
-		t := &cfg.Tunnels[i]
+	for _, t := range shadowsocksTunnels(cfg) {
 		b, unit := cfg.GetBackendByTag(t.Backend), router.GetServiceName(t.Tag)
-		if b == nil || b.Type != config.BackendShadowsocks || !service.IsServiceInstalled(unit) {
+		if !service.IsServiceInstalled(unit) {
 			continue
 		}
 		before, _ := os.ReadFile(service.GetServicePath(unit))
@@ -93,6 +92,16 @@ func rewriteShadowsocksUnits(out UpgradeOutput) error {
 		out.Info(err.Error())
 	}
 	return errors.Join(errs...)
+}
+
+// shadowsocksTunnels returns the tunnels with a Shadowsocks backend.
+func shadowsocksTunnels(cfg *config.Config) (tunnels []*config.TunnelConfig) {
+	for i := range cfg.Tunnels {
+		if b := cfg.GetBackendByTag(cfg.Tunnels[i].Backend); b != nil && b.Type == config.BackendShadowsocks {
+			tunnels = append(tunnels, &cfg.Tunnels[i])
+		}
+	}
+	return tunnels
 }
 
 // recordOlderBinaries lists in versions.json the binaries on disk that are

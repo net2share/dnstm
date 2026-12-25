@@ -269,9 +269,10 @@ func planSlipstreamShadowsocks(tunnel *config.TunnelConfig, backend *config.Back
 	return result, nil
 }
 
-// shadowsocksLog is what ssserver logs: its default, without the module that
-// names the site for every connection that fails.
-const shadowsocksLog = "info,shadowsocks_service::server::tcprelay=off"
+// shadowsocksLog is what ssserver logs. tcprelay names the site for every
+// connection that fails; there is no finer filter, so its other messages, such
+// as failed logins, go too. hickory_net, the DNS client, names one in a warning.
+const shadowsocksLog = "info,shadowsocks_service::server::tcprelay=off,hickory_net=error"
 
 // planDNSTT plans a DNSTT tunnel.
 func planDNSTT(tunnel *config.TunnelConfig, backend *config.BackendConfig, targetAddr string, opts *BuildOptions, bin binaryPath, result *TunnelBuildResult) (*TunnelBuildResult, error) {

@@ -154,7 +154,7 @@ Supported methods:
 - `aes-128-gcm`
 - `chacha20-ietf-poly1305`
 
-`ssserver` logs starts, stops and its own problems, but not the sites that clients fail to reach, which it would name by default. To see those while you look for a problem, run `systemctl edit dnstm-<tag>`, add the lines below and restart the tunnel. Remove them afterwards with `systemctl revert dnstm-<tag>` and another restart:
+By default, `ssserver` would log the site for every connection that fails. dnstm turns that part of its log off, and with it the messages about failed logins. When a client cannot connect, or to look for another problem, turn it on for a while: run `systemctl edit dnstm-<tag>`, add the lines below and restart the tunnel. Remove them afterwards with `systemctl revert dnstm-<tag>`, which removes all your changes to that unit, and another restart:
 
 ```ini
 [Service]

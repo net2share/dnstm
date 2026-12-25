@@ -141,3 +141,18 @@ func TestRunsInMode(t *testing.T) {
 		}
 	}
 }
+
+func TestShadowsocksTunnels(t *testing.T) {
+	cfg := &config.Config{
+		Backends: []config.BackendConfig{
+			{Tag: "old", Type: config.BackendShadowsocks, Shadowsocks: &config.ShadowsocksConfig{}},
+			{Tag: "new", Type: config.BackendShadowsocks, Shadowsocks: &config.ShadowsocksConfig{BlockPrivate: true}},
+			{Tag: "ssh", Type: config.BackendSSH},
+		},
+		Tunnels: []config.TunnelConfig{{Tag: "a", Backend: "ssh"}, {Tag: "b", Backend: "old"}, {Tag: "c", Backend: "gone"}, {Tag: "d", Backend: "new"}},
+	}
+	got := shadowsocksTunnels(cfg)
+	if len(got) != 2 || got[0] != &cfg.Tunnels[1] || got[1] != &cfg.Tunnels[3] {
+		t.Errorf("got %d tunnels, want b and d", len(got))
+	}
+}
