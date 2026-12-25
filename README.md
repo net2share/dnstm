@@ -218,7 +218,7 @@ Example `config.json` (certs/keys auto-generated when paths are omitted):
         "mtu": 1232,
         "idle_timeout": "10s",
         "keep_alive": "2s",
-        "clientid_size": 2,
+        "clientid_size": 4,
         "queue_size": 512,
         "record_type": "txt"
       }

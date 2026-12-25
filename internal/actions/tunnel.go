@@ -331,7 +331,7 @@ func init() {
 				Name:        "clientid-size",
 				Label:       "VayDNS client ID size (bytes)",
 				Type:        InputTypeNumber,
-				Description: "VayDNS: client ID size in bytes (default 2). Cannot be used with --dnstt-compat",
+				Description: "VayDNS: client ID size in bytes (default 4). Cannot be used with --dnstt-compat",
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.IsInteractive && config.TransportType(ctx.GetString("transport")) == config.TransportVayDNS
 				},

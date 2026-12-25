@@ -83,6 +83,11 @@ func (v *VayDNSConfig) ResolvedVayDNSKeepAlive() string {
 	return "2s"
 }
 
+// NewVayDNSClientIDSize is the client ID size that new VayDNS tunnels get. A
+// tunnel with none in the config keeps 2: its clients must use the same size,
+// so it must never change.
+const NewVayDNSClientIDSize = 4
+
 // VayDNSClientIDSizeForFlag returns the value for -clientid-size, or 0 if the flag must be omitted (-dnstt-compat).
 func (v *VayDNSConfig) VayDNSClientIDSizeForFlag() int {
 	if v == nil {

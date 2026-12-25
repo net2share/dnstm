@@ -148,7 +148,7 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 
 		// clientid_size: only if not dnstt-compat (compat forces 8-byte)
 		if !vaydnsDnsttCompat {
-			cidStr, ok, err := promptUntilValid("Client ID Size", "Client ID size in bytes (1-8)", "2", intBetween("Client ID size", 1, 8))
+			cidStr, ok, err := promptUntilValid("Client ID Size", "Client ID size in bytes (1-8). Clients must use the same", strconv.Itoa(config.NewVayDNSClientIDSize), intBetween("Client ID size", 1, 8))
 			if err != nil || !ok {
 				return err
 			}
@@ -257,6 +257,15 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 	return createTunnel(ctx, tunnelCfg, cfg)
 }
 
+// newClientIDSize is the client ID size to store for a new VayDNS tunnel, given
+// --clientid-size, 0 if it was not used.
+func newClientIDSize(flag int, dnsttCompat bool) int {
+	if flag == 0 && !dnsttCompat {
+		return config.NewVayDNSClientIDSize
+	}
+	return flag
+}
+
 func addTunnelNonInteractive(ctx *actions.Context, cfg *config.Config) error {
 	transportStr := ctx.GetString("transport")
 	backendTag := ctx.GetString("backend")
@@ -359,7 +368,7 @@ func addTunnelNonInteractive(ctx *actions.Context, cfg *config.Config) error {
 		v := &config.VayDNSConfig{
 			MTU:           mtu,
 			DnsttCompat:   dnsttCompat,
-			ClientIDSize:  cid,
+			ClientIDSize:  newClientIDSize(cid, dnsttCompat),
 			IdleTimeout:   ctx.GetString("idle-timeout"),
 			KeepAlive:     ctx.GetString("keepalive"),
 			Fallback:      ctx.GetString("fallback"),
