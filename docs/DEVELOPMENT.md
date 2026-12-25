@@ -55,7 +55,7 @@ The manifest at `/etc/dnstm/versions.json` tracks installed binary versions:
     "slipstream-server": "v2026.12.24.1",
     "vaydns-server": "v0.2.8",
     "ssserver": "v1.25.0",
-    "sshtun-user": "v0.3.11"
+    "sshtun-user": "v0.3.12"
   },
   "updated_at": "2026-12-21T10:00:00Z"
 }
