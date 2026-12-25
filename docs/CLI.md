@@ -47,7 +47,7 @@ This command:
 - Creates DNS router service
 - Downloads and installs transport binaries
 - Starts the built-in SOCKS5 proxy (`dnstm-socks`) with a generated user and password
-- Configures firewall rules (port 53 UDP/TCP)
+- Configures firewall rules (port 53 UDP)
 
 Running `dnstm install` again after an install that failed or was interrupted part way finishes it, keeping the configuration and mode. `dnstm update` says so when an install did not finish.
 

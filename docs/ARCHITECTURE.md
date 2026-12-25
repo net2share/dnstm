@@ -170,4 +170,4 @@ Supports:
 - firewalld
 - iptables (direct)
 
-Opens port 53 UDP/TCP for DNS. Transport ports (5310+) listen on 127.0.0.1 and need no rule. See [Firewall Rules](CONFIGURATION.md#firewall-rules).
+Opens port 53 UDP for DNS. Transport ports (5310+) listen on 127.0.0.1 and need no rule. See [Firewall Rules](CONFIGURATION.md#firewall-rules).
