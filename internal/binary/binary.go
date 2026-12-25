@@ -135,7 +135,7 @@ var DefaultBinaries = map[BinaryType]BinaryDef{
 		EnvVar:        "DNSTM_VAYDNS_SERVER_PATH",
 		URLPattern:    "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-server-{os}-{rarch}{ext}",
 		ChecksumURL:   "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-server-{os}-{rarch}.sha256",
-		PinnedVersion: "v0.2.8",
+		PinnedVersion: "v0.2.9",
 		Platforms: map[string][]string{
 			"linux":   {"amd64", "arm64", "386", "arm"},
 			"darwin":  {"amd64", "arm64"},
@@ -184,7 +184,7 @@ var DefaultBinaries = map[BinaryType]BinaryDef{
 		EnvVar:        "DNSTM_TEST_VAYDNS_CLIENT_PATH",
 		URLPattern:    "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-client-{os}-{rarch}{ext}",
 		ChecksumURL:   "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-client-{os}-{rarch}.sha256",
-		PinnedVersion: "v0.2.8",
+		PinnedVersion: "v0.2.9",
 		Platforms: map[string][]string{
 			"linux":   {"amd64", "arm64", "386", "arm"},
 			"darwin":  {"amd64", "arm64"},

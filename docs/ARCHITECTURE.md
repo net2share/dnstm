@@ -149,7 +149,7 @@ The steps so far:
   - In multi mode, v0.7.1 never enabled the DNS router, so it was down after a reboot. Now it is enabled, so it starts at boot. If it is down while a tunnel runs or is enabled, it is also started. If every tunnel is down too, it stays down.
 - **microsocks gives way to the built-in SOCKS proxy,** on the same port with the same credentials (or none).
 - **Binaries that older versions installed but did not record** are added to `versions.json`, so uninstall removes them.
-- **Shadowsocks tunnels with `block_private` wait for the SOCKS proxy.** v0.8.0 let them run while another program held the proxy's port.
+- **Shadowsocks tunnels are rewritten.** Their log no longer names the sites clients fail to reach. Those with `block_private` wait for the SOCKS proxy: v0.8.0 let them run while another program held the proxy's port.
 
 ## Service Management
 

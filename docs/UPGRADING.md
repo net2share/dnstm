@@ -59,6 +59,7 @@ sudo dnstm update            # Should find nothing more to install
 - **Tunnel tags:** tunnels named `socks`, `dnsrouter`, `router`, `default`, `all` or `none` become `<tag>-tunnel`. Clients keep working; scripts need the new tag.
 - **Single mode:** only the active tunnel keeps running.
 - **Shadowsocks:** existing backends still let clients reach the server's own services. To stop that, turn on [`block_private`](CONFIGURATION.md#shadowsocks-backend).
+- **New VayDNS tunnels:** they get a 4-byte client ID, so their clients need `-clientid-size 4`. See [above](#from-v080-or-later). Existing tunnels keep their size.
 - **SSH users:** if sshtun-user configured sshd, its fail2ban jail now works and bans an address after 5 failed logins in 10 minutes.
 
 `tunnel share` now prints URLs in the format of [dnst-url-spec](https://github.com/net2share/dnst-url-spec) v1.0. Clients that import them need a version that reads it; tunnels already set up on clients are not affected.
