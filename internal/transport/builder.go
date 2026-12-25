@@ -64,6 +64,7 @@ type TunnelBuildResult struct {
 	ConfigDir    string
 	ReadPaths    []string
 	BindToPort53 bool
+	env          []string
 	proxyAddr    string // the built-in SOCKS proxy, if it connects out through it
 	// configFile, if set, is written to GeneratedConfigFile in ConfigDir.
 	configFile []byte
@@ -81,6 +82,7 @@ func (r *TunnelBuildResult) unit(serviceName string) *service.ServiceConfig {
 		User:             system.DnstmUser,
 		Group:            system.DnstmUser,
 		Command:          r.Command,
+		Environment:      r.env,
 		ReadOnlyPaths:    r.ReadPaths,
 		BindToPrivileged: r.BindToPort53,
 	}
@@ -261,10 +263,16 @@ func planSlipstreamShadowsocks(tunnel *config.TunnelConfig, backend *config.Back
 
 	configPath := filepath.Join(result.ConfigDir, GeneratedConfigFile)
 	result.Command = []string{ssserver, "-c", configPath}
+	result.env = []string{"RUST_LOG=" + shadowsocksLog}
 	result.ReadPaths = append(result.ReadPaths, configPath)
 
 	return result, nil
 }
+
+// shadowsocksLog is what ssserver logs. tcprelay names the site for every
+// connection that fails; there is no finer filter, so its other messages, such
+// as failed logins, go too. hickory_net, the DNS client, names one in a warning.
+const shadowsocksLog = "info,shadowsocks_service::server::tcprelay=off,hickory_net=error"
 
 // planDNSTT plans a DNSTT tunnel.
 func planDNSTT(tunnel *config.TunnelConfig, backend *config.BackendConfig, targetAddr string, opts *BuildOptions, bin binaryPath, result *TunnelBuildResult) (*TunnelBuildResult, error) {

@@ -154,6 +154,13 @@ Supported methods:
 - `aes-128-gcm`
 - `chacha20-ietf-poly1305`
 
+By default, `ssserver` would log the site for every connection that fails. dnstm turns that part of its log off, and with it the messages about failed logins. When a client cannot connect, or to look for another problem, turn it on for a while: run `systemctl edit dnstm-<tag>`, add the lines below and restart the tunnel. Remove them afterwards with `systemctl revert dnstm-<tag>`, which removes all your changes to that unit, and another restart:
+
+```ini
+[Service]
+Environment=RUST_LOG=info
+```
+
 ### Custom Backend
 
 Forward traffic to any custom address.

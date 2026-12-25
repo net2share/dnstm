@@ -7,6 +7,7 @@ Wants=network-online.target
 Type=simple
 User=dnstm
 Group=dnstm
+Environment=RUST_LOG=info,shadowsocks_service::server::tcprelay=off,hickory_net=error
 ExecStart="/usr/local/bin/ssserver" "-c" "/etc/dnstm/tunnels/tag/config.json"
 Restart=always
 RestartSec=5

@@ -116,6 +116,23 @@ func CheckUnitPath(p string) error {
 	return nil
 }
 
+// checkEnvironment reports whether a NAME=value setting can be written to
+// Environment= without quoting.
+func checkEnvironment(s string) error {
+	name, _, ok := strings.Cut(s, "=")
+	if !ok || name == "" {
+		return fmt.Errorf("environment setting must be NAME=value: %q", s)
+	}
+	for _, c := range s {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', strings.ContainsRune("_=:,.-/", c):
+		default:
+			return fmt.Errorf("environment setting contains an unsupported character: %q", s)
+		}
+	}
+	return nil
+}
+
 // escapeSpecifiers makes a value safe for settings that resolve "%"
 // specifiers, such as Description= and path lists.
 func escapeSpecifiers(s string) string {
@@ -142,6 +159,14 @@ func RenderUnit(cfg *ServiceConfig) (string, error) {
 		if err := checkSingleLine(field, v); err != nil {
 			return "", fmt.Errorf("service %s: %w", cfg.Name, err)
 		}
+	}
+
+	var env strings.Builder
+	for _, s := range cfg.Environment {
+		if err := checkEnvironment(s); err != nil {
+			return "", fmt.Errorf("service %s: %w", cfg.Name, err)
+		}
+		fmt.Fprintf(&env, "Environment=%s\n", s)
 	}
 
 	var paths strings.Builder
@@ -195,7 +220,7 @@ Wants=%[2]s
 Type=simple
 User=%[3]s
 Group=%[4]s
-%[9]sExecStart=%[5]s
+%[11]s%[9]sExecStart=%[5]s
 Restart=always
 RestartSec=%[10]d
 StandardOutput=journal
@@ -216,5 +241,5 @@ LockPersonality=yes
 
 [Install]
 WantedBy=multi-user.target
-`, escapeSpecifiers(cfg.Description), wants, cfg.User, cfg.Group, execStart, paths.String(), caps, unitExtra, startCheck, int(RestartDelay.Seconds())), nil
+`, escapeSpecifiers(cfg.Description), wants, cfg.User, cfg.Group, execStart, paths.String(), caps, unitExtra, startCheck, int(RestartDelay.Seconds()), env.String()), nil
 }

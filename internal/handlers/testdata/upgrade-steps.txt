@@ -3,4 +3,4 @@ rename tunnels whose tags are now reserved
 run the services the mode runs
 replace microsocks with the built-in SOCKS proxy
 record the binaries older versions installed
-have tunnels with block_private wait for the SOCKS proxy
+rewrite the units of Shadowsocks tunnels
