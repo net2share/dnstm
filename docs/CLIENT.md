@@ -227,12 +227,12 @@ curl -x socks5h://127.0.0.1:1080 https://httpbin.org/ip
 
 ## VayDNS Settings
 
-`vaydns-client` must use the same settings as the server. A tunnel added with the defaults needs no extra flags. Otherwise, pass the ones that differ in every `vaydns-client` command below:
+`vaydns-client` must use the same settings as the server. A tunnel added with the defaults needs only `-clientid-size 4`, as in the commands below. dnstm before 0.8.1 added tunnels with a size of 2, which is `vaydns-client`'s default: leave the flag out for those. `dnstm tunnel status -t <tag>` shows the size. Pass the other flags only if they differ from the default:
 
 | `tunnel add` flag | `vaydns-client` flag | Default                              |
 | ----------------- | -------------------- | ------------------------------------ |
 | `--record-type`   | `-record-type`       | `txt`                                |
-| `--clientid-size` | `-clientid-size`     | `2`                                  |
+| `--clientid-size` | `-clientid-size`     | `4` (`2` in `vaydns-client`)         |
 | `--idle-timeout`  | `-idle-timeout`      | `10s` (`2m` with `-dnstt-compat`)    |
 | `--keepalive`     | `-keepalive`         | `2s` (`10s` with `-dnstt-compat`)    |
 | `--dnstt-compat`  | `-dnstt-compat`      | off                                  |
@@ -254,14 +254,14 @@ Copy the public key (64 hex digits).
 ### 2. Connect
 
 ```bash
-vaydns-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY -domain DOMAIN -listen 127.0.0.1:1080
+vaydns-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY -domain DOMAIN -clientid-size 4 -listen 127.0.0.1:1080
 ```
 
 Or with key file:
 
 ```bash
 scp root@server:/etc/dnstm/tunnels/<tag>/server.pub ./
-vaydns-client -udp 8.8.8.8:53 -pubkey-file server.pub -domain DOMAIN -listen 127.0.0.1:1080
+vaydns-client -udp 8.8.8.8:53 -pubkey-file server.pub -domain DOMAIN -clientid-size 4 -listen 127.0.0.1:1080
 ```
 
 When connecting to a VayDNS tunnel with dnstt-compat mode enabled, you can use either `vaydns-client` with `-dnstt-compat` or the standard `dnstt-client`:
@@ -291,7 +291,7 @@ dnstm tunnel status -t <tag>
 ### 2. Start Tunnel
 
 ```bash
-vaydns-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY -domain DOMAIN -listen 127.0.0.1:2222
+vaydns-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY -domain DOMAIN -clientid-size 4 -listen 127.0.0.1:2222
 ```
 
 ### 3. SSH Through Tunnel

@@ -148,7 +148,7 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 
 		// clientid_size: only if not dnstt-compat (compat forces 8-byte)
 		if !vaydnsDnsttCompat {
-			cidStr, ok, err := promptUntilValid("Client ID Size", "Client ID size in bytes (1-8)", "2", intBetween("Client ID size", 1, 8))
+			cidStr, ok, err := promptUntilValid("Client ID Size", "Client ID size in bytes (1-8). Clients must use the same", strconv.Itoa(config.NewVayDNSClientIDSize), intBetween("Client ID size", 1, 8))
 			if err != nil || !ok {
 				return err
 			}
@@ -329,45 +329,9 @@ func addTunnelNonInteractive(ctx *actions.Context, cfg *config.Config) error {
 		if mtu == 0 {
 			mtu = config.DefaultMTU
 		}
-		dnsttCompat := ctx.GetBool("dnstt-compat")
-		cid := ctx.GetInt("clientid-size")
-
-		recordType := ctx.GetString("record-type")
-
-		// Validate record-type
-		if recordType != "" {
-			valid := false
-			for _, rt := range config.ValidVayDNSRecordTypes {
-				if recordType == rt {
-					valid = true
-					break
-				}
-			}
-			if !valid {
-				return fmt.Errorf("invalid --record-type '%s' (must be one of: txt, cname, a, aaaa, mx, ns, srv)", recordType)
-			}
-		}
-
-		// clientid-size is ignored by vaydns-server when dnstt-compat is set (forced to 8)
-		if dnsttCompat && cid != 0 {
-			return fmt.Errorf("--clientid-size cannot be used with --dnstt-compat (compat mode forces 8-byte client IDs)")
-		}
-		if dnsttCompat && recordType != "" && recordType != "txt" {
-			return fmt.Errorf("--record-type must be txt when --dnstt-compat is enabled")
-		}
-
-		v := &config.VayDNSConfig{
-			MTU:           mtu,
-			DnsttCompat:   dnsttCompat,
-			ClientIDSize:  cid,
-			IdleTimeout:   ctx.GetString("idle-timeout"),
-			KeepAlive:     ctx.GetString("keepalive"),
-			Fallback:      ctx.GetString("fallback"),
-			QueueSize:     ctx.GetInt("queue-size"),
-			KCPWindowSize: ctx.GetInt("kcp-window-size"),
-			QueueOverflow: ctx.GetString("queue-overflow"),
-			LogLevel:      ctx.GetString("log-level"),
-			RecordType:    recordType,
+		v, err := vaydnsFromFlags(ctx, mtu)
+		if err != nil {
+			return err
 		}
 		tunnelCfg.VayDNS = v
 	}
@@ -379,6 +343,54 @@ func addTunnelNonInteractive(ctx *actions.Context, cfg *config.Config) error {
 	tunnelCfg.Port = port
 
 	return createTunnel(ctx, tunnelCfg, cfg)
+}
+
+// vaydnsFromFlags returns the VayDNS settings of a new tunnel.
+func vaydnsFromFlags(ctx *actions.Context, mtu int) (*config.VayDNSConfig, error) {
+	dnsttCompat := ctx.GetBool("dnstt-compat")
+	cid := ctx.GetInt("clientid-size")
+
+	recordType := ctx.GetString("record-type")
+
+	// Validate record-type
+	if recordType != "" {
+		valid := false
+		for _, rt := range config.ValidVayDNSRecordTypes {
+			if recordType == rt {
+				valid = true
+				break
+			}
+		}
+		if !valid {
+			return nil, fmt.Errorf("invalid --record-type '%s' (must be one of: txt, cname, a, aaaa, mx, ns, srv)", recordType)
+		}
+	}
+
+	// clientid-size is ignored by vaydns-server when dnstt-compat is set (forced to 8)
+	if dnsttCompat && cid != 0 {
+		return nil, fmt.Errorf("--clientid-size cannot be used with --dnstt-compat (compat mode forces 8-byte client IDs)")
+	}
+	if dnsttCompat && recordType != "" && recordType != "txt" {
+		return nil, fmt.Errorf("--record-type must be txt when --dnstt-compat is enabled")
+	}
+
+	if cid == 0 && !dnsttCompat {
+		cid = config.NewVayDNSClientIDSize
+	}
+
+	return &config.VayDNSConfig{
+		MTU:           mtu,
+		DnsttCompat:   dnsttCompat,
+		ClientIDSize:  cid,
+		IdleTimeout:   ctx.GetString("idle-timeout"),
+		KeepAlive:     ctx.GetString("keepalive"),
+		Fallback:      ctx.GetString("fallback"),
+		QueueSize:     ctx.GetInt("queue-size"),
+		KCPWindowSize: ctx.GetInt("kcp-window-size"),
+		QueueOverflow: ctx.GetString("queue-overflow"),
+		LogLevel:      ctx.GetString("log-level"),
+		RecordType:    recordType,
+	}, nil
 }
 
 // vaydnsFlags are the tunnel add flags that only VayDNS has.
@@ -656,8 +668,8 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 		ctx.Output.Status(fmt.Sprintf("Keepalive: %s", v.ResolvedVayDNSKeepAlive()))
 		if v.DnsttCompat {
 			ctx.Output.Status("Mode: dnstt-compat (8-byte client IDs)")
-		} else if v.ClientIDSize > 0 {
-			ctx.Output.Status(fmt.Sprintf("Client ID Size: %d bytes", v.ClientIDSize))
+		} else {
+			ctx.Output.Status(fmt.Sprintf("Client ID Size: %d bytes", v.VayDNSClientIDSizeForFlag()))
 		}
 		rt := v.RecordType
 		if rt == "" {
