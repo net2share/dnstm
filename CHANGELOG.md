@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.8.1](https://github.com/net2share/dnstm/compare/v0.8.0...v0.8.1) (2026-12-25)
+
+
+### Features
+
+* **vaydns:** give new tunnels 4-byte client IDs ([#173](https://github.com/net2share/dnstm/issues/173)) ([2cffa62](https://github.com/net2share/dnstm/commit/2cffa620036a6b2cd662a8f0baf874b593db81e2))
+
+
+### Bug Fixes
+
+* keep failed logins of one SSH tunnel user from locking out the others ([#170](https://github.com/net2share/dnstm/issues/170)) ([9f14aa3](https://github.com/net2share/dnstm/commit/9f14aa3073e31e2a1ea760c202d3c03d90c56de3))
+* keep the sites SSH tunnel users visit out of the log ([#174](https://github.com/net2share/dnstm/issues/174)) ([c866c99](https://github.com/net2share/dnstm/commit/c866c99ed20052729eab5f665ab54e20c0ec52a6))
+* open port 53 for UDP only ([#171](https://github.com/net2share/dnstm/issues/171)) ([f5b0338](https://github.com/net2share/dnstm/commit/f5b0338d3a0da200d48317817fc3a51bb8db013a))
+* run Slipstream on Debian 10, Ubuntu 20.04 and other older systems ([#168](https://github.com/net2share/dnstm/issues/168)) ([5ab3466](https://github.com/net2share/dnstm/commit/5ab3466cc8c0538d36a9774e3bbd08b0e712de63))
+* **shadowsocks:** keep the sites clients visit out of the logs ([#172](https://github.com/net2share/dnstm/issues/172)) ([c8fd7c8](https://github.com/net2share/dnstm/commit/c8fd7c86848c0a022fd845b4adc34eaaa19e05ba))
+* **shadowsocks:** run tunnels with block_private only while the SOCKS proxy does ([#162](https://github.com/net2share/dnstm/issues/162)) ([cb3db61](https://github.com/net2share/dnstm/commit/cb3db61a503dfc9a1b7d61dc071e8dab69ac5913))
+* **vaydns:** use VayDNS v0.2.9 ([#175](https://github.com/net2share/dnstm/issues/175)) ([9b31325](https://github.com/net2share/dnstm/commit/9b31325e917e413738fca821a49660d15cad6efd))
+
 ## [0.8.0](https://github.com/net2share/dnstm/compare/v0.7.1...v0.8.0) (2026-12-23)
 
 
