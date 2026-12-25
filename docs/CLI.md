@@ -117,7 +117,7 @@ dnstm tunnel add -t my-tunnel \
 
 An option of another transport, such as `--queue-size` with `--transport dnstt`, is an error.
 
-The longest client ID depends on the domain, since both share a DNS name: 120 bytes for `t.example.com`, less for a longer domain. dnstm refuses one that no client can use. The same goes for a KCP window over 65535, also when it comes from the default of half the queue. Clients need the same `-clientid-size`, whose default in vaydns-client is 2, and with vaydns-client's default `-max-qname-len` of 101 only about 27 bytes fit.
+The longest client ID depends on the domain, since both share a DNS name: 120 bytes for `t.example.com`, less for a longer domain. dnstm refuses one that no client can use. The same goes for a KCP window over 65535, also when it comes from the default of half the queue. Clients need the same `-clientid-size`, whose default in vaydns-client is 2, and with vaydns-client's default `-max-qname-len` of 101 only about 27 bytes fit. With that default, 4 bytes fit a domain of up to 51 characters and 2 bytes one of up to 54; clients of a longer one need a higher `-max-qname-len`.
 
 In the menu, Tunnels → Add asks for the VayDNS settings. It asks for `--fallback`, `--kcp-window-size`, `--queue-overflow` and `--log-level` only if you answer Yes to "Advanced options?" (default No); otherwise they keep vaydns-server's defaults.
 

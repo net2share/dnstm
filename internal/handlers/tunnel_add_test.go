@@ -1,9 +1,12 @@
 package handlers
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/router"
 )
 
 func TestIntBetween(t *testing.T) {
@@ -23,17 +26,26 @@ func TestIntBetween(t *testing.T) {
 }
 
 // The size is stored in a new tunnel. An existing one without it stays at 2.
-func TestNewClientIDSize(t *testing.T) {
+func TestNewTunnelClientIDSize(t *testing.T) {
 	for _, tt := range []struct {
-		flag   int
-		compat bool
+		values map[string]any
 		want   int
-	}{{0, false, 4}, {2, false, 2}, {8, false, 8}, {0, true, 0}} {
-		if got := newClientIDSize(tt.flag, tt.compat); got != tt.want {
-			t.Errorf("newClientIDSize(%d, %v) = %d, want %d", tt.flag, tt.compat, got, tt.want)
+	}{
+		{map[string]any{}, 4},
+		{map[string]any{"clientid-size": 2}, 2},
+		{map[string]any{"clientid-size": 8}, 8},
+		{map[string]any{"dnstt-compat": true}, 0},
+	} {
+		v, err := vaydnsFromFlags(&actions.Context{Values: tt.values}, config.DefaultMTU)
+		if err != nil || v.ClientIDSize != tt.want {
+			t.Errorf("%v: got %+v, %v, want a size of %d", tt.values, v, err, tt.want)
 		}
 	}
-	if got := (&config.VayDNSConfig{}).VayDNSClientIDSizeForFlag(); got != 2 {
+	old := router.NewTunnel(&config.TunnelConfig{Transport: config.TransportVayDNS, VayDNS: &config.VayDNSConfig{}})
+	if got := old.Config.VayDNS.VayDNSClientIDSizeForFlag(); got != 2 {
 		t.Errorf("a tunnel without a size uses %d, want 2", got)
+	}
+	if info := old.GetFormattedInfo("", ""); !strings.Contains(info, "ClientID:  2 bytes\n") {
+		t.Errorf("status of a tunnel without a size:\n%s", info)
 	}
 }

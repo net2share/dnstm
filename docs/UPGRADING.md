@@ -9,6 +9,8 @@ sudo dnstm update --force    # Install them
 
 In the menu, choose Update. After updating itself, dnstm runs the new version's [upgrade steps](ARCHITECTURE.md#upgrades) and installs the binaries that version pins. It stays within the installed major version. See [Update Command](CLI.md#update-command) for the details.
 
+VayDNS tunnels added with v0.8.1 or later get a 4-byte client ID instead of 2, so their clients need `-clientid-size 4`. `tunnel share` includes it; scripts that print a `vaydns-client` command must add it. Existing tunnels keep their size, also through `config load`. If you run `tunnel add` for an older tunnel again, with keys you kept, add `--clientid-size 2`, or its clients stop working.
+
 ## From v0.7.1
 
 ### 1. Back up

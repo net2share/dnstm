@@ -165,8 +165,8 @@ Status:    %s
 		info += fmt.Sprintf("Keepalive: %s\n", v.ResolvedVayDNSKeepAlive())
 		if v.DnsttCompat {
 			info += "Compat:    dnstt\n"
-		} else if v.ClientIDSize > 0 {
-			info += fmt.Sprintf("ClientID:  %d bytes\n", v.ClientIDSize)
+		} else {
+			info += fmt.Sprintf("ClientID:  %d bytes\n", v.VayDNSClientIDSizeForFlag())
 		}
 		rt := v.RecordType
 		if rt == "" {
