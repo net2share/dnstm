@@ -46,6 +46,23 @@ func TestExecLine(t *testing.T) {
 	}
 }
 
+func TestUnitEnvironment(t *testing.T) {
+	cfg := &ServiceConfig{Name: "x", User: "u", Group: "g", Command: []string{"/bin/x"}, Environment: []string{"RUST_LOG=info,a::b=off"}}
+	got, err := RenderUnit(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "\nEnvironment=RUST_LOG=info,a::b=off\nExecStart=") {
+		t.Errorf("no Environment= line before ExecStart=:\n%s", got)
+	}
+	for _, bad := range []string{"", "A", "=x", "A=b c", "A=b\nExecStart=/x", "A=%h", `A="b"`, `A=\x`} {
+		cfg.Environment = []string{bad}
+		if _, err := RenderUnit(cfg); err == nil {
+			t.Errorf("Environment %q accepted", bad)
+		}
+	}
+}
+
 func TestCheckUnitPath(t *testing.T) {
 	ok := []string{"/etc/dnstm/tunnels/a/server.key", "/opt/k-1/key.pem", "/opt/100%/k", "/opt/ünï/k"}
 	bad := []string{"relative/k", "/opt/../etc/k", "/opt//k", "/opt/k/", "/opt/my key", "/opt/k\n", `/opt/"k"`, `/opt/k\x`, "/opt/'k'", "/opt/\xe4/k", "/opt/\uFFFF/k"}

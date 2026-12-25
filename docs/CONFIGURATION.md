@@ -154,6 +154,13 @@ Supported methods:
 - `aes-128-gcm`
 - `chacha20-ietf-poly1305`
 
+`ssserver` logs starts, stops and its own problems, but not the sites that clients fail to reach, which it would name by default. To see those while you look for a problem, run `systemctl edit dnstm-<tag>`, add the lines below and restart the tunnel. Remove them afterwards with `systemctl revert dnstm-<tag>` and another restart:
+
+```ini
+[Service]
+Environment=RUST_LOG=info
+```
+
 ### Custom Backend
 
 Forward traffic to any custom address.

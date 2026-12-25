@@ -18,6 +18,7 @@ type ServiceConfig struct {
 	User           string
 	Group          string
 	Command        []string // Executable path followed by its arguments
+	Environment    []string // NAME=value settings for the command
 	ReadOnlyPaths  []string // Paths that should be read-only
 	ReadWritePaths []string // Paths that should be read-write
 	// InaccessiblePaths are hidden from the service; missing ones are ignored.
