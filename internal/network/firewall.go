@@ -204,8 +204,16 @@ func firewalldHas(port string) (bool, error) {
 
 // allowFirewalld opens the port, and records it if it was not open.
 func allowFirewalld() error {
-	marks := markedFirewalld()
-	before := len(marks)
+	before := markedFirewalld()
+	marks := slices.DeleteFunc(slices.Clone(before), func(port string) bool {
+		if slices.Contains(port53[:1], port) {
+			return false // opened again below
+		}
+		// The admin closed it. Forget it, so that uninstall leaves it alone
+		// if they open it for something else.
+		open, err := firewalldHas(port)
+		return err == nil && !open
+	})
 	var args []string
 	for _, port := range port53[:1] {
 		args = append(args, "--add-port="+port)
@@ -224,7 +232,7 @@ func allowFirewalld() error {
 	if err := run("firewall-cmd", append([]string{"--permanent"}, args...)...); err != nil {
 		return err
 	}
-	if len(marks) == before {
+	if slices.Equal(marks, before) {
 		return nil
 	}
 	if err := fsutil.WriteFileAtomic(firewalldMarks, []byte(strings.Join(marks, "\n")+"\n"), 0644); err != nil {

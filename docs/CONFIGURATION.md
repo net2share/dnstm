@@ -378,15 +378,22 @@ Directory permissions:
 
 dnstm opens port 53 (UDP) in the active firewall on install, on every router start (in multi mode also when a tunnel is added or started) and on mode switches. A rule that already opens the port to everyone is left as it is; dnstm warns about a ufw `limit` rule, which slows tunnels down. Uninstall removes the rules dnstm added and prints the commands for other such rules. It adds nothing else: no NAT rules and no firewall reloads.
 
-Versions up to 0.8.0 also opened port 53 for TCP, on which nothing listens. That rule stays on existing servers until uninstall, but dnstm no longer adds it back, so you can remove it if nothing else needs it. Run the command for your firewall:
+Versions up to 0.8.0 also opened port 53 for TCP, on which nothing listens. That rule stays on existing servers until uninstall, but dnstm no longer adds it back, so you can remove it if nothing else needs it:
 
 ```bash
+# ufw. If it is installed but inactive, run the iptables commands too
 ufw delete allow 53/tcp
-firewall-cmd --remove-port=53/tcp && firewall-cmd --permanent --remove-port=53/tcp
-iptables -D INPUT -p tcp --dport 53 -m comment --comment dnstm -j ACCEPT  # and the same with ip6tables
+
+# firewalld (while it is running)
+firewall-cmd --remove-port=53/tcp
+firewall-cmd --permanent --remove-port=53/tcp
+
+# iptables, and the same with ip6tables
+iptables -D INPUT -p tcp --dport 53 -m comment --comment dnstm -j ACCEPT
+iptables -D INPUT -p tcp --dport 53 -j ACCEPT   # added before 0.8.0: repeat until it finds no rule
 ```
 
-With iptables, also save the rules if your server does that (`netfilter-persistent save`).
+With iptables, save the rules afterwards if your server restores them at boot: `netfilter-persistent save`, or `iptables-save > /etc/sysconfig/iptables` and `ip6tables-save > /etc/sysconfig/ip6tables`.
 
 ### UFW
 

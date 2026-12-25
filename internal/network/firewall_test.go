@@ -433,8 +433,8 @@ func TestRemoveKeepsUnmarkedRules(t *testing.T) {
 	}
 
 	dir := iptablesHost(t)
-	write(dir, "iptables.rules", "INPUT -p udp -m udp --dport 53 -j ACCEPT\nINPUT -p udp -m udp --dport 53 -j ACCEPT\nINPUT -s 10.0.0.1 -p udp --dport 53 -j ACCEPT\n")
-	if kept, err := RemovePort53Rules(); err != nil || !slices.Equal(kept, []string{"iptables -D INPUT -p udp --dport 53 -j ACCEPT", "iptables -D INPUT -p udp --dport 53 -j ACCEPT", "netfilter-persistent save"}) {
+	write(dir, "iptables.rules", "INPUT -p udp -m udp --dport 53 -j ACCEPT\nINPUT -p tcp -m tcp --dport 53 -j ACCEPT\nINPUT -p udp -m udp --dport 53 -j ACCEPT\nINPUT -s 10.0.0.1 -p udp --dport 53 -j ACCEPT\n")
+	if kept, err := RemovePort53Rules(); err != nil || !slices.Equal(kept, []string{"iptables -D INPUT -p udp --dport 53 -j ACCEPT", "iptables -D INPUT -p tcp --dport 53 -j ACCEPT", "iptables -D INPUT -p udp --dport 53 -j ACCEPT", "netfilter-persistent save"}) {
 		t.Errorf("iptables: kept %q, %v", kept, err)
 	}
 }
@@ -476,6 +476,35 @@ func TestOldTCPRule(t *testing.T) {
 				t.Errorf("the TCP rule came back:\n%s", got)
 			}
 		})
+	}
+}
+
+// A TCP port the admin closed and later opened again is theirs.
+func TestFirewalldForgetsClosedPort(t *testing.T) {
+	dir := fakeHost(t, map[string]string{"firewall-cmd": fakeFirewalld, "systemctl": fakeLogger})
+	state := filepath.Join(dir, "firewalld.ports")
+	write := func(path, data string) {
+		if err := os.WriteFile(path, []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(state, "53/udp\n") // 53/tcp closed by hand
+	write(firewalldMarks, "53/udp\n53/tcp\n")
+	if err := AllowPort53(); err != nil {
+		t.Fatal(err)
+	}
+	if got := markedFirewalld(); !slices.Equal(got, []string{"53/udp"}) {
+		t.Errorf("marks = %q, want 53/udp alone", got)
+	}
+	write(state, "53/udp\n53/tcp\n")
+	if err := AllowPort53(); err != nil {
+		t.Fatal(err)
+	}
+	if kept, err := RemovePort53Rules(); err != nil || len(kept) != 2 {
+		t.Errorf("RemovePort53Rules = %q, %v; want the commands for 53/tcp", kept, err)
+	}
+	if got, _ := os.ReadFile(state); string(got) != "53/tcp\n" {
+		t.Errorf("ports after uninstall: %q, want 53/tcp kept", got)
 	}
 }
 
