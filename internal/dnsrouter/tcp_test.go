@@ -352,6 +352,32 @@ func TestTCPClientGone(t *testing.T) {
 	}
 }
 
+// A tunnel's connection that failed in the middle of a query is not used again.
+func TestTCPHalfWrittenQuery(t *testing.T) {
+	udp := startBackend(t, "udp", false)
+	r := startRouter(t, []Route{{Domain: "t.example.com", Backend: udp.addr(), TCP: true}})
+	b := r.backends[udp.addr()]
+	b.tcpAfter.Store(int64(time.Hour))
+	up, tunnel := net.Pipe()
+	defer tunnel.Close()
+	up.Close()
+	conn, _ := net.Pipe()
+	s := &stream{conn: conn, done: make(chan struct{}), upstreams: map[*backend]net.Conn{b: &halfConn{Conn: up}}}
+	if r.passOn(s, b, framed(query(1, "a.t.example.com"))) {
+		t.Error("passed on over a broken connection")
+	}
+	if !s.upstreams[b].(*halfConn).closed {
+		t.Error("the connection stays in use")
+	}
+}
+
+type halfConn struct {
+	net.Conn
+	closed bool
+}
+
+func (c *halfConn) Close() error { c.closed = true; return c.Conn.Close() }
+
 func TestTCPListensOnSameAddress(t *testing.T) {
 	r := startRouter(t, nil)
 	if udp, tcp := r.conn.LocalAddr().String(), r.tcp.Addr().String(); udp != tcp {
@@ -436,13 +462,16 @@ func TestStreamLimitPerResolver(t *testing.T) {
 	c := tcpClient(t, r)
 	askTCP(t, c, query(1, "a.t.example.com"))
 	quiet := addTestStream(t, r, "2001:db8::/64", 0, 0)
+	first := addTestStream(t, r, "192.0.2.1/32", time.Hour, time.Hour)
 	for i := range time.Duration(2 * maxStreams) {
-		addTestStream(t, r, "192.0.2.1/32", time.Hour+i, time.Hour+i)
+		addTestStream(t, r, "192.0.2.1/32", time.Hour+1+i, time.Hour+1+i)
 	}
 	if quiet.closed {
 		t.Error("a resolver with one connection lost it")
 	}
 	askTCP(t, c, query(2, "a.t.example.com"))
+	// A closed connection's reader drops it a second time.
+	r.dropStream(first)
 	if n := r.streamsFrom[netip.MustParsePrefix("192.0.2.1/32")]; streams(r) != maxStreams || n != maxStreams-2 {
 		t.Errorf("%d connections, %d of them of the busy resolver", streams(r), n)
 	}

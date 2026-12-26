@@ -21,8 +21,8 @@ const (
 	// streamIdleTimeout closes a connection without a query for this long.
 	streamIdleTimeout = 30 * time.Second
 
-	// streamWriteTimeout closes a connection whose other end does not read:
-	// one that takes nothing for this long.
+	// streamWriteTimeout closes a connection whose other end does not read,
+	// or takes less than about 8 KB/s.
 	streamWriteTimeout = 10 * time.Second
 
 	// streamSendBuffer is what the kernel may hold of a connection's answers.
@@ -249,7 +249,7 @@ func (r *Router) readStream(s *stream) {
 }
 
 // deadlineWriter gives each write to a connection its own deadline, so that
-// only one that makes no progress fails.
+// a long burst of answers does not run into it.
 type deadlineWriter struct {
 	conn    net.Conn
 	timeout time.Duration
@@ -302,8 +302,11 @@ func (r *Router) passOn(s *stream, b *backend, query []byte) bool {
 	s.mu.Lock()
 	up := s.upstreams[b]
 	s.mu.Unlock()
-	if up != nil && writeUpstream(up, query) {
-		return true
+	if up != nil {
+		if writeUpstream(up, query) {
+			return true
+		}
+		up.Close() // it may have got half of the query
 	}
 	if time.Since(r.epoch) < time.Duration(b.tcpAfter.Load()) {
 		return false
