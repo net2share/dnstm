@@ -312,11 +312,12 @@ func init() {
 				ShowIf: func(ctx *Context) bool { return !ctx.IsInteractive },
 			},
 			{
-				Name:    "mtu",
-				Label:   "MTU for DNSTT and VayDNS",
-				Type:    InputTypeNumber,
-				Default: strconv.Itoa(config.DefaultMTU),
-				ShowIf:  func(ctx *Context) bool { return !ctx.IsInteractive },
+				Name:        "mtu",
+				Label:       "MTU for DNSTT and VayDNS",
+				Type:        InputTypeNumber,
+				Description: fmt.Sprintf("DNSTT and VayDNS: MTU (512-1400; at least %d with --record-type a)", config.MinMTURecordTypeA),
+				Default:     strconv.Itoa(config.DefaultMTU),
+				ShowIf:      func(ctx *Context) bool { return !ctx.IsInteractive },
 			},
 			{
 				Name:        "dnstt-compat",
