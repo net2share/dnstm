@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.8.2](https://github.com/net2share/dnstm/compare/v0.8.1...v0.8.2) (2026-12-26)
+
+
+### Features
+
+* answer DNS queries over TCP ([#176](https://github.com/net2share/dnstm/issues/176)) ([fbb2800](https://github.com/net2share/dnstm/commit/fbb28003091d1536db1c7054cbb40cc7dd583e31))
+
+
+### Bug Fixes
+
+* **vaydns:** refuse settings with which vaydns-server does not start ([#178](https://github.com/net2share/dnstm/issues/178)) ([463a5da](https://github.com/net2share/dnstm/commit/463a5dad6d8050484df1c9f38ee8eea3431c8f01))
+
 ## [0.8.1](https://github.com/net2share/dnstm/compare/v0.8.0...v0.8.1) (2026-12-25)
 
 
