@@ -257,7 +257,7 @@ VayDNS with dnstt-compatible wire format:
 
 | Field             | Type   | Default                              | Description                                                                                                  |
 | ----------------- | ------ | ------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `mtu`             | int    | 1232                                 | MTU size (512-1400)                                                                                          |
+| `mtu`             | int    | 1232                                 | MTU size (512-1400; at least 730 with the record type `a`)                                                   |
 | `private_key`     | string | (auto-generated)                     | Path to Curve25519 private key                                                                               |
 | `idle_timeout`    | string | `10s` (native) / `2m` (dnstt-compat) | Connection idle timeout                                                                                      |
 | `keep_alive`      | string | `2s` (native) / `10s` (dnstt-compat) | Keepalive interval (must be < idle_timeout)                                                                  |
@@ -268,7 +268,7 @@ VayDNS with dnstt-compatible wire format:
 | `kcp_window_size` | int    | 0                                    | KCP window size (0 = queue_size/2, must be ≤ queue_size and at most 65535)                                   |
 | `queue_overflow`  | string | `drop`                               | Queue overflow strategy: `drop` or `block`                                                                   |
 | `log_level`       | string | `info`                               | Server log level: `debug`, `info`, `warning`, `error`                                                        |
-| `record_type`     | string | `txt`                                | DNS record type: `txt`, `cname`, `a`, `aaaa`, `mx`, `ns`, `srv` (must be `txt` when dnstt_compat is enabled) |
+| `record_type`     | string | `txt`                                | DNS record type: `txt`, `cname`, `a`, `aaaa`, `mx`, `ns`, `srv` (must be `txt` when dnstt_compat is enabled). With `cname`, `mx`, `ns` and `srv`, the domain can have at most 118 characters |
 
 **Note:** VayDNS does not support the `shadowsocks` backend type.
 

@@ -153,6 +153,28 @@ func TestPrepareLoadedConfig(t *testing.T) {
 	}
 }
 
+// A loaded config must work, but a server that already has a value that does
+// not must stay changeable: every save runs Validate.
+func TestPrepareLoadedConfigRefusesUnusable(t *testing.T) {
+	if err := transport.Available(config.TransportVayDNS); err != nil {
+		t.Skip(err)
+	}
+	cfg := &config.Config{Tunnels: []config.TunnelConfig{{
+		Tag: "t1", Transport: config.TransportVayDNS, Backend: config.BuiltinSocksTag, Domain: "t1.example.com",
+		VayDNS: &config.VayDNSConfig{RecordType: "a", MTU: 600},
+	}}}
+	if err := prepareLoadedConfig(cfg, nil); err == nil || !strings.Contains(err.Error(), "at least 730") {
+		t.Errorf("an MTU of 600 with the record type a: %v", err)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Errorf("a server that has it can no longer save its config: %v", err)
+	}
+	cfg.Tunnels[0].VayDNS.MTU = 730
+	if err := prepareLoadedConfig(cfg, nil); err != nil {
+		t.Errorf("an MTU of 730: %v", err)
+	}
+}
+
 func TestServicesToRun(t *testing.T) {
 	off := false
 	cfg := &config.Config{Route: config.RouteConfig{Mode: "multi"}, Tunnels: []config.TunnelConfig{
