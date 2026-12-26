@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/golden"
+	"github.com/net2share/dnstm/internal/network"
 )
 
 func TestUpgradeState(t *testing.T) {
@@ -154,5 +156,24 @@ func TestShadowsocksTunnels(t *testing.T) {
 	got := shadowsocksTunnels(cfg)
 	if len(got) != 2 || got[0] != &cfg.Tunnels[1] || got[1] != &cfg.Tunnels[3] {
 		t.Errorf("got %d tunnels, want b and d", len(got))
+	}
+}
+
+// A server that manages its firewall otherwise still gets the later steps.
+func TestOpenPort53TCP(t *testing.T) {
+	t.Cleanup(func() { allowPort53 = network.AllowPort53 })
+	calls := 0
+	for _, fail := range []error{nil, errors.New("no firewall")} {
+		allowPort53 = func() error { calls++; return fail }
+		var out strings.Builder
+		if err := openPort53TCP(&NoteWriter{W: &out}); err != nil {
+			t.Errorf("step failed: %v", err)
+		}
+		if strings.Contains(out.String(), "no firewall") != (fail != nil) {
+			t.Errorf("output %q after %v", out.String(), fail)
+		}
+	}
+	if calls != 2 {
+		t.Errorf("firewall opened %d times, want 2", calls)
 	}
 }

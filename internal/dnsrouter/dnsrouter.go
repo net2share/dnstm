@@ -6,7 +6,9 @@ import (
 	"log"
 	"math/rand/v2"
 	"net"
+	"net/netip"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,6 +34,7 @@ const (
 type Route struct {
 	Domain  string // Domain suffix to match (e.g., "example.com")
 	Backend string // Backend address (e.g., "127.0.0.1:5310")
+	TCP     bool   // The backend may also take queries over TCP
 }
 
 // Router forwards DNS queries to backends by domain suffix.
@@ -46,6 +49,9 @@ type Route struct {
 // therefore costs fixed memory and cannot crowd out newer queries. An
 // answer with a question must match its query's, so a late answer to a
 // reused ID is not passed to the wrong client.
+//
+// Queries over TCP go to a backend that speaks TCP over a connection of
+// their own, and to the others through the same table as those over UDP.
 type Router struct {
 	listenAddr     string
 	routes         []Route
@@ -54,19 +60,29 @@ type Router struct {
 	epoch          time.Time // deadlines count from here, on the monotonic clock
 
 	conn     *net.UDPConn
+	tcp      net.Listener // nil if the TCP port is taken
 	backends map[string]*backend
 	done     chan struct{}
 	stopOnce sync.Once
 	wg       sync.WaitGroup
+
+	streamIdle  time.Duration // streamIdleTimeout, except in tests
+	streamWrite time.Duration // streamWriteTimeout, except in tests
+
+	streamsMu   sync.Mutex
+	streams     map[*stream]struct{}
+	streamsFrom map[netip.Prefix]int // how many of them each resolver has
 
 	queriesTotal atomic.Uint64
 	errorsTotal  atomic.Uint64
 	logs         ratelog.Logger
 }
 
-// pendingQuery is a forwarded query awaiting its response.
+// pendingQuery is a forwarded query awaiting its response. A free slot has
+// neither client nor stream.
 type pendingQuery struct {
-	client     *net.UDPAddr  // nil when the slot is free
+	client     *net.UDPAddr  // who asked over UDP
+	stream     *stream       // or over TCP
 	question   uint64        // questionKey of the query
 	deadline   time.Duration // since the router's epoch
 	id         uint16        // the client's transaction ID
@@ -77,6 +93,9 @@ type pendingQuery struct {
 type backend struct {
 	addr string
 	conn *net.UDPConn
+	tcp  bool // it may also take queries over TCP
+
+	tcpAfter atomic.Int64 // try TCP again then, since the router's epoch
 
 	mu         sync.Mutex
 	slots      []pendingQuery // indexed by the transaction ID the router assigned
@@ -92,7 +111,8 @@ type backend struct {
 func NewRouter(listenAddr string, routes []Route, defaultBackend string) *Router {
 	sorted := make([]Route, len(routes))
 	for i, rt := range routes {
-		sorted[i] = Route{Domain: strings.TrimSuffix(strings.ToLower(rt.Domain), "."), Backend: rt.Backend}
+		rt.Domain = strings.TrimSuffix(strings.ToLower(rt.Domain), ".")
+		sorted[i] = rt
 	}
 	sort.SliceStable(sorted, func(i, j int) bool {
 		return strings.Count(sorted[i].Domain, ".") > strings.Count(sorted[j].Domain, ".")
@@ -103,6 +123,10 @@ func NewRouter(listenAddr string, routes []Route, defaultBackend string) *Router
 		defaultBackend: defaultBackend,
 		timeout:        DefaultTimeout,
 		epoch:          time.Now(),
+		streamIdle:     streamIdleTimeout,
+		streamWrite:    streamWriteTimeout,
+		streams:        make(map[*stream]struct{}),
+		streamsFrom:    make(map[netip.Prefix]int),
 	}
 }
 
@@ -131,6 +155,7 @@ func (r *Router) Start() error {
 			r.closeBackends()
 			return err
 		}
+		b.tcp = rt.TCP
 		r.backends[rt.Backend] = b
 	}
 
@@ -140,6 +165,14 @@ func (r *Router) Start() error {
 		return fmt.Errorf("failed to listen: %w", err)
 	}
 	r.conn = conn
+	// The same port, also if it was chosen above. Tunnels work without TCP,
+	// so another program that holds the port is no reason to stop.
+	tcp, err := net.Listen("tcp", net.JoinHostPort(host(r.listenAddr), strconv.Itoa(conn.LocalAddr().(*net.UDPAddr).Port)))
+	if err != nil {
+		log.Printf("[dnsrouter] No queries over TCP: %v", err)
+	} else {
+		r.tcp = tcp
+	}
 	r.done = make(chan struct{})
 
 	for _, b := range r.backends {
@@ -149,6 +182,10 @@ func (r *Router) Start() error {
 	r.wg.Add(2)
 	go r.serve()
 	go r.expirePending()
+	if r.tcp != nil {
+		r.wg.Add(1)
+		go r.serveTCP()
+	}
 
 	log.Printf("[dnsrouter] Listening on %s", r.listenAddr)
 	return nil
@@ -162,6 +199,10 @@ func (r *Router) Stop() error {
 	r.stopOnce.Do(func() {
 		close(r.done)
 		r.conn.Close()
+		if r.tcp != nil {
+			r.tcp.Close()
+		}
+		r.closeStreams()
 		r.closeBackends()
 		r.wg.Wait()
 		log.Printf("[dnsrouter] Stopped")
@@ -182,6 +223,12 @@ func (r *Router) stopping() bool {
 	default:
 		return false
 	}
+}
+
+// host returns the host of a listen address, "" if it names none.
+func host(addr string) string {
+	h, _, _ := net.SplitHostPort(addr)
+	return h
 }
 
 func dialBackend(addr string) (*backend, error) {
@@ -231,35 +278,50 @@ func (r *Router) serve() {
 	}
 }
 
-// forward sends one query to its backend under a router-assigned ID.
+// forward sends one query to its backend.
 func (r *Router) forward(packet []byte, client *net.UDPAddr) {
+	if b, question := r.route(packet); b != nil {
+		r.ask(b, packet, pendingQuery{client: client, question: question})
+	}
+}
+
+// route returns the backend for a query and its questionKey, or nil if the
+// query is to be dropped.
+func (r *Router) route(packet []byte) (*backend, uint64) {
 	// Only standard queries: forwarding responses (QR set) or other opcodes
 	// would let anyone pin pending slots on backends that ignore them.
 	if len(packet) >= dnsHeaderSize && (packet[2]&0x80 != 0 || (packet[2]>>3)&0x0f != 0) {
 		r.errorsTotal.Add(1)
 		r.logs.Printf("notquery", "[dnsrouter] Dropping a packet that is not a standard query")
-		return
+		return nil, 0
 	}
 	name, question, err := questionKey(packet)
 	if err != nil {
 		r.errorsTotal.Add(1)
 		r.logs.Printf("parse", "[dnsrouter] Dropping malformed query: %v", err)
-		return
+		return nil, 0
 	}
 	b := r.backendFor(name)
 	if b == nil {
 		r.errorsTotal.Add(1)
 		r.logs.Printf("route", "[dnsrouter] No route for query: %q", name)
-		return
 	}
-	id, evicted := b.register(binary.BigEndian.Uint16(packet), client, question, time.Since(r.epoch)+r.timeout)
+	return b, question
+}
+
+// ask sends a query to its backend over UDP under a router-assigned ID. pq
+// says who asked and what.
+func (r *Router) ask(b *backend, packet []byte, pq pendingQuery) {
+	pq.id = binary.BigEndian.Uint16(packet)
+	pq.deadline = time.Since(r.epoch) + r.timeout
+	id, evicted := b.register(pq)
 	if evicted {
 		r.errorsTotal.Add(1)
 		r.logs.Printf("full "+b.addr, "[dnsrouter] %s: %d queries pending; dropping the oldest", b.addr, maxPending)
 	}
 	binary.BigEndian.PutUint16(packet, id)
 	if _, err := b.conn.Write(packet); err != nil {
-		b.take(id, question)
+		b.take(id, pq.question)
 		if r.stopping() {
 			return
 		}
@@ -304,6 +366,10 @@ func (r *Router) readResponses(b *backend) {
 			continue // expired, unknown, or a late answer to a reused ID
 		}
 		binary.BigEndian.PutUint16(buf, pq.id)
+		if pq.stream != nil {
+			r.answer(pq.stream, append(binary.BigEndian.AppendUint16(make([]byte, 0, 2+n), uint16(n)), buf[:n]...))
+			continue
+		}
 		if _, err := r.conn.WriteToUDP(buf[:n], pq.client); err != nil {
 			if r.stopping() {
 				return
@@ -337,7 +403,7 @@ func (r *Router) expirePending() {
 // register records a query and returns the transaction ID to send it
 // under: the ID freed longest ago, or, when every ID is pending, the oldest
 // query's, which is dropped (evicted is true).
-func (b *backend) register(clientID uint16, client *net.UDPAddr, question uint64, deadline time.Duration) (id uint16, evicted bool) {
+func (b *backend) register(pq pendingQuery) (id uint16, evicted bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.freeLen == 0 {
@@ -348,7 +414,7 @@ func (b *backend) register(clientID uint16, client *net.UDPAddr, question uint64
 		b.freeHead = (b.freeHead + 1) % maxPending
 		b.freeLen--
 	}
-	b.slots[id] = pendingQuery{client: client, id: clientID, question: question, deadline: deadline}
+	b.slots[id] = pq
 	b.append(id)
 	return id, evicted
 }
@@ -360,7 +426,7 @@ func (b *backend) take(id uint16, question uint64) (pendingQuery, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	s := b.slots[id]
-	if s.client == nil || question != 0 && s.question != question {
+	if s.client == nil && s.stream == nil || question != 0 && s.question != question {
 		return pendingQuery{}, false
 	}
 	b.release(id)

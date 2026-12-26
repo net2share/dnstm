@@ -81,6 +81,10 @@ Runs in multi-mode only. Listens on port 53 and routes each DNS query to the tun
 
 It forwards standard queries only, with names of at most 255 bytes. It keeps one socket per tunnel and rewrites each query's transaction ID to one it tracks on that socket, so it holds no goroutine or socket per query. At most 65,536 queries per tunnel wait for an answer, each for 5 to 6 seconds; only when that many are waiting is the oldest dropped to make room. A freed ID is reused last, and an answer that carries a question must match its query's. Per-query problems are logged at most once a minute per kind.
 
+It also answers over TCP. Resolvers ask there when an answer over UDP is late, and some, such as Knot Resolver, stop using a server for an hour or more after a short interruption if it does not answer over TCP either. A VayDNS tunnel whose `vaydns-server` accepts TCP gets such queries over TCP. The other tunnels get them over UDP. At most 512 connections are open at once, each for up to 30 seconds after its last query; at the limit, the resolver with the most loses the one idle the longest. A resolver's connection stays open when a tunnel restarts. If another program holds the TCP port, the router logs it and answers over UDP alone.
+
+In single mode, the active tunnel binds the port itself, so it is up to that tunnel whether TCP is answered. DNSTT and Slipstream do not support it.
+
 ### Tunnel Services (`dnstm-<tag>`)
 
 Individual systemd services for each configured tunnel. In multi mode each listens on 127.0.0.1 at its own port (assigned from 5310 up); in single mode only the active tunnel runs, on port 53 of the external address. A running tunnel is enabled, so it comes back at boot; a stopped one is disabled.
@@ -150,6 +154,7 @@ The steps so far:
 - **microsocks gives way to the built-in SOCKS proxy,** on the same port with the same credentials (or none).
 - **Binaries that older versions installed but did not record** are added to `versions.json`, so uninstall removes them.
 - **Shadowsocks tunnels are rewritten.** Their log no longer names the sites clients fail to reach. Those with `block_private` wait for the SOCKS proxy: v0.8.0 let them run while another program held the proxy's port.
+- **Port 53 is opened for TCP too.** v0.8.1 opened it for UDP alone.
 
 ## Service Management
 
@@ -170,4 +175,4 @@ Supports:
 - firewalld
 - iptables (direct)
 
-Opens port 53 UDP for DNS. Transport ports (5310+) listen on 127.0.0.1 and need no rule. See [Firewall Rules](CONFIGURATION.md#firewall-rules).
+Opens port 53 UDP/TCP for DNS. Transport ports (5310+) listen on 127.0.0.1 and need no rule. See [Firewall Rules](CONFIGURATION.md#firewall-rules).

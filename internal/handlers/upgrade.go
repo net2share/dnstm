@@ -17,6 +17,7 @@ import (
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/dnsrouter"
 	"github.com/net2share/dnstm/internal/fsutil"
+	"github.com/net2share/dnstm/internal/network"
 	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
@@ -40,6 +41,19 @@ var upgradeSteps = []upgradeStep{
 	{"replace microsocks with the built-in SOCKS proxy", replaceMicrosocks},
 	{"record the binaries older versions installed", recordOlderBinaries},
 	{"rewrite the units of Shadowsocks tunnels", rewriteShadowsocksUnits},
+	{"open port 53 for TCP", openPort53TCP},
+}
+
+var allowPort53 = network.AllowPort53 // replaced in tests
+
+// openPort53TCP opens port 53 for TCP too, on which the DNS router answers.
+// v0.8.1 opened it for UDP alone, and told admins that they could close it. A
+// failure is only a warning, as the host may manage its firewall otherwise.
+func openPort53TCP(out UpgradeOutput) error {
+	if err := allowPort53(); err != nil {
+		out.Warning("Failed to open port 53 in the firewall: " + err.Error())
+	}
+	return nil
 }
 
 // rewriteShadowsocksUnits rewrites the units of the Shadowsocks tunnels and

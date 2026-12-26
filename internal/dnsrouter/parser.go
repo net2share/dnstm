@@ -9,6 +9,9 @@ import (
 // DNS header is 12 bytes, followed by the question section
 const dnsHeaderSize = 12
 
+// typeOPT is the record type of EDNS.
+const typeOPT = 41
+
 var (
 	ErrPacketTooShort    = errors.New("packet too short")
 	ErrLabelTooLong      = errors.New("DNS label too long")
