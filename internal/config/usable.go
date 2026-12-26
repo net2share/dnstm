@@ -43,6 +43,9 @@ func (t *TunnelConfig) CheckUsable() error {
 	if err := t.checkVayDNSRoom(); err != nil {
 		return err
 	}
+	if t.VayDNS.RecordType == "a" && t.VayDNS.MTU != 0 && t.VayDNS.MTU < MinMTURecordTypeA {
+		return fmt.Errorf("vaydns.mtu must be at least %d with the record type a", MinMTURecordTypeA)
+	}
 	if t.VayDNS.KCPWindowSize > maxKCPWindow {
 		return fmt.Errorf("vaydns.kcp_window_size must be at most %d", maxKCPWindow)
 	}
@@ -57,6 +60,11 @@ func (t *TunnelConfig) CheckUsable() error {
 	}
 	return nil
 }
+
+// MinMTURecordTypeA is the smallest MTU with which vaydns-server starts with
+// the record type a, whose records hold 4 bytes each. The other types need less
+// than Validate allows.
+const MinMTURecordTypeA = 730
 
 // maxKCPWindow: KCP sends the window in 16 bits. A window of 65536 reads as 0,
 // and no client gets any data.

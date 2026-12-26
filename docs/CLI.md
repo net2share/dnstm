@@ -103,7 +103,7 @@ dnstm tunnel add -t my-tunnel \
 | `--backend`, `-b`   | Backend tag to forward traffic to                                  |
 | `--domain`, `-d`    | Domain name                                                        |
 | `--port`, `-p`      | Local port the tunnel listens on in multi mode (assigned if omitted) |
-| `--mtu`             | DNSTT and VayDNS: MTU (default: 1232)                              |
+| `--mtu`             | DNSTT and VayDNS: MTU (default: 1232; at least 730 with type `a`)  |
 | `--dnstt-compat`    | VayDNS: enable dnstt-compatible wire format                        |
 | `--clientid-size`   | VayDNS: client ID size in bytes (default: 4; see below)            |
 | `--idle-timeout`    | VayDNS: idle timeout duration (default: 10s, 2m with dnstt-compat) |

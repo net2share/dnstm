@@ -257,7 +257,7 @@ VayDNS with dnstt-compatible wire format:
 
 | Field             | Type   | Default                              | Description                                                                                                  |
 | ----------------- | ------ | ------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `mtu`             | int    | 1232                                 | MTU size (512-1400)                                                                                          |
+| `mtu`             | int    | 1232                                 | MTU size (512-1400; at least 730 with the record type `a`)                                                   |
 | `private_key`     | string | (auto-generated)                     | Path to Curve25519 private key                                                                               |
 | `idle_timeout`    | string | `10s` (native) / `2m` (dnstt-compat) | Connection idle timeout                                                                                      |
 | `keep_alive`      | string | `2s` (native) / `10s` (dnstt-compat) | Keepalive interval (must be < idle_timeout)                                                                  |

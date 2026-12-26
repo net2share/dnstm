@@ -213,6 +213,14 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 				return nil
 			}
 			vaydnsRecordType = rtValue
+
+			if lo := config.MinMTURecordTypeA; vaydnsRecordType == "a" && mtu < lo {
+				mtuStr, ok, err := promptUntilValid("MTU", fmt.Sprintf("Type A needs an MTU of at least %d (%d-1400)", lo, lo), strconv.Itoa(config.DefaultMTU), intBetween("MTU", lo, 1400))
+				if err != nil || !ok {
+					return err
+				}
+				mtu, _ = strconv.Atoi(mtuStr)
+			}
 		}
 
 		vaydnsAdv, ok, err = promptVayDNSAdvanced(vaydnsQueueSize)
