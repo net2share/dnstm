@@ -4,3 +4,4 @@ run the services the mode runs
 replace microsocks with the built-in SOCKS proxy
 record the binaries older versions installed
 rewrite the units of Shadowsocks tunnels
+open port 53 for TCP

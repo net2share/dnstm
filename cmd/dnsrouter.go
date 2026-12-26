@@ -43,6 +43,7 @@ func runDNSRouterServe(cmd *cobra.Command, args []string) error {
 			routes = append(routes, dnsrouter.Route{
 				Domain:  t.Domain,
 				Backend: fmt.Sprintf("127.0.0.1:%d", t.Port),
+				TCP:     t.Transport == config.TransportVayDNS,
 			})
 		}
 	}

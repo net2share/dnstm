@@ -11,6 +11,8 @@ In the menu, choose Update. After updating itself, dnstm runs the new version's 
 
 VayDNS tunnels added with v0.8.1 or later get a 4-byte client ID instead of 2, so their clients need `-clientid-size 4`. `tunnel share` includes it; scripts that print a `vaydns-client` command must add it. Existing tunnels keep their size, also through `config load`. If you run `tunnel add` for an older tunnel again, with keys you kept, add `--clientid-size 2`, or its clients stop working.
 
+Port 53 is used over TCP again, because some resolvers need it to find the server again after a short interruption. The upgrade opens it in the server's firewall, also if v0.8.1 left it closed or you closed it. If your hosting provider has a firewall of its own, allow TCP port 53 there too. Tunnels work without it.
+
 ## From v0.7.1
 
 ### 1. Back up

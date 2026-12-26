@@ -24,7 +24,7 @@ func init() {
 		Exclusive:    true,
 		Use:          "install",
 		Short:        "Install transport binaries and configure system",
-		Long:         "Install all transport binaries and configure the system for DNS tunneling.\n\nThis will:\n  - Create dnstm system user\n  - Initialize router configuration and directories\n  - Set operating mode (single for a new install; a reinstall keeps its mode)\n  - Create DNS router service\n  - Download and install transport binaries\n  - Configure firewall rules (port 53 UDP)\n\nOptionally use --mode to set the operating mode (on a reinstall, a different mode is switched to):\n  single  Single-tunnel mode (default) - one tunnel at a time\n  multi   Multi-tunnel mode - multiple tunnels with DNS router\n\nA reinstall (--force) keeps the binaries that are there. Add --redownload to replace them, for example when one is broken.",
+		Long:         "Install all transport binaries and configure the system for DNS tunneling.\n\nThis will:\n  - Create dnstm system user\n  - Initialize router configuration and directories\n  - Set operating mode (single for a new install; a reinstall keeps its mode)\n  - Create DNS router service\n  - Download and install transport binaries\n  - Configure firewall rules (port 53 UDP/TCP)\n\nOptionally use --mode to set the operating mode (on a reinstall, a different mode is switched to):\n  single  Single-tunnel mode (default) - one tunnel at a time\n  multi   Multi-tunnel mode - multiple tunnels with DNS router\n\nA reinstall (--force) keeps the binaries that are there. Add --redownload to replace them, for example when one is broken.",
 		MenuLabel:    "Install",
 		RequiresRoot: true,
 		Inputs: []InputField{
