@@ -63,8 +63,8 @@ flowchart TB
     end
 
     C -->|DNS Queries| R
-    R -->|UDP :53| T1
-    R -->|UDP :53| DR
+    R -->|DNS :53| T1
+    R -->|DNS :53| DR
 
     DR --> T2
     DR --> T3

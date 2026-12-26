@@ -81,9 +81,9 @@ Runs in multi-mode only. Listens on port 53 and routes each DNS query to the tun
 
 It forwards standard queries only, with names of at most 255 bytes. It keeps one socket per tunnel and rewrites each query's transaction ID to one it tracks on that socket, so it holds no goroutine or socket per query. At most 65,536 queries per tunnel wait for an answer, each for 5 to 6 seconds; only when that many are waiting is the oldest dropped to make room. A freed ID is reused last, and an answer that carries a question must match its query's. Per-query problems are logged at most once a minute per kind.
 
-It also answers over TCP. Resolvers ask there when an answer over UDP is late, and some, such as Knot Resolver, stop using a server for an hour or more after a short interruption if it does not answer over TCP either. A VayDNS tunnel gets such queries over TCP; DNSTT and Slipstream, which have no TCP, get them over UDP. At most 512 connections are open at once, each for up to 30 seconds after its last query; at the limit, the one idle the longest is closed. A resolver's connection stays open when a tunnel restarts. If another program holds the TCP port, the router logs it and answers over UDP alone.
+It also answers over TCP. Resolvers ask there when an answer over UDP is late, and some, such as Knot Resolver, stop using a server for an hour or more after a short interruption if it does not answer over TCP either. A VayDNS tunnel whose `vaydns-server` accepts TCP gets such queries over TCP. The other tunnels get them over UDP. At most 512 connections are open at once, each for up to 30 seconds after its last query; at the limit, the resolver with the most loses the one idle the longest. A resolver's connection stays open when a tunnel restarts. If another program holds the TCP port, the router logs it and answers over UDP alone.
 
-In single mode, the active tunnel binds the port itself, so only VayDNS answers over TCP.
+In single mode, the active tunnel binds the port itself, so it is up to that tunnel whether TCP is answered. DNSTT and Slipstream do not support it.
 
 ### Tunnel Services (`dnstm-<tag>`)
 

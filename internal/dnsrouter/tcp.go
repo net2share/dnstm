@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"io"
 	"net"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -20,8 +21,14 @@ const (
 	// streamIdleTimeout closes a connection without a query for this long.
 	streamIdleTimeout = 30 * time.Second
 
-	// streamWriteTimeout closes a connection whose other end does not read.
+	// streamWriteTimeout closes a connection whose other end does not read:
+	// one that takes nothing for this long.
 	streamWriteTimeout = 10 * time.Second
+
+	// streamSendBuffer is what the kernel may hold of a connection's answers.
+	// It reports room only once a third is free, which with its larger
+	// default takes a slow path longer than streamWriteTimeout.
+	streamSendBuffer = 128 << 10
 
 	// streamQueue is the most answers waiting to be sent on a connection.
 	// More are lost, as they would be over UDP.
@@ -30,6 +37,10 @@ const (
 	// upstreamTimeout is how long connecting and writing to a tunnel on this
 	// host may take.
 	upstreamTimeout = 2 * time.Second
+
+	// tcpRetryDelay is how long a tunnel that did not accept TCP is asked
+	// over UDP before TCP is tried again.
+	tcpRetryDelay = time.Second
 
 	// tcpUDPSize is the answer size announced to a backend that is asked
 	// over UDP for a query that came over TCP, where the resolver's own
@@ -42,13 +53,14 @@ const (
 // open when a tunnel restarts.
 type stream struct {
 	conn      net.Conn
+	from      netip.Prefix  // the resolver: its address, or its /64
 	accepted  time.Duration // since the router's epoch
 	lastQuery atomic.Int64  // since the router's epoch; 0 before the first
-	answers   chan []byte   // with their length prefix
 	done      chan struct{}
 
 	mu        sync.Mutex
 	closed    bool
+	answers   chan []byte           // with their length prefix; nil once closed
 	upstreams map[*backend]net.Conn // connections to tunnels that speak TCP
 }
 
@@ -59,6 +71,8 @@ func (s *stream) close() {
 		return
 	}
 	s.closed = true
+	// Queries still pending refer to s: let go of what is large.
+	s.answers = nil
 	close(s.done)
 	s.conn.Close()
 	for _, up := range s.upstreams {
@@ -70,6 +84,11 @@ func (s *stream) close() {
 // one slow resolver does not hold up the others. It reports whether there
 // was room.
 func (s *stream) send(answer []byte) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return true
+	}
 	select {
 	case s.answers <- answer:
 		return true
@@ -94,10 +113,15 @@ func (r *Router) serveTCP() {
 			}
 			continue
 		}
+		if c, ok := conn.(*net.TCPConn); ok {
+			c.SetWriteBuffer(streamSendBuffer)
+		}
+		answers := make(chan []byte, streamQueue)
 		s := &stream{
 			conn:      conn,
+			from:      resolverOf(conn.RemoteAddr()),
 			accepted:  time.Since(r.epoch),
-			answers:   make(chan []byte, streamQueue),
+			answers:   answers,
 			done:      make(chan struct{}),
 			upstreams: make(map[*backend]net.Conn),
 		}
@@ -107,13 +131,30 @@ func (r *Router) serveTCP() {
 		}
 		r.wg.Add(2)
 		go r.readStream(s)
-		go r.writeStream(s)
+		go r.writeStream(s, answers)
 	}
 }
 
+// resolverOf returns what counts as one resolver: an IPv4 address or an IPv6
+// /64.
+func resolverOf(addr net.Addr) netip.Prefix {
+	tcp, ok := addr.(*net.TCPAddr)
+	if !ok {
+		return netip.Prefix{}
+	}
+	ip := tcp.AddrPort().Addr().Unmap().WithZone("")
+	bits := 64
+	if ip.Is4() {
+		bits = 32
+	}
+	prefix, _ := ip.Prefix(bits)
+	return prefix
+}
+
 // addStream registers s, or returns false if the router is stopping. At
-// maxStreams it closes another one first: one that never sent a query for a
-// tunnel, else the one whose last query is the oldest.
+// maxStreams it closes another one first, from the resolver that has the
+// most, so that no single one can push the others out: one that never sent a
+// query for a tunnel, else the one whose last query is the oldest.
 func (r *Router) addStream(s *stream) bool {
 	r.streamsMu.Lock()
 	defer r.streamsMu.Unlock()
@@ -123,16 +164,31 @@ func (r *Router) addStream(s *stream) bool {
 	if len(r.streams) >= maxStreams {
 		var victim *stream
 		for other := range r.streams {
-			if victim == nil || other.idler(victim) {
+			switch {
+			case victim == nil,
+				r.streamsFrom[other.from] > r.streamsFrom[victim.from],
+				r.streamsFrom[other.from] == r.streamsFrom[victim.from] && other.idler(victim):
 				victim = other
 			}
 		}
 		victim.close()
-		delete(r.streams, victim)
+		r.forgetStream(victim)
 		r.logs.Printf("streams", "[dnsrouter] %d TCP connections open; closing an idle one", maxStreams)
 	}
 	r.streams[s] = struct{}{}
+	r.streamsFrom[s.from]++
 	return true
+}
+
+// forgetStream takes s off the list. The caller holds streamsMu.
+func (r *Router) forgetStream(s *stream) {
+	if _, ok := r.streams[s]; !ok {
+		return
+	}
+	delete(r.streams, s)
+	if r.streamsFrom[s.from]--; r.streamsFrom[s.from] == 0 {
+		delete(r.streamsFrom, s.from)
+	}
 }
 
 func (s *stream) idler(other *stream) bool {
@@ -146,7 +202,7 @@ func (s *stream) idler(other *stream) bool {
 func (r *Router) dropStream(s *stream) {
 	s.close()
 	r.streamsMu.Lock()
-	delete(r.streams, s)
+	r.forgetStream(s)
 	r.streamsMu.Unlock()
 }
 
@@ -165,7 +221,7 @@ func (r *Router) readStream(s *stream) {
 	in := bufio.NewReaderSize(s.conn, 2+MaxPacketSize)
 	buf := make([]byte, 2+MaxPacketSize)
 	for {
-		s.conn.SetReadDeadline(time.Now().Add(streamIdleTimeout))
+		s.conn.SetReadDeadline(time.Now().Add(r.streamIdle))
 		if _, err := io.ReadFull(in, buf[:2]); err != nil {
 			return
 		}
@@ -192,21 +248,32 @@ func (r *Router) readStream(s *stream) {
 	}
 }
 
+// deadlineWriter gives each write to a connection its own deadline, so that
+// only one that makes no progress fails.
+type deadlineWriter struct {
+	conn    net.Conn
+	timeout time.Duration
+}
+
+func (w deadlineWriter) Write(p []byte) (int, error) {
+	w.conn.SetWriteDeadline(time.Now().Add(w.timeout))
+	return w.conn.Write(p)
+}
+
 // writeStream sends the answers. What waits is sent together.
-func (r *Router) writeStream(s *stream) {
+func (r *Router) writeStream(s *stream, answers <-chan []byte) {
 	defer r.wg.Done()
 	defer s.close()
-	out := bufio.NewWriterSize(s.conn, 2+MaxPacketSize)
+	out := bufio.NewWriterSize(deadlineWriter{s.conn, r.streamWrite}, 2+MaxPacketSize)
 	for {
 		select {
 		case <-s.done:
 			return
-		case answer := <-s.answers:
-			s.conn.SetWriteDeadline(time.Now().Add(streamWriteTimeout))
+		case answer := <-answers:
 			_, err := out.Write(answer)
 			for more := true; more && err == nil; {
 				select {
-				case answer = <-s.answers:
+				case answer = <-answers:
 					_, err = out.Write(answer)
 				default:
 					more = false
@@ -238,9 +305,13 @@ func (r *Router) passOn(s *stream, b *backend, query []byte) bool {
 	if up != nil && writeUpstream(up, query) {
 		return true
 	}
+	if time.Since(r.epoch) < time.Duration(b.tcpAfter.Load()) {
+		return false
+	}
 	// None yet, or the tunnel closed it: it was idle, or the tunnel restarted.
 	up, err := net.DialTimeout("tcp", b.addr, upstreamTimeout)
 	if err != nil {
+		b.tcpAfter.Store(int64(time.Since(r.epoch) + tcpRetryDelay))
 		return false
 	}
 	s.mu.Lock()

@@ -30,14 +30,8 @@ func init() {
 	dnsrouterCmd.AddCommand(dnsrouterServeCmd)
 }
 
-func runDNSRouterServe(cmd *cobra.Command, args []string) error {
-	cfg, err := config.Load()
-	if err != nil {
-		return fmt.Errorf("failed to load config: %w", err)
-	}
-
-	// Derive routes from enabled tunnels
-	var routes []dnsrouter.Route
+// dnsRoutes derives the routes from the enabled tunnels.
+func dnsRoutes(cfg *config.Config) (routes []dnsrouter.Route) {
 	for _, t := range cfg.Tunnels {
 		if t.IsEnabled() {
 			routes = append(routes, dnsrouter.Route{
@@ -46,6 +40,14 @@ func runDNSRouterServe(cmd *cobra.Command, args []string) error {
 				TCP:     t.Transport == config.TransportVayDNS,
 			})
 		}
+	}
+	return routes
+}
+
+func runDNSRouterServe(cmd *cobra.Command, args []string) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("failed to load config: %w", err)
 	}
 
 	// Derive default backend
@@ -69,7 +71,7 @@ func runDNSRouterServe(cmd *cobra.Command, args []string) error {
 		dnsrouter.ForwarderTypeNative,
 		dnsrouter.ForwarderConfig{
 			ListenAddr:     listenAddr,
-			Routes:         routes,
+			Routes:         dnsRoutes(cfg),
 			DefaultBackend: defaultBackend,
 		},
 	)

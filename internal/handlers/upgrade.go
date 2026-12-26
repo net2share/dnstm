@@ -44,12 +44,14 @@ var upgradeSteps = []upgradeStep{
 	{"open port 53 for TCP", openPort53TCP},
 }
 
-// openPort53TCP opens port 53 for TCP too, on which the DNS router and
-// vaydns-server answer. v0.8.1 opened it for UDP alone, and told admins that
+var allowPort53 = network.AllowPort53 // replaced in tests
+
+// openPort53TCP opens port 53 for TCP too, on which the DNS router answers.
+// v0.8.1 opened it for UDP alone, and told admins that
 // they could close it. A failure is only a warning, as the host may manage
 // its firewall otherwise.
 func openPort53TCP(out UpgradeOutput) error {
-	if err := network.AllowPort53(); err != nil {
+	if err := allowPort53(); err != nil {
 		out.Warning("Failed to open port 53 in the firewall: " + err.Error())
 	}
 	return nil

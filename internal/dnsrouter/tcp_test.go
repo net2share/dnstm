@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"slices"
 	"strings"
@@ -33,6 +34,10 @@ func framed(msgs ...[]byte) []byte {
 
 func readFramed(conn net.Conn) ([]byte, error) {
 	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	return readMessage(conn)
+}
+
+func readMessage(conn net.Conn) ([]byte, error) {
 	var size [2]byte
 	if _, err := io.ReadFull(conn, size[:]); err != nil {
 		return nil, err
@@ -74,7 +79,8 @@ func wantClosed(t *testing.T, c net.Conn) {
 // tcpBackend answers each query over TCP with its tag appended.
 type tcpBackend struct {
 	ln    net.Listener
-	conns atomic.Int32
+	conns atomic.Int32 // accepted so far
+	open  atomic.Int32
 }
 
 // startBoth starts a backend that answers over UDP and TCP on one port.
@@ -100,10 +106,12 @@ func serveTCPBackend(t *testing.T, ln net.Listener, tag string) *tcpBackend {
 				return
 			}
 			b.conns.Add(1)
+			b.open.Add(1)
 			go func() {
+				defer b.open.Add(-1)
 				defer conn.Close()
 				for {
-					q, err := readFramed(conn)
+					q, err := readMessage(conn)
 					if err != nil {
 						return
 					}
@@ -202,7 +210,12 @@ func TestTCPTunnelRestart(t *testing.T) {
 		t.Skip("the port was taken meanwhile:", err)
 	}
 	serveTCPBackend(t, ln, "tcp")
-	steps("c", "tcp")
+	if r.backends[udp.addr()].tcpAfter.Load() == 0 {
+		t.Error("every query tries TCP on a tunnel that does not accept it")
+	}
+	waitFor(t, "queries over TCP again", func() bool {
+		return strings.HasSuffix(string(askTCP(t, c, query(1, "c.t.example.com"))), "tcp")
+	})
 }
 
 func upstreams(r *Router) (n int) {
@@ -218,7 +231,7 @@ func upstreams(r *Router) (n int) {
 
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for range 200 {
+	for range 1000 {
 		if ok() {
 			return
 		}
@@ -234,6 +247,14 @@ func TestTCPDropsWhatUDPDrops(t *testing.T) {
 	response := query(1, "a.t.example.com")
 	response[2] |= 0x80
 	c.Write(framed(nil, []byte("short"), response, query(2, "a.example.org")))
+	waitFor(t, "the errors", func() bool { _, errs := r.Stats(); return errs == 4 })
+	r.streamsMu.Lock()
+	for s := range r.streams {
+		if s.lastQuery.Load() != 0 {
+			t.Error("a query for no tunnel counts as use of the connection")
+		}
+	}
+	r.streamsMu.Unlock()
 	// None of them got an answer, and the connection still works.
 	if got := askTCP(t, c, query(3, "a.t.example.com")); binary.BigEndian.Uint16(got) != 3 {
 		t.Errorf("got %q, want the answer to query 3 alone", got)
@@ -245,23 +266,33 @@ func TestTCPDropsWhatUDPDrops(t *testing.T) {
 	wantClosed(t, c)
 }
 
+// flood sends queries with large answers until stop is closed.
+func flood(c net.Conn, stop <-chan struct{}) {
+	q := framed(query(1, "a.t.example.com"))
+	for {
+		select {
+		case <-stop:
+			return
+		default:
+			if _, err := c.Write(q); err != nil {
+				return
+			}
+		}
+	}
+}
+
 // A resolver that does not read its answers loses some, and holds up nobody.
 func TestTCPSlowReader(t *testing.T) {
 	big := startBackend(t, strings.Repeat("x", 3000), false)
 	r := startRouter(t, []Route{{Domain: "t.example.com", Backend: big.addr()}})
 	slow := tcpClient(t, r)
 	slow.(*net.TCPConn).SetReadBuffer(4096)
-	go func() {
-		q := framed(query(1, "a.t.example.com"))
-		for {
-			if _, err := slow.Write(q); err != nil {
-				return
-			}
-		}
-	}()
+	stop := make(chan struct{})
+	go flood(slow, stop)
 	waitFor(t, "answers to be dropped", func() bool { _, errs := r.Stats(); return errs > 0 })
-	// The flood may crowd its query out on the way to the tunnel, so another
-	// resolver asks again, as it does over UDP.
+	close(stop)
+	// What is left of the flood may crowd its query out on the way to the
+	// tunnel, so another resolver asks again, as it does over UDP.
 	other := tcpClient(t, r)
 	go func() {
 		for range 50 {
@@ -271,6 +302,60 @@ func TestTCPSlowReader(t *testing.T) {
 	}()
 	if _, err := readFramed(other); err != nil {
 		t.Errorf("another resolver got no answer: %v", err)
+	}
+}
+
+// Only a resolver that takes nothing at all is disconnected, not one that is
+// slower than its answers.
+func TestTCPWriteTimeout(t *testing.T) {
+	big := startBackend(t, strings.Repeat("x", 3000), false)
+	r := startRouter(t, []Route{{Domain: "t.example.com", Backend: big.addr()}}, func(r *Router) { r.streamWrite = 500 * time.Millisecond })
+	stop := make(chan struct{})
+	defer close(stop)
+	c := tcpClient(t, r)
+	c.(*net.TCPConn).SetReadBuffer(64 << 10)
+	go flood(c, stop)
+	buf := make([]byte, 32<<10)
+	for start := time.Now(); time.Since(start) < 1500*time.Millisecond; time.Sleep(10 * time.Millisecond) {
+		c.SetReadDeadline(time.Now().Add(2 * time.Second))
+		if _, err := c.Read(buf); err != nil {
+			t.Fatalf("closed while reading, after %v: %v", time.Since(start), err)
+		}
+	}
+	if _, errs := r.Stats(); errs == 0 {
+		t.Fatal("the reader was not slower than its answers")
+	}
+	waitFor(t, "the connection to be closed once nothing is read", func() bool { return streams(r) == 0 })
+}
+
+func TestTCPIdleTimeout(t *testing.T) {
+	r := startRouter(t, nil, func(r *Router) { r.streamIdle = 50 * time.Millisecond })
+	wantClosed(t, tcpClient(t, r))
+}
+
+func streams(r *Router) int {
+	r.streamsMu.Lock()
+	defer r.streamsMu.Unlock()
+	return len(r.streams)
+}
+
+// Nothing is left of a connection that the resolver closes.
+func TestTCPClientGone(t *testing.T) {
+	udp, tcp := startBoth(t)
+	r := startRouter(t, []Route{{Domain: "t.example.com", Backend: udp.addr(), TCP: true}})
+	c := tcpClient(t, r)
+	askTCP(t, c, query(1, "a.t.example.com"))
+	c.Close()
+	waitFor(t, "the connections to go", func() bool { return streams(r) == 0 && tcp.open.Load() == 0 })
+	if n := len(r.streamsFrom); n != 0 {
+		t.Errorf("%d resolvers still counted", n)
+	}
+}
+
+func TestTCPListensOnSameAddress(t *testing.T) {
+	r := startRouter(t, nil)
+	if udp, tcp := r.conn.LocalAddr().String(), r.tcp.Addr().String(); udp != tcp {
+		t.Errorf("UDP on %s, TCP on %s", udp, tcp)
 	}
 }
 
@@ -292,7 +377,7 @@ func TestStopClosesStreams(t *testing.T) {
 	c := tcpClient(t, r)
 	askTCP(t, c, query(1, "a.t.example.com"))
 	idle := tcpClient(t, r)
-	waitFor(t, "both connections", func() bool { r.streamsMu.Lock(); defer r.streamsMu.Unlock(); return len(r.streams) == 2 })
+	waitFor(t, "both connections", func() bool { return streams(r) == 2 })
 	stopped := make(chan struct{})
 	go func() { r.Stop(); close(stopped) }()
 	select {
@@ -304,18 +389,23 @@ func TestStopClosesStreams(t *testing.T) {
 	wantClosed(t, idle)
 }
 
+func addTestStream(t *testing.T, r *Router, from string, accepted, lastQuery time.Duration) *stream {
+	t.Helper()
+	conn, _ := net.Pipe()
+	s := &stream{conn: conn, from: netip.MustParsePrefix(from), accepted: accepted, answers: make(chan []byte, 1), done: make(chan struct{})}
+	s.lastQuery.Store(int64(lastQuery))
+	if !r.addStream(s) {
+		t.Fatal("not added")
+	}
+	return s
+}
+
 // At the limit, connections without a query go first, then the one whose
 // last query is the oldest.
 func TestStreamLimit(t *testing.T) {
 	r := startRouter(t, nil)
 	add := func(accepted, lastQuery time.Duration) *stream {
-		conn, _ := net.Pipe()
-		s := &stream{conn: conn, accepted: accepted, done: make(chan struct{})}
-		s.lastQuery.Store(int64(lastQuery))
-		if !r.addStream(s) {
-			t.Fatal("not added")
-		}
-		return s
+		return addTestStream(t, r, "192.0.2.1/32", accepted, lastQuery)
 	}
 	oldest := add(1, 5)
 	older := add(2, 4)
@@ -329,11 +419,55 @@ func TestStreamLimit(t *testing.T) {
 		if !want.closed {
 			t.Errorf("connection %d still open", i)
 		}
-		if n := len(r.streams); n != maxStreams {
+		if n := streams(r); n != maxStreams {
 			t.Errorf("%d connections, want %d", n, maxStreams)
 		}
 	}
-	r.closeStreams()
+	// Late answers to a closed connection are dropped, without an error.
+	if oldest.answers != nil || !oldest.send(nil) || !oldest.send(nil) {
+		t.Error("a closed connection still collects answers")
+	}
+}
+
+// Connections of one resolver do not push out those of others.
+func TestStreamLimitPerResolver(t *testing.T) {
+	b := startBackend(t, "x", false)
+	r := startRouter(t, []Route{{Domain: "t.example.com", Backend: b.addr()}})
+	c := tcpClient(t, r)
+	askTCP(t, c, query(1, "a.t.example.com"))
+	quiet := addTestStream(t, r, "2001:db8::/64", 0, 0)
+	for i := range time.Duration(2 * maxStreams) {
+		addTestStream(t, r, "192.0.2.1/32", time.Hour+i, time.Hour+i)
+	}
+	if quiet.closed {
+		t.Error("a resolver with one connection lost it")
+	}
+	askTCP(t, c, query(2, "a.t.example.com"))
+	if n := r.streamsFrom[netip.MustParsePrefix("192.0.2.1/32")]; streams(r) != maxStreams || n != maxStreams-2 {
+		t.Errorf("%d connections, %d of them of the busy resolver", streams(r), n)
+	}
+}
+
+// Among resolvers with as many connections each, one in use stays.
+func TestStreamLimitKeepsUsed(t *testing.T) {
+	b := startBackend(t, "x", false)
+	r := startRouter(t, []Route{{Domain: "t.example.com", Backend: b.addr()}})
+	c := tcpClient(t, r)
+	askTCP(t, c, query(1, "a.t.example.com"))
+	for i := range 2 * maxStreams {
+		addTestStream(t, r, fmt.Sprintf("10.0.%d.%d/32", i/256, i%256), time.Hour, 0)
+	}
+	askTCP(t, c, query(2, "a.t.example.com"))
+}
+
+func TestResolverOf(t *testing.T) {
+	for in, want := range map[string]string{
+		"192.0.2.7:53": "192.0.2.7/32", "[::ffff:192.0.2.7]:53": "192.0.2.7/32", "[2001:db8:1:2:3::4]:53": "2001:db8:1:2::/64", "[fe80::1%lo]:53": "fe80::/64",
+	} {
+		if got := resolverOf(net.TCPAddrFromAddrPort(netip.MustParseAddrPort(in))); got.String() != want {
+			t.Errorf("%s: got %v, want %s", in, got, want)
+		}
+	}
 }
 
 func TestRaiseUDPSize(t *testing.T) {

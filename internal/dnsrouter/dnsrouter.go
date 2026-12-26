@@ -6,6 +6,7 @@ import (
 	"log"
 	"math/rand/v2"
 	"net"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -65,8 +66,12 @@ type Router struct {
 	stopOnce sync.Once
 	wg       sync.WaitGroup
 
-	streamsMu sync.Mutex
-	streams   map[*stream]struct{}
+	streamIdle  time.Duration // streamIdleTimeout, except in tests
+	streamWrite time.Duration // streamWriteTimeout, except in tests
+
+	streamsMu   sync.Mutex
+	streams     map[*stream]struct{}
+	streamsFrom map[netip.Prefix]int // how many of them each resolver has
 
 	queriesTotal atomic.Uint64
 	errorsTotal  atomic.Uint64
@@ -89,6 +94,8 @@ type backend struct {
 	addr string
 	conn *net.UDPConn
 	tcp  bool // it may also take queries over TCP
+
+	tcpAfter atomic.Int64 // try TCP again then, since the router's epoch
 
 	mu         sync.Mutex
 	slots      []pendingQuery // indexed by the transaction ID the router assigned
@@ -116,7 +123,10 @@ func NewRouter(listenAddr string, routes []Route, defaultBackend string) *Router
 		defaultBackend: defaultBackend,
 		timeout:        DefaultTimeout,
 		epoch:          time.Now(),
+		streamIdle:     streamIdleTimeout,
+		streamWrite:    streamWriteTimeout,
 		streams:        make(map[*stream]struct{}),
+		streamsFrom:    make(map[netip.Prefix]int),
 	}
 }
 

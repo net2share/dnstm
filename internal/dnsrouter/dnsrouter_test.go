@@ -58,10 +58,13 @@ func startBackend(t *testing.T, tag string, silent bool) *testBackend {
 
 func (b *testBackend) addr() string { return b.conn.LocalAddr().String() }
 
-func startRouter(t *testing.T, routes []Route) *Router {
+func startRouter(t *testing.T, routes []Route, set ...func(*Router)) *Router {
 	t.Helper()
 	for range 20 {
 		r := NewRouter("127.0.0.1:0", routes, "")
+		for _, f := range set {
+			f(r)
+		}
 		if err := r.Start(); err != nil {
 			t.Fatal(err)
 		}
