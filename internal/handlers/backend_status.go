@@ -49,6 +49,13 @@ func HandleBackendStatus(ctx *actions.Context) error {
 			{Key: "Removable", Value: fmt.Sprintf("%v", !backend.IsBuiltIn())},
 		},
 	}
+	proxyStatus := ""
+	if backend.IsBuiltinSocks() {
+		proxyStatus = proxyState(cfg)
+	}
+	if proxyStatus != "" {
+		mainSection.Rows = append(mainSection.Rows, actions.InfoRow{Key: "Service", Value: proxyStatus})
+	}
 	infoCfg.Sections = append(infoCfg.Sections, mainSection)
 
 	// Show SOCKS5 auth config if applicable
@@ -113,12 +120,16 @@ func HandleBackendStatus(ctx *actions.Context) error {
 
 	// CLI mode - print to console
 	ctx.Output.Println()
-	ctx.Output.Box(fmt.Sprintf("Backend: %s", tag), []string{
+	lines := []string{
 		ctx.Output.KV("Type", config.GetBackendTypeDisplayName(backend.Type)),
 		ctx.Output.KV("Address", getBackendAddress(backend)),
 		ctx.Output.KV("Category", getBackendCategory(backend)),
 		ctx.Output.KV("Removable", fmt.Sprintf("%v", !backend.IsBuiltIn())),
-	})
+	}
+	if proxyStatus != "" {
+		lines = append(lines, ctx.Output.KV("Service", proxyStatus))
+	}
+	ctx.Output.Box(fmt.Sprintf("Backend: %s", tag), lines)
 
 	if backend.Type == config.BackendSOCKS {
 		ctx.Output.Println()

@@ -48,9 +48,10 @@ func HandleRouterStart(ctx *actions.Context) error {
 	// disabled on stop, so an interruption in between would leave nothing
 	// on port 53, also after a reboot.
 	release := holdChange()
+	names, proxyErr := startNeededProxy(ctx, cfg, servicesToRun(cfg))
 	// Restart keeps going past individual failures, so whatever can run
 	// does; then report everything that is not running.
-	err = errors.Join(r.Restart(), checkTunnels(cfg, servicesToRun(cfg)))
+	err = errors.Join(proxyErr, r.Restart(), checkTunnels(cfg, names))
 	release()
 	if err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to start: %w", err))

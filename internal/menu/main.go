@@ -198,6 +198,8 @@ func runMainMenu() error {
 
 			if description = installNote(transport.GetMissingBinaries(), handlers.InstallUnfinished()); description != "" {
 				options = append(options, tui.MenuOption{Label: "Install (finish or repair)", Value: actions.ActionInstall})
+			} else if cfg, err := config.Load(); err == nil && handlers.ProxyDown(cfg) {
+				description = "⚠ The SOCKS proxy is down, so its tunnels carry no traffic\nTry Router → Start/Restart"
 			} else if updateBanner := checkForUpdatesBanner(); updateBanner != "" {
 				// Check for updates (async, cached)
 				description = updateBanner

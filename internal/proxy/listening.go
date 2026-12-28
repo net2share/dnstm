@@ -39,6 +39,21 @@ func WaitListening(addr netip.AddrPort, uid int, timeout time.Duration) error {
 	}
 }
 
+// PortInUse reports whether a program listens where the proxy would: on
+// address, or on every address of its port.
+func PortInUse(address string) bool {
+	addr, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return false
+	}
+	for _, ip := range []netip.Addr{addr.Addr().Unmap(), netip.IPv4Unspecified(), netip.IPv6Unspecified()} {
+		if _, found, err := listenerOwner(netip.AddrPortFrom(ip, addr.Port())); err == nil && found {
+			return true
+		}
+	}
+	return false
+}
+
 // listenerOwner returns the user ID of the socket listening on exactly addr.
 func listenerOwner(addr netip.AddrPort) (uid int, found bool, err error) {
 	for _, table := range socketTables {

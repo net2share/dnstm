@@ -297,7 +297,7 @@ In the menu (`sudo dnstm`, then Router), Switch Active shows a tunnel picker.
 
 Like a mode switch, a tunnel switch is restored to the previous state if it fails or the new tunnel does not stay running. Switching to the active tunnel restarts it if it is not running.
 
-`router start` starts every service it can, even if one tunnel fails, and then reports the services that are not running.
+`router start` starts every service it can, even if one tunnel fails, and then reports the services that are not running. It also starts the built-in SOCKS proxy (`dnstm-socks`), and enables it at boot, if it does not run and a tunnel that should run needs it: one with the `socks` backend, or with a Shadowsocks backend that has `block_private`. For tunnels with the `socks` backend, another program on the proxy's port, such as a proxy of your own, may take its place: then `dnstm-socks` is not started.
 
 ## SSH Users
 
