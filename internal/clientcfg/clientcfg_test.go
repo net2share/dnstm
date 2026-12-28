@@ -258,7 +258,7 @@ func TestGenerateFields(t *testing.T) {
 		{"dnstt ignores a stray vaydns block", tunnel("d", config.TransportDNSTT, &config.VayDNSConfig{RecordType: "cname"}), socks,
 			"dnst://d.example.com/dnstt/socks?pubkey=PK#d"},
 		{"vaydns defaults, record type filled in", tunnel("v", config.TransportVayDNS, &config.VayDNSConfig{}), socks,
-			"dnst://v.example.com/vaydns/socks?pubkey=PK&record-type=txt&clientid-size=2&idle-timeout=10s&keepalive=2s#v"},
+			"dnst://v.example.com/vaydns/socks?pubkey=PK&record-type=txt&idle-timeout=10s&keepalive=2s#v"},
 		{"vaydns dnstt-compat has no clientid-size", tunnel("c", config.TransportVayDNS, &config.VayDNSConfig{DnsttCompat: true, RecordType: "txt"}), socks,
 			"dnst://c.example.com/vaydns/socks?pubkey=PK&record-type=txt&dnstt-compat=true&idle-timeout=2m&keepalive=10s#c"},
 		{"socks without auth has no user", tunnel("s", config.TransportDNSTT, nil),

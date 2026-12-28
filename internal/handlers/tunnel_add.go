@@ -169,7 +169,7 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 
 		// clientid_size: only if not dnstt-compat (compat forces 8-byte)
 		if !vaydnsDnsttCompat {
-			cidStr, ok, err := promptUntilValid("Client ID Size", "Client ID size in bytes (1-8). Clients must use the same", strconv.Itoa(config.NewVayDNSClientIDSize), func(v string) error {
+			cidStr, ok, err := promptUntilValid("Client ID Size", "Client ID size in bytes (1-8). Clients must use the same; with 2, they can use 2 or 4", strconv.Itoa(config.NewVayDNSClientIDSize), func(v string) error {
 				if err := intBetween("Client ID size", 1, 8)(v); err != nil {
 					return err
 				}
@@ -725,7 +725,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 		if v.DnsttCompat {
 			ctx.Output.Status("Mode: dnstt-compat (8-byte client IDs)")
 		} else {
-			ctx.Output.Status(fmt.Sprintf("Client ID Size: %d bytes", v.VayDNSClientIDSizeForFlag()))
+			ctx.Output.Status("Client ID Size: " + v.ClientIDSizeText())
 		}
 		rt := v.RecordType
 		if rt == "" {

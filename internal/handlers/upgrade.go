@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -42,6 +43,51 @@ var upgradeSteps = []upgradeStep{
 	{"record the binaries older versions installed", recordOlderBinaries},
 	{"rewrite the units of Shadowsocks tunnels", rewriteShadowsocksUnits},
 	{"open port 53 for TCP", openPort53TCP},
+	{"let older VayDNS tunnels accept both client ID sizes", acceptBothClientIDSizes},
+}
+
+// clientIDSize2 is the option as units have it since v0.8.0, and before that
+// without quotes.
+var clientIDSize2 = regexp.MustCompile(`(?m)^(ExecStart=.*) "?-clientid-size"? "?2"?( |$)`)
+
+// acceptBothClientIDSizes takes the size out of the units of VayDNS tunnels
+// that have one of 2, so that clients can use 4 bytes too. vaydns-server up
+// to v0.2.9 takes 2 bytes without it, as before.
+func acceptBothClientIDSizes(out UpgradeOutput) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	var errs []error
+	var changed []string
+	for i := range cfg.Tunnels {
+		t := &cfg.Tunnels[i]
+		if t.Transport != config.TransportVayDNS || !t.VayDNS.AcceptsBothClientIDSizes() {
+			continue
+		}
+		unit := router.GetServiceName(t.Tag)
+		ok, err := service.EditUnit(service.GetServicePath(unit), func(s string) string { return clientIDSize2.ReplaceAllString(s, "$1$2") })
+		if err != nil { // the others still get theirs
+			errs = append(errs, fmt.Errorf("tunnel %s: %w", t.Tag, err))
+		} else if ok {
+			changed = append(changed, unit)
+		}
+	}
+	if len(changed) == 0 {
+		return errors.Join(errs...)
+	}
+	errs = append(errs, service.DaemonReload())
+	// The update of vaydns-server that follows restarts them. Without one, as
+	// after a step that failed, it is up to this one.
+	manifest, err := updater.LoadManifest()
+	if err == nil && updater.IsNewer(manifest.GetVersion(string(binary.BinaryVayDNSServer)), binary.DefaultBinaries[binary.BinaryVayDNSServer].PinnedVersion) {
+		return errors.Join(errs...)
+	}
+	restarted, err := updater.RestartRunning(changed, out.Status)
+	if err := errors.Join(err, checkRunning(restarted)); err != nil {
+		out.Info(err.Error())
+	}
+	return errors.Join(errs...)
 }
 
 var allowPort53 = network.AllowPort53 // replaced in tests

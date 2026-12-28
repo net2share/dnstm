@@ -1,6 +1,9 @@
 package config
 
-import "path/filepath"
+import (
+	"fmt"
+	"path/filepath"
+)
 
 // TransportType defines the type of transport.
 type TransportType string
@@ -83,23 +86,39 @@ func (v *VayDNSConfig) ResolvedVayDNSKeepAlive() string {
 	return "2s"
 }
 
-// NewVayDNSClientIDSize is the client ID size that new VayDNS tunnels get. A
-// tunnel with none in the config keeps 2: its clients must use the same size,
-// so it must never change.
+// NewVayDNSClientIDSize is the client ID size that new VayDNS tunnels get.
 const NewVayDNSClientIDSize = 4
 
-// VayDNSClientIDSizeForFlag returns the value for -clientid-size, or 0 if the flag must be omitted (-dnstt-compat).
+// oldVayDNSClientIDSize is what tunnels got up to dnstm v0.8.0, and what a
+// config without a size means.
+const oldVayDNSClientIDSize = 2
+
+// AcceptsBothClientIDSizes reports whether clients may use 2 or 4 bytes: so
+// it is with a size of 2, as vaydns-server then runs without -clientid-size.
+// Up to v0.2.9 that meant 2 bytes only.
+func (v *VayDNSConfig) AcceptsBothClientIDSizes() bool {
+	return v == nil || !v.DnsttCompat && (v.ClientIDSize <= 0 || v.ClientIDSize == oldVayDNSClientIDSize)
+}
+
+// VayDNSClientIDSizeForFlag returns the value for -clientid-size, or 0 if the
+// flag must be omitted, on the server and on clients: with -dnstt-compat, and
+// if clients may use either size.
 func (v *VayDNSConfig) VayDNSClientIDSizeForFlag() int {
-	if v == nil {
-		return 2
-	}
-	if v.DnsttCompat {
+	if v.AcceptsBothClientIDSizes() || v.DnsttCompat {
 		return 0
 	}
-	if v.ClientIDSize <= 0 {
-		return 2
-	}
 	return v.ClientIDSize
+}
+
+// ClientIDSizeText is the client ID size as shown to people.
+func (v *VayDNSConfig) ClientIDSizeText() string {
+	switch {
+	case v.AcceptsBothClientIDSizes():
+		return "2 or 4 bytes"
+	case v.DnsttCompat:
+		return "8 bytes"
+	}
+	return fmt.Sprintf("%d bytes", v.ClientIDSize)
 }
 
 // IsEnabled returns true if the tunnel is enabled.

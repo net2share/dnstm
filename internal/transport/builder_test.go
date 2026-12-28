@@ -85,7 +85,7 @@ func TestPlanTunnel(t *testing.T) {
 			`/usr/local/bin/dnstt-server -udp 127.0.0.1:5321 -privkey-file /etc/dnstm/tunnels/mtu1/server.key -mtu 1100 m1.e2e.test 127.0.0.1:20962`,
 			[]string{d("mtu1", "server.key")}},
 		{"tun15", nil,
-			`/usr/local/bin/vaydns-server -udp 127.0.0.1:5320 -privkey-file /etc/dnstm/tunnels/tun15/server.key -mtu 1232 -domain t15.e2e.test -upstream 127.0.0.1:8080 -idle-timeout 10s -keepalive 2s -clientid-size 2`,
+			`/usr/local/bin/vaydns-server -udp 127.0.0.1:5320 -privkey-file /etc/dnstm/tunnels/tun15/server.key -mtu 1232 -domain t15.e2e.test -upstream 127.0.0.1:8080 -idle-timeout 10s -keepalive 2s`,
 			[]string{d("tun15", "server.key")}},
 		{"vcompat", nil,
 			`/usr/local/bin/vaydns-server -udp 127.0.0.1:5322 -privkey-file /etc/dnstm/tunnels/vcompat/server.key -mtu 1232 -domain v9.e2e.test -upstream 127.0.0.1:20962 -idle-timeout 2m -keepalive 10s -dnstt-compat`,
@@ -154,10 +154,10 @@ func TestPlanTunnel_Raw(t *testing.T) {
 		{"dnstt, no MTU", config.TunnelConfig{Tag: "raw", Transport: config.TransportDNSTT, Domain: "r.e2e.test", Port: 5330, DNSTT: &config.DNSTTConfig{PrivateKey: key}},
 			`/usr/local/bin/dnstt-server -udp 127.0.0.1:5330 -privkey-file /etc/dnstm/tunnels/raw/server.key -mtu 1232 r.e2e.test 127.0.0.1:1080`},
 		{"vaydns, nothing set", config.TunnelConfig{Tag: "raw", Transport: config.TransportVayDNS, Domain: "r.e2e.test", Port: 5330, VayDNS: &config.VayDNSConfig{PrivateKey: key}},
-			`/usr/local/bin/vaydns-server -udp 127.0.0.1:5330 -privkey-file /etc/dnstm/tunnels/raw/server.key -mtu 1232 -domain r.e2e.test -upstream 127.0.0.1:1080 -idle-timeout 10s -keepalive 2s -clientid-size 2`},
+			`/usr/local/bin/vaydns-server -udp 127.0.0.1:5330 -privkey-file /etc/dnstm/tunnels/raw/server.key -mtu 1232 -domain r.e2e.test -upstream 127.0.0.1:1080 -idle-timeout 10s -keepalive 2s`},
 		{"vaydns, defaults written out", config.TunnelConfig{Tag: "raw", Transport: config.TransportVayDNS, Domain: "r.e2e.test", Port: 5330, VayDNS: &config.VayDNSConfig{
 			PrivateKey: key, QueueSize: config.DefaultVayDNSQueueSize, QueueOverflow: "drop", LogLevel: "info", RecordType: "txt"}},
-			`/usr/local/bin/vaydns-server -udp 127.0.0.1:5330 -privkey-file /etc/dnstm/tunnels/raw/server.key -mtu 1232 -domain r.e2e.test -upstream 127.0.0.1:1080 -idle-timeout 10s -keepalive 2s -clientid-size 2`},
+			`/usr/local/bin/vaydns-server -udp 127.0.0.1:5330 -privkey-file /etc/dnstm/tunnels/raw/server.key -mtu 1232 -domain r.e2e.test -upstream 127.0.0.1:1080 -idle-timeout 10s -keepalive 2s`},
 	} {
 		r, err := planTunnel(&c.tunnel, socks, nil, fakeBin)
 		if err != nil {

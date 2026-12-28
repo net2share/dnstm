@@ -89,8 +89,11 @@ func (t *TunnelConfig) checkVayDNSRoom() error {
 	const minData = 25
 	room := (253 - len(strings.TrimSuffix(t.Domain, ".")) - 1) * 63 / 64 * 5 / 8
 	id, framing := t.VayDNS.VayDNSClientIDSizeForFlag(), 1
-	if t.VayDNS.DnsttCompat {
+	switch {
+	case t.VayDNS.DnsttCompat:
 		id, framing = 8, 5
+	case t.VayDNS.AcceptsBothClientIDSizes():
+		id = oldVayDNSClientIDSize
 	}
 	most := room - framing - minData
 	switch {

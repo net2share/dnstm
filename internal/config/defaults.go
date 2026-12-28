@@ -73,7 +73,7 @@ func (c *Config) ApplyDefaults() {
 				t.VayDNS.MTU = DefaultMTU
 			}
 			if !t.VayDNS.DnsttCompat && t.VayDNS.ClientIDSize == 0 {
-				t.VayDNS.ClientIDSize = 2 // not NewVayDNSClientIDSize: this may be an existing tunnel
+				t.VayDNS.ClientIDSize = oldVayDNSClientIDSize // this may be an existing tunnel
 			}
 			if t.VayDNS.IdleTimeout == "" {
 				if t.VayDNS.DnsttCompat {

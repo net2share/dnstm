@@ -1,7 +1,9 @@
 package service
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -90,6 +92,28 @@ func writeUnit(path string, content []byte) error {
 		return os.WriteFile(path, content, 0644)
 	}
 	return fsutil.WriteFileAtomic(path, content, 0644)
+}
+
+// EditUnit replaces the unit file at path with what edit makes of it, and
+// reports whether that changed it: systemd must be reloaded then. A missing
+// unit is left alone, and so is a link, which is the admin's.
+func EditUnit(path string, edit func(string) string) (changed bool, err error) {
+	if fi, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	} else if !fi.Mode().IsRegular() {
+		return false, nil
+	}
+	old, err := os.ReadFile(path)
+	if err != nil {
+		return false, err
+	}
+	edited := edit(string(old))
+	if edited == string(old) {
+		return false, nil
+	}
+	return true, writeUnit(path, []byte(edited))
 }
 
 // EnableService enables a systemd service.

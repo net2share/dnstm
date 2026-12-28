@@ -177,3 +177,26 @@ func TestOpenPort53TCP(t *testing.T) {
 		t.Errorf("firewall opened %d times, want 2", calls)
 	}
 }
+
+// Units have had quotes since v0.8.0. Only a size of 2 goes, and only from the
+// command.
+func TestClientIDSize2(t *testing.T) {
+	for _, c := range []struct{ unit, want string }{
+		{`ExecStart="/b/vaydns-server" "-mtu" "1232" "-clientid-size" "2"`, `ExecStart="/b/vaydns-server" "-mtu" "1232"`},
+		{`ExecStart="/b/vaydns-server" "-clientid-size" "2" "-queue-size" "64"`, `ExecStart="/b/vaydns-server" "-queue-size" "64"`},
+		{`ExecStart=/b/vaydns-server -clientid-size 2 -queue-size 64`, `ExecStart=/b/vaydns-server -queue-size 64`},
+		{`ExecStart=/b/vaydns-server -mtu 1232 -clientid-size 2`, `ExecStart=/b/vaydns-server -mtu 1232`},
+		{`ExecStart="/b/vaydns-server" "-clientid-size" "4"`, ""},
+		{`ExecStart="/b/vaydns-server" "-clientid-size" "20"`, ""},
+		{`ExecStart="/b/vaydns-server" "-dnstt-compat" "-queue-size" "2"`, ""},
+		{`# ExecStart=/b/vaydns-server -clientid-size 2`, ""},
+	} {
+		if c.want == "" {
+			c.want = c.unit
+		}
+		const before, after = "[Service]\nUser=dnstm\n", "\nRestart=always\n"
+		if got := clientIDSize2.ReplaceAllString(before+c.unit+after, "$1$2"); got != before+c.want+after {
+			t.Errorf("%s\n got %q\nwant %q", c.unit, got, before+c.want+after)
+		}
+	}
+}

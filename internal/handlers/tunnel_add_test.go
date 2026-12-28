@@ -25,7 +25,8 @@ func TestIntBetween(t *testing.T) {
 	}
 }
 
-// The size is stored in a new tunnel. An existing one without it stays at 2.
+// The size is stored in a new tunnel. An existing one, with none or 2, takes
+// clients with 2 and 4 bytes.
 func TestNewTunnelClientIDSize(t *testing.T) {
 	for _, tt := range []struct {
 		values map[string]any
@@ -41,11 +42,10 @@ func TestNewTunnelClientIDSize(t *testing.T) {
 			t.Errorf("%v: got %+v, %v, want a size of %d", tt.values, v, err, tt.want)
 		}
 	}
-	old := router.NewTunnel(&config.TunnelConfig{Transport: config.TransportVayDNS, VayDNS: &config.VayDNSConfig{}})
-	if got := old.Config.VayDNS.VayDNSClientIDSizeForFlag(); got != 2 {
-		t.Errorf("a tunnel without a size uses %d, want 2", got)
-	}
-	if info := old.GetFormattedInfo("", ""); !strings.Contains(info, "ClientID:  2 bytes\n") {
-		t.Errorf("status of a tunnel without a size:\n%s", info)
+	for size, want := range map[int]string{0: "2 or 4 bytes", 2: "2 or 4 bytes", 4: "4 bytes"} {
+		tunnel := router.NewTunnel(&config.TunnelConfig{Transport: config.TransportVayDNS, VayDNS: &config.VayDNSConfig{ClientIDSize: size}})
+		if info := tunnel.GetFormattedInfo("", ""); !strings.Contains(info, "ClientID:  "+want+"\n") {
+			t.Errorf("status of a tunnel with a size of %d:\n%s", size, info)
+		}
 	}
 }

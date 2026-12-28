@@ -227,15 +227,23 @@ curl -x socks5h://127.0.0.1:1080 https://httpbin.org/ip
 
 ## VayDNS Settings
 
-`vaydns-client` must use the same settings as the server. A tunnel added with the defaults needs only `-clientid-size 4`, as in the commands below. dnstm before 0.8.1 added tunnels with a size of 2, which is `vaydns-client`'s default: leave the flag out for those. `dnstm tunnel status -t <tag>` shows the size. Pass the other flags only if they differ from the default:
+`vaydns-client` must use the same settings as the server. Pass a flag only if its value differs from the default:
 
 | `tunnel add` flag | `vaydns-client` flag | Default                              |
 | ----------------- | -------------------- | ------------------------------------ |
 | `--record-type`   | `-record-type`       | `txt`                                |
-| `--clientid-size` | `-clientid-size`     | `4` (`2` in `vaydns-client`)         |
+| `--clientid-size` | `-clientid-size`     | `4` (see below)                      |
 | `--idle-timeout`  | `-idle-timeout`      | `10s` (`2m` with `-dnstt-compat`)    |
 | `--keepalive`     | `-keepalive`         | `2s` (`10s` with `-dnstt-compat`)    |
 | `--dnstt-compat`  | `-dnstt-compat`      | off                                  |
+
+The client ID size depends on the tunnel; `dnstm tunnel status -t <tag>` shows it:
+
+- **4 bytes**, for tunnels added with v0.8.1 or later: `vaydns-client` before v0.3.0 needs `-clientid-size 4`, as in the commands below. Newer ones work with or without it.
+- **2 or 4 bytes**, for older tunnels: every `vaydns-client` works with or without `-clientid-size 4`.
+- **Another size:** every client needs the flag with that size.
+
+With the record types `a` and `aaaa`, clients need `vaydns-client` v0.3.0 or later.
 
 `dnstm tunnel share -t <tag> --readable` prints a tunnel's values as URL parameters. For an SSH backend it also needs the user and a password or key.
 

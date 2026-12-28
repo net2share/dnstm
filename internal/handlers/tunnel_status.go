@@ -65,7 +65,7 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 		if v.DnsttCompat {
 			mainSection.Rows = append(mainSection.Rows, actions.InfoRow{Key: "Compat", Value: "dnstt"})
 		} else {
-			mainSection.Rows = append(mainSection.Rows, actions.InfoRow{Key: "Client ID", Value: fmt.Sprintf("%d bytes", v.VayDNSClientIDSizeForFlag())})
+			mainSection.Rows = append(mainSection.Rows, actions.InfoRow{Key: "Client ID", Value: v.ClientIDSizeText()})
 		}
 		rt := v.RecordType
 		if rt == "" {
