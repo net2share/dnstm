@@ -86,16 +86,13 @@ func (v *VayDNSConfig) ResolvedVayDNSKeepAlive() string {
 	return "2s"
 }
 
-// NewVayDNSClientIDSize is the client ID size that new VayDNS tunnels get.
-const NewVayDNSClientIDSize = 4
-
-// oldVayDNSClientIDSize is what tunnels got up to dnstm v0.8.0, and what a
-// config without a size means.
+// oldVayDNSClientIDSize is the size that every tunnel got up to dnstm v0.8.0,
+// so it does not tell whether somebody chose it.
 const oldVayDNSClientIDSize = 2
 
 // AcceptsBothClientIDSizes reports whether clients may use 2 or 4 bytes: so
-// it is with a size of 2, as vaydns-server then runs without -clientid-size.
-// Up to v0.2.9 that meant 2 bytes only.
+// it is without a size, and with one of 2. vaydns-server then runs without
+// -clientid-size; up to v0.2.9 that meant 2 bytes only.
 func (v *VayDNSConfig) AcceptsBothClientIDSizes() bool {
 	return v == nil || !v.DnsttCompat && (v.ClientIDSize <= 0 || v.ClientIDSize == oldVayDNSClientIDSize)
 }

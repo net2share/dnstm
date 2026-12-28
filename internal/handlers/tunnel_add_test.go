@@ -32,8 +32,9 @@ func TestNewTunnelClientIDSize(t *testing.T) {
 		values map[string]any
 		want   int
 	}{
-		{map[string]any{}, 4},
+		{map[string]any{}, 0}, // vaydns-server and its clients decide
 		{map[string]any{"clientid-size": 2}, 2},
+		{map[string]any{"clientid-size": 4}, 4},
 		{map[string]any{"clientid-size": 8}, 8},
 		{map[string]any{"dnstt-compat": true}, 0},
 	} {

@@ -72,9 +72,6 @@ func (c *Config) ApplyDefaults() {
 			if t.VayDNS.MTU == 0 {
 				t.VayDNS.MTU = DefaultMTU
 			}
-			if !t.VayDNS.DnsttCompat && t.VayDNS.ClientIDSize == 0 {
-				t.VayDNS.ClientIDSize = oldVayDNSClientIDSize // this may be an existing tunnel
-			}
 			if t.VayDNS.IdleTimeout == "" {
 				if t.VayDNS.DnsttCompat {
 					t.VayDNS.IdleTimeout = "2m"
@@ -92,6 +89,7 @@ func (c *Config) ApplyDefaults() {
 			if t.VayDNS.QueueSize == 0 {
 				t.VayDNS.QueueSize = DefaultVayDNSQueueSize
 			}
+			// ClientIDSize 0 means 2 or 4 — leave it as 0 (vaydns-server and its clients decide)
 			// KCPWindowSize 0 means queue-size/2 — leave it as 0 (vaydns-server handles default)
 			// QueueOverflow "" means "drop" — leave empty (vaydns-server handles default)
 			// LogLevel "" means "info" — leave empty (vaydns-server handles default)

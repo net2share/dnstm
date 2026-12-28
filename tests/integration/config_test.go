@@ -316,8 +316,8 @@ func TestConfigApplyDefaults(t *testing.T) {
 	if vaydns.VayDNS.KeepAlive != "2s" {
 		t.Errorf("VayDNS.KeepAlive = %q, want '2s'", vaydns.VayDNS.KeepAlive)
 	}
-	if vaydns.VayDNS.ClientIDSize != 2 {
-		t.Errorf("VayDNS.ClientIDSize = %d, want 2", vaydns.VayDNS.ClientIDSize)
+	if vaydns.VayDNS.ClientIDSize != 0 {
+		t.Errorf("VayDNS.ClientIDSize = %d, want 0 (2 or 4)", vaydns.VayDNS.ClientIDSize)
 	}
 
 	vaydnsCompat := cfg.GetTunnelByTag("tunnel-d")

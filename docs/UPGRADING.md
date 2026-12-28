@@ -11,7 +11,7 @@ In the menu, choose Update. After updating itself, dnstm runs the new version's 
 
 VayDNS tunnels:
 
-- **Client ID size:** tunnels added with v0.8.1 or later use 4 bytes, so `vaydns-client` before v0.3.0 needs `-clientid-size 4`. `tunnel share` includes it; scripts that print a `vaydns-client` command must add it. Older tunnels used 2 bytes and now accept 2 and 4: their clients keep working, and new links leave the size out. If you run `tunnel add` for an older tunnel again, with keys you kept, add `--clientid-size 2`, or its clients stop working.
+- **Client ID size:** new tunnels and those from before v0.8.1 accept 2 and 4 bytes, so their clients need no `-clientid-size`, and links leave it out. Clients that are set up already keep working. Tunnels added with v0.8.1 keep 4 bytes: `vaydns-client` before v0.3.0 needs `-clientid-size 4` for them, which `tunnel share` includes.
 - **Record types `a` and `aaaa`:** clients need `vaydns-client` v0.3.0 or later. A tunnel of type `a` with an MTU below 730 no longer starts: raise `vaydns.mtu` with `config export` and `config load`.
 
 dnstm now also answers DNS queries over TCP, in single mode only with a VayDNS tunnel, because some resolvers need that to find the server again after a short interruption. The upgrade opens TCP port 53 in the server's firewall, also if v0.8.1 left it closed or you closed it. If your hosting provider has a firewall of its own, allow TCP port 53 there too. Tunnels work without it.
@@ -64,7 +64,6 @@ sudo dnstm update            # Should find nothing more to install
 - **Tunnel tags:** tunnels named `socks`, `dnsrouter`, `router`, `default`, `all` or `none` become `<tag>-tunnel`. Clients keep working; scripts need the new tag.
 - **Single mode:** only the active tunnel keeps running.
 - **Shadowsocks:** existing backends still let clients reach the server's own services. To stop that, turn on [`block_private`](CONFIGURATION.md#shadowsocks-backend).
-- **New VayDNS tunnels:** they get a 4-byte client ID, so their clients need `-clientid-size 4`. Existing tunnels accept 2 and 4 bytes. See [above](#from-v080-or-later).
 - **SSH users:** if sshtun-user configured sshd, its fail2ban jail now works and bans an address after 5 failed logins in 10 minutes.
 
 `tunnel share` now prints URLs in the format of [dnst-url-spec](https://github.com/net2share/dnst-url-spec) v1.0. Clients that import them need a version that reads it; tunnels already set up on clients are not affected.

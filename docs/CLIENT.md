@@ -232,16 +232,15 @@ curl -x socks5h://127.0.0.1:1080 https://httpbin.org/ip
 | `tunnel add` flag | `vaydns-client` flag | Default                              |
 | ----------------- | -------------------- | ------------------------------------ |
 | `--record-type`   | `-record-type`       | `txt`                                |
-| `--clientid-size` | `-clientid-size`     | `4` (see below)                      |
+| `--clientid-size` | `-clientid-size`     | `2` or `4` (see below)               |
 | `--idle-timeout`  | `-idle-timeout`      | `10s` (`2m` with `-dnstt-compat`)    |
 | `--keepalive`     | `-keepalive`         | `2s` (`10s` with `-dnstt-compat`)    |
 | `--dnstt-compat`  | `-dnstt-compat`      | off                                  |
 
-The client ID size depends on the tunnel; `dnstm tunnel status -t <tag>` shows it:
+`dnstm tunnel status -t <tag>` shows the client ID size:
 
-- **4 bytes**, for tunnels added with v0.8.1 or later: `vaydns-client` before v0.3.0 needs `-clientid-size 4`, as in the commands below. Newer ones work with or without it.
-- **2 or 4 bytes**, for older tunnels: every `vaydns-client` works with or without `-clientid-size 4`.
-- **Another size:** every client needs the flag with that size.
+- **2 or 4 bytes** (the default): clients need no `-clientid-size`.
+- **Another size**, such as 4 for the tunnels that v0.8.1 added: add `-clientid-size` with that size to the commands below. Only `vaydns-client` v0.3.0 and later finds out by itself that it is 4.
 
 With the record types `a` and `aaaa`, clients need `vaydns-client` v0.3.0 or later.
 
@@ -262,14 +261,14 @@ Copy the public key (64 hex digits).
 ### 2. Connect
 
 ```bash
-vaydns-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY -domain DOMAIN -clientid-size 4 -listen 127.0.0.1:1080
+vaydns-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY -domain DOMAIN -listen 127.0.0.1:1080
 ```
 
 Or with key file:
 
 ```bash
 scp root@server:/etc/dnstm/tunnels/<tag>/server.pub ./
-vaydns-client -udp 8.8.8.8:53 -pubkey-file server.pub -domain DOMAIN -clientid-size 4 -listen 127.0.0.1:1080
+vaydns-client -udp 8.8.8.8:53 -pubkey-file server.pub -domain DOMAIN -listen 127.0.0.1:1080
 ```
 
 When connecting to a VayDNS tunnel with dnstt-compat mode enabled, you can use either `vaydns-client` with `-dnstt-compat` or the standard `dnstt-client`:
@@ -299,7 +298,7 @@ dnstm tunnel status -t <tag>
 ### 2. Start Tunnel
 
 ```bash
-vaydns-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY -domain DOMAIN -clientid-size 4 -listen 127.0.0.1:2222
+vaydns-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY -domain DOMAIN -listen 127.0.0.1:2222
 ```
 
 ### 3. SSH Through Tunnel
