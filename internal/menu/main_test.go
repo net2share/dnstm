@@ -4,7 +4,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/net2share/dnstm/internal/actions"
+	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/ui/uitest"
 	"github.com/net2share/dnstm/internal/updater"
+	"github.com/net2share/go-corelib/tui"
 )
 
 func TestFormatUpdateBanner(t *testing.T) {
@@ -54,5 +58,75 @@ func TestInstallNote(t *testing.T) {
 		if got := installNote(tt.missing, tt.unfinished); got != tt.want {
 			t.Errorf("%v, %v: got %q", tt.missing, tt.unfinished, got)
 		}
+	}
+}
+
+func TestTunnelOptions(t *testing.T) {
+	single, multi, none := config.RouteConfig{Mode: "single", Active: "a"}, config.RouteConfig{Mode: "multi"}, config.RouteConfig{Mode: "single"}
+	for name, tt := range map[string]struct {
+		route            config.RouteConfig
+		tag              string
+		running, failing bool
+		want             string // the entries between Logs and Remove
+	}{
+		"active, running":     {single, "a", true, false, "Restart, Stop"},
+		"active, stopped":     {single, "a", false, false, "Start"},
+		"active, failing":     {single, "a", false, true, "Start, Stop"},
+		"not active":          {single, "b", false, false, "Make active (replaces 'a')"},
+		"none is active":      {none, "b", false, false, "Make active"},
+		"multi mode, running": {multi, "b", true, false, "Restart, Stop"},
+		"multi mode, stopped": {multi, "b", false, false, "Start"},
+	} {
+		var labels []string
+		for _, o := range tunnelOptions(&config.Config{Route: tt.route}, tt.tag, tt.running, tt.failing) {
+			labels = append(labels, o.Label)
+		}
+		if got, want := strings.Join(labels, ", "), "Status, Share, Logs, "+tt.want+", Remove, Back"; got != want {
+			t.Errorf("%s: got %s, want %s", name, got, want)
+		}
+	}
+}
+
+// Enter pressed again after a change must not repeat it.
+func TestCursorAfterAction(t *testing.T) {
+	options := []tui.MenuOption{{Label: "First", Value: "x"}, {Separator: true}, {Label: "Second", Value: "y"}}
+	for id, want := range map[string]int{
+		actions.ActionTunnelStatus: 2, actions.ActionTunnelLogs: 2, actions.ActionRouterStatus: 2,
+		actions.ActionTunnelRestart: 0, actions.ActionTunnelRemove: 0, actions.ActionRouterStart: 0, actions.ActionRouterStop: 0, actions.ActionRouterSwitch: 0, actions.ActionBackendRemove: 0,
+	} {
+		if got := indexOf(options, stay(id, "y")); got != want {
+			t.Errorf("after %s the cursor is on %d, want %d", id, got, want)
+		}
+	}
+	if got := indexOf(options, "gone"); got != 0 {
+		t.Errorf("an entry that is gone: %d", got)
+	}
+}
+
+func TestCursorOnMainMenu(t *testing.T) {
+	for id, stays := range map[string]bool{
+		actions.ActionTunnel: true, actions.ActionBackend: true, actions.ActionRouter: true,
+		actions.ActionSSHUsers: false, actions.ActionUpdate: false, actions.ActionInstall: false, actions.ActionUninstall: false,
+	} {
+		if got := stayOnSubmenu(id); (got == id) != stays {
+			t.Errorf("after %s the cursor is on %q", id, got)
+		}
+	}
+}
+
+// "Make active" switches to the tunnel of the page.
+func TestMakeActive(t *testing.T) {
+	uitest.Answer(t) // no question: the page has already named the tunnel
+	action := actions.Get(actions.ActionRouterSwitch)
+	old := *action
+	defer func() { *action = old }()
+	got := ""
+	action.Exclusive, action.RequiresInstalled = false, false
+	action.Handler = func(ctx *actions.Context) error {
+		got = ctx.GetString("tag")
+		return nil
+	}
+	if err := runTunnelAction(actions.ActionRouterSwitch, "b"); err != nil || got != "b" {
+		t.Errorf("switched to %q, %v", got, err)
 	}
 }

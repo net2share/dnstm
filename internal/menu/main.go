@@ -174,6 +174,7 @@ func installNote(missing []string, unfinished bool) string {
 }
 
 func runMainMenu() error {
+	cursor := ""
 	for {
 		binariesInstalled := transport.IsInstalled()
 
@@ -219,6 +220,7 @@ func runMainMenu() error {
 			Title:       "DNSTM",
 			Description: description,
 			Options:     options,
+			Selected:    indexOf(options, cursor),
 		})
 		if err != nil {
 			return err
@@ -228,6 +230,7 @@ func runMainMenu() error {
 			return nil
 		}
 
+		cursor = stayOnSubmenu(choice)
 		err = handleMainMenuChoice(choice)
 		if errors.Is(err, errCancelled) {
 			continue
@@ -292,6 +295,7 @@ func handleMainMenuChoice(choice string) error {
 
 // runTunnelMenu shows the tunnel submenu with special handling for list navigation.
 func runTunnelMenu() error {
+	cursor := ""
 	for {
 		options := []tui.MenuOption{
 			{Label: "Add", Value: actions.ActionTunnelAdd},
@@ -320,13 +324,15 @@ func runTunnelMenu() error {
 		options = append(options, tui.MenuOption{Label: "Back", Value: "back"})
 
 		choice, err := ui.RunMenu(tui.MenuConfig{
-			Title:   "Tunnels",
-			Options: options,
+			Title:    "Tunnels",
+			Options:  options,
+			Selected: indexOf(options, cursor),
 		})
 		if err != nil || choice == "" || choice == "back" {
 			return errCancelled
 		}
 
+		cursor = choice
 		switch {
 		case choice == actions.ActionTunnelAdd:
 			if err := RunAction(actions.ActionTunnelAdd); err != nil {
@@ -336,26 +342,54 @@ func runTunnelMenu() error {
 			}
 		case strings.HasPrefix(choice, "tunnel:"):
 			tag := strings.TrimPrefix(choice, "tunnel:")
-			if err := runTunnelManageMenu(tag); err != errCancelled {
-				ui.WaitForEnter()
-			}
+			_ = runTunnelManageMenu(tag) // shows its errors itself
 		}
 	}
 }
 
+// activate makes a tunnel the active one in single mode.
+const activate = "activate"
+
+// tunnelOptions are the entries of a tunnel's page. In single mode only the
+// active tunnel can be started; another one can take its place.
+func tunnelOptions(cfg *config.Config, tag string, isRunning, failing bool) []tui.MenuOption {
+	options := []tui.MenuOption{
+		{Label: "Status", Value: "status"},
+		{Label: "Share", Value: "share"},
+		{Label: "Logs", Value: "logs"},
+	}
+	switch {
+	case cfg.IsSingleMode() && cfg.Route.Active != tag:
+		label := "Make active"
+		if cfg.Route.Active != "" {
+			label = fmt.Sprintf("Make active (replaces '%s')", cfg.Route.Active)
+		}
+		options = append(options, tui.MenuOption{Label: label, Value: activate})
+	case isRunning:
+		options = append(options, tui.MenuOption{Label: "Restart", Value: "restart"}, tui.MenuOption{Label: "Stop", Value: "stop"})
+	default:
+		options = append(options, tui.MenuOption{Label: "Start", Value: "start"})
+		if failing {
+			options = append(options, tui.MenuOption{Label: "Stop", Value: "stop"})
+		}
+	}
+	return append(options, tui.MenuOption{Label: "Remove", Value: "remove"}, tui.MenuOption{Label: "Back", Value: "back"})
+}
+
 // runTunnelManageMenu shows management options for a specific tunnel.
 func runTunnelManageMenu(tag string) error {
+	cursor := ""
 	for {
 		cfg, err := config.Load()
 		if err != nil {
 			_ = ui.ShowMessage(tui.AppMessage{Type: "error", Message: "Failed to load config: " + err.Error()})
-			return nil
+			return errCancelled
 		}
 
 		tunnelCfg := cfg.GetTunnelByTag(tag)
 		if tunnelCfg == nil {
 			_ = ui.ShowMessage(tui.AppMessage{Type: "error", Message: fmt.Sprintf("Tunnel '%s' not found", tag)})
-			return nil
+			return errCancelled
 		}
 
 		tunnel := router.NewTunnel(tunnelCfg)
@@ -372,41 +406,14 @@ func runTunnelManageMenu(tag string) error {
 			status = "Not running (enabled)"
 		}
 
-		// Build context-aware options
-		options := []tui.MenuOption{
-			{Label: "Status", Value: "status"},
-			{Label: "Share", Value: "share"},
-			{Label: "Logs", Value: "logs"},
-		}
-
-		// Only show start/stop/restart for active tunnel (single mode) or any tunnel (multi mode)
-		canManage := cfg.IsMultiMode() || (cfg.IsSingleMode() && cfg.Route.Active == tag)
-		if canManage {
-			if isRunning {
-				options = append(options,
-					tui.MenuOption{Label: "Restart", Value: "restart"},
-					tui.MenuOption{Label: "Stop", Value: "stop"},
-				)
-			} else {
-				options = append(options,
-					tui.MenuOption{Label: "Start", Value: "start"},
-				)
-				if failing {
-					options = append(options, tui.MenuOption{Label: "Stop", Value: "stop"})
-				}
-			}
-		}
-
-		options = append(options,
-			tui.MenuOption{Label: "Remove", Value: "remove"},
-			tui.MenuOption{Label: "Back", Value: "back"},
-		)
+		options := tunnelOptions(cfg, tag, isRunning, failing)
 
 		transportName := config.GetTransportTypeDisplayName(tunnelCfg.Transport)
 		choice, err := ui.RunMenu(tui.MenuConfig{
 			Title:       fmt.Sprintf("%s (%s)", tag, status),
 			Description: fmt.Sprintf("%s → %s (%s)", transportName, tunnelCfg.Domain, handlers.TunnelListen(cfg, tunnelCfg.Tag, tunnelCfg.Port)),
 			Options:     options,
+			Selected:    indexOf(options, cursor),
 		})
 		if err != nil || choice == "" || choice == "back" {
 			return errCancelled
@@ -414,6 +421,10 @@ func runTunnelManageMenu(tag string) error {
 
 		// Execute the action with the tunnel tag as argument
 		actionID := "tunnel." + choice
+		if choice == activate {
+			actionID = actions.ActionRouterSwitch
+		}
+		cursor = stay(actionID, choice)
 		if err := runTunnelAction(actionID, tag); err != nil {
 			if err == errCancelled {
 				continue
@@ -437,7 +448,8 @@ func runTunnelAction(actionID, tunnelTag string) error {
 	// Special handling for actions that need the tunnel tag
 	switch actionID {
 	case actions.ActionTunnelStatus, actions.ActionTunnelShare, actions.ActionTunnelLogs,
-		actions.ActionTunnelStart, actions.ActionTunnelStop, actions.ActionTunnelRestart, actions.ActionTunnelRemove:
+		actions.ActionTunnelStart, actions.ActionTunnelStop, actions.ActionTunnelRestart, actions.ActionTunnelRemove,
+		actions.ActionRouterSwitch:
 		return runActionWithArgs(actionID, []string{tunnelTag})
 	default:
 		return RunAction(actionID)
@@ -476,6 +488,7 @@ func runActionWithArgs(actionID string, args []string) error {
 
 // runBackendMenu shows the backend submenu with special handling for list navigation.
 func runBackendMenu() error {
+	cursor := ""
 	for {
 		options := []tui.MenuOption{
 			{Label: "Add", Value: actions.ActionBackendAdd},
@@ -503,13 +516,15 @@ func runBackendMenu() error {
 		options = append(options, tui.MenuOption{Label: "Back", Value: "back"})
 
 		choice, err := ui.RunMenu(tui.MenuConfig{
-			Title:   "Backends",
-			Options: options,
+			Title:    "Backends",
+			Options:  options,
+			Selected: indexOf(options, cursor),
 		})
 		if err != nil || choice == "" || choice == "back" {
 			return errCancelled
 		}
 
+		cursor = choice
 		switch {
 		case choice == actions.ActionBackendAdd:
 			if err := RunAction(actions.ActionBackendAdd); err != nil {
@@ -521,26 +536,25 @@ func runBackendMenu() error {
 			}
 		case strings.HasPrefix(choice, "backend:"):
 			tag := strings.TrimPrefix(choice, "backend:")
-			if err := runBackendManageMenu(tag); err != errCancelled {
-				ui.WaitForEnter()
-			}
+			_ = runBackendManageMenu(tag) // shows its errors itself
 		}
 	}
 }
 
 // runBackendManageMenu shows management options for a specific backend.
 func runBackendManageMenu(tag string) error {
+	cursor := ""
 	for {
 		cfg, err := config.Load()
 		if err != nil {
 			_ = ui.ShowMessage(tui.AppMessage{Type: "error", Message: "Failed to load config: " + err.Error()})
-			return nil
+			return errCancelled
 		}
 
 		backend := cfg.GetBackendByTag(tag)
 		if backend == nil {
 			_ = ui.ShowMessage(tui.AppMessage{Type: "error", Message: fmt.Sprintf("Backend '%s' not found", tag)})
-			return nil
+			return errCancelled
 		}
 
 		typeName := config.GetBackendTypeDisplayName(backend.Type)
@@ -569,14 +583,17 @@ func runBackendManageMenu(tag string) error {
 			Title:       fmt.Sprintf("%s (%s)", tag, typeName),
 			Description: getBackendDescription(backend),
 			Options:     options,
+			Selected:    indexOf(options, cursor),
 		})
 		if err != nil || choice == "" || choice == "back" {
 			return errCancelled
 		}
 
 		if choice == "auth" {
+			cursor = choice
 			switch err := runBackendAuthMenu(tag, backend); {
 			case err == nil:
+				cursor = ""
 				ui.WaitForEnter()
 			case err != errCancelled:
 				_ = ui.ShowMessage(tui.AppMessage{Type: "error", Message: err.Error()})
@@ -586,6 +603,7 @@ func runBackendManageMenu(tag string) error {
 
 		// Execute the action with the backend tag as argument
 		actionID := "backend." + choice
+		cursor = stay(actionID, choice)
 		if err := runBackendAction(actionID, tag); err != nil {
 			if err == errCancelled {
 				continue
@@ -667,4 +685,32 @@ func runBackendAction(actionID, backendTag string) error {
 	default:
 		return RunAction(actionID)
 	}
+}
+
+// indexOf returns the position of the option with this value, or 0.
+func indexOf(options []tui.MenuOption, value string) int {
+	for i, o := range options {
+		if value != "" && o.Value == value {
+			return i
+		}
+	}
+	return 0
+}
+
+// stayOnSubmenu is stay for the main menu. Its other entries, such as SSH
+// Users, can change the server without being Exclusive.
+func stayOnSubmenu(choice string) string {
+	if action := actions.Get(choice); action != nil && action.IsSubmenu {
+		return choice
+	}
+	return ""
+}
+
+// stay returns the entry for the cursor after an action: the same one, but the
+// first after a change. Enter pressed too often must not repeat a change.
+func stay(actionID, choice string) string {
+	if action := actions.Get(actionID); action != nil && action.Exclusive {
+		return ""
+	}
+	return choice
 }
