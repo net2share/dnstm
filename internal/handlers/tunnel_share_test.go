@@ -18,6 +18,9 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/net2share/dnstm/internal/actions"
+	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/ui"
+	"github.com/net2share/go-corelib/tui"
 )
 
 // sshTestServer serves SSH on 127.0.0.1 and accepts the password "good"
@@ -418,5 +421,56 @@ func TestCheckSSHCredentialsStalls(t *testing.T) {
 	err := checkSSHCredentials(stalls, "u", "good", keyPath)
 	if err == nil || !strings.Contains(actionErrorText(err), "did not finish the login in time") {
 		t.Errorf("stalled second step: %v, want a timeout", err)
+	}
+}
+
+// The URLs can be longer than the window: they must be whole, on the normal
+// screen, where the terminal can scroll.
+func TestShowShare(t *testing.T) {
+	for name, tt := range map[string]struct {
+		backend config.BackendConfig
+		secret  bool
+	}{
+		"socks with a login": {config.BackendConfig{Type: config.BackendSOCKS, Socks: &config.SocksConfig{User: "me", Password: "secret"}}, true},
+		"socks without":      {config.BackendConfig{Type: config.BackendSOCKS}, false},
+		"shadowsocks":        {config.BackendConfig{Type: config.BackendShadowsocks}, true},
+		"ssh":                {config.BackendConfig{Type: config.BackendSSH}, true},
+		"custom":             {config.BackendConfig{Type: config.BackendCustom}, false},
+	} {
+		t.Run(name, func(t *testing.T) { testShowShare(t, &tt.backend, tt.secret) })
+	}
+}
+
+func testShowShare(t *testing.T, backend *config.BackendConfig, secret bool) {
+	out, err := os.Create(filepath.Join(t.TempDir(), "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func(stdout *os.File, wait func()) { os.Stdout, ui.WaitForEnter = stdout, wait }(os.Stdout, ui.WaitForEnter)
+	os.Stdout = out
+	waited := false
+	ui.WaitForEnter = func() { waited = !tui.InSession() }
+	tui.BeginSession()
+	defer tui.EndSession()
+
+	encoded, readable := "dnst://"+strings.Repeat("x", 1500), "dnst://"+strings.Repeat("y", 1000)
+	showShare("one", encoded, readable, &config.TunnelConfig{Transport: config.TransportSlipstream, Domain: "t.example.com"}, backend)
+
+	if !waited || !tui.InSession() {
+		t.Error("the page was not shown on the normal screen, or the menu's screen did not come back")
+	}
+	got, err := os.ReadFile(out.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, page, _ := strings.Cut(string(got), "\x1b[?1049l")
+	page, _, _ = strings.Cut(page, "\x1b[?1049h")
+	for _, want := range []string{"\n" + encoded + "\n", "\n" + readable + "\n", "Share: one", "t.example.com"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("no %.40q in %q", want, page)
+		}
+	}
+	if _, below, _ := strings.Cut(page, encoded); strings.Contains(below, "contain the password") != secret || !strings.Contains(below, "history") {
+		t.Errorf("wrong warning below the URLs: %q", below)
 	}
 }

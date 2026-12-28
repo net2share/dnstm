@@ -568,7 +568,7 @@ func RunSubmenu(parentID string) error {
 		childAction := actions.Get(choice)
 		if childAction != nil && childAction.IsSubmenu {
 			if err := RunSubmenu(choice); err != errCancelled {
-				tui.WaitForEnter()
+				ui.WaitForEnter()
 			}
 			continue
 		}
@@ -582,7 +582,7 @@ func RunSubmenu(parentID string) error {
 		} else {
 			// Skip WaitForEnter for actions that use TUI info view
 			if !isInfoViewAction(choice) {
-				tui.WaitForEnter()
+				ui.WaitForEnter()
 			}
 		}
 	}
