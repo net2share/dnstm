@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/service"
 )
 
 func TestCheckTunnels(t *testing.T) {
@@ -31,6 +32,7 @@ func TestCheckTunnels(t *testing.T) {
 	stopTunnel = func(t *config.TunnelConfig) error { stopped = append(stopped, t.Tag); return nil }
 	proxyUp := true
 	isServiceActive = func(name string) bool { return name != "dnstm-socks" || proxyUp }
+	fakeStates(t, func(name string) service.State { return service.State{Active: isServiceActive(name)} })
 	if err := checkTunnels(cfg, names); err != nil || stopped != nil {
 		t.Errorf("proxy up: %v, stopped %v", err, stopped)
 	}

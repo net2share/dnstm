@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/net2share/dnstm/internal/fsutil"
 	"github.com/net2share/dnstm/internal/syscmd"
+	"golang.org/x/sys/unix"
 )
 
 // ServiceConfig contains configuration for a systemd service.
@@ -135,6 +137,54 @@ func IsServiceRunning(serviceName string) bool {
 func ActiveState(serviceName string) string {
 	output, _ := syscmd.Command("systemctl", "is-active", serviceName).Output()
 	return strings.TrimSpace(string(output))
+}
+
+// State is what systemd knows about a service at one moment.
+type State struct {
+	Active bool
+	// Age is how long it has been active.
+	Age time.Duration
+	// Restarted: systemd restarted it by itself since it was last started.
+	Restarted bool
+	// Run identifies this run: each start gets a new one.
+	Run string
+}
+
+// States returns the state of each service, by name. One that systemd does
+// not know is not active.
+func States(names []string) map[string]State {
+	args := []string{"show", "-p", "Names,ActiveState,ActiveEnterTimestampMonotonic,NRestarts,InvocationID"}
+	for _, name := range names {
+		args = append(args, name+".service")
+	}
+	output, _ := syscmd.Command("systemctl", args...).Output()
+	var now unix.Timespec
+	_ = unix.ClockGettime(unix.CLOCK_MONOTONIC, &now)
+	return parseStates(string(output), time.Duration(now.Nano()))
+}
+
+// parseStates reads the output of 'systemctl show' at the monotonic time now.
+func parseStates(show string, now time.Duration) map[string]State {
+	states := map[string]State{}
+	for _, unit := range strings.Split(show, "\n\n") {
+		p := map[string]string{}
+		for _, line := range strings.Split(unit, "\n") {
+			key, value, _ := strings.Cut(line, "=")
+			p[key] = value
+		}
+		since, _ := strconv.ParseInt(p["ActiveEnterTimestampMonotonic"], 10, 64)
+		state := State{
+			Active:    p["ActiveState"] == "active",
+			Age:       now - time.Duration(since)*time.Microsecond,
+			Restarted: p["NRestarts"] != "" && p["NRestarts"] != "0",
+			Run:       p["InvocationID"],
+		}
+		// A unit can have several: the admin may have linked it to another.
+		for _, name := range strings.Fields(p["Names"]) {
+			states[strings.TrimSuffix(name, ".service")] = state
+		}
+	}
+	return states
 }
 
 // Property returns a unit property as 'systemctl show' gives it.
