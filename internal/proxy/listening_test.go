@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"os"
 	"runtime"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -71,5 +72,29 @@ func TestWaitListening(t *testing.T) {
 	}()
 	if err := WaitListening(addr, os.Getuid(), 3*time.Second); err != nil {
 		t.Errorf("late listener: %v", err)
+	}
+}
+
+func TestPortInUse(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("needs /proc/net/tcp")
+	}
+	for listen, network := range map[string]string{"127.0.0.1:0": "tcp4", "0.0.0.0:0": "tcp4", "[::]:0": "tcp"} {
+		l, err := net.Listen(network, listen)
+		if err != nil {
+			t.Logf("%s: %v", listen, err) // no IPv6
+			continue
+		}
+		address := net.JoinHostPort("127.0.0.1", strconv.Itoa(l.Addr().(*net.TCPAddr).Port))
+		if !PortInUse(address) {
+			t.Errorf("a program on %s is not found", listen)
+		}
+		_ = l.Close()
+		if PortInUse(address) {
+			t.Errorf("%s is found after its end", listen)
+		}
+	}
+	if PortInUse("nonsense") {
+		t.Error("nonsense is in use")
 	}
 }

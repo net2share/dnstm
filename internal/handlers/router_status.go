@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
@@ -48,6 +49,11 @@ func HandleRouterStatus(ctx *actions.Context) error {
 		}
 	}
 
+	proxyStatus := ""
+	if slices.ContainsFunc(cfg.Tunnels, func(t config.TunnelConfig) bool { return needsProxy(cfg, t) }) {
+		proxyStatus = proxyState(cfg)
+	}
+
 	// Build info config for TUI
 	infoCfg := actions.InfoConfig{
 		Title: "Router Status",
@@ -78,6 +84,9 @@ func HandleRouterStatus(ctx *actions.Context) error {
 		} else {
 			mainSection.Rows = append(mainSection.Rows, actions.InfoRow{Key: "Active", Value: "(none)"})
 		}
+		if proxyStatus != "" {
+			mainSection.Rows = append(mainSection.Rows, actions.InfoRow{Key: "SOCKS Proxy", Value: proxyStatus})
+		}
 		infoCfg.Sections = append(infoCfg.Sections, mainSection)
 
 		// Show other tunnels
@@ -104,6 +113,9 @@ func HandleRouterStatus(ctx *actions.Context) error {
 				{Key: "Mode", Value: modeName},
 				{Key: "DNS Router", Value: fmt.Sprintf("%s (port 53)", routerStatus)},
 			},
+		}
+		if proxyStatus != "" {
+			mainSection.Rows = append(mainSection.Rows, actions.InfoRow{Key: "SOCKS Proxy", Value: proxyStatus})
 		}
 		infoCfg.Sections = append(infoCfg.Sections, mainSection)
 
@@ -161,6 +173,10 @@ func HandleRouterStatus(ctx *actions.Context) error {
 			lines = append(lines, "Active: (none)")
 		}
 
+		if proxyStatus != "" {
+			lines = append(lines, "SOCKS Proxy: "+proxyStatus)
+		}
+
 		if len(cfg.Tunnels) > 1 {
 			lines = append(lines, "")
 			lines = append(lines, "Other tunnels:")
@@ -174,6 +190,9 @@ func HandleRouterStatus(ctx *actions.Context) error {
 		}
 	} else {
 		lines = append(lines, fmt.Sprintf("DNS Router: %s (port 53)", routerStatus))
+		if proxyStatus != "" {
+			lines = append(lines, "SOCKS Proxy: "+proxyStatus)
+		}
 		lines = append(lines, "")
 		lines = append(lines, "Tunnels:")
 
