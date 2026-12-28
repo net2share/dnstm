@@ -109,9 +109,6 @@ func HandleUpdate(ctx *actions.Context) error {
 		if ctx.IsInteractive {
 			ctx.Output.DismissProgress()
 			summary := formatUpdateSummary(report)
-			if report.DnstmUpdate != nil && !binariesOnly && !selfOnly {
-				summary += "\n\n" + newPinsNote
-			}
 			// The progress view with these closes for the dialog.
 			if unfinished != "" {
 				summary += "\n\n" + unfinished
@@ -146,6 +143,10 @@ func HandleUpdate(ctx *actions.Context) error {
 	}
 
 	statusFn := func(msg string) {
+		if strings.HasSuffix(msg, "...") { // begun, not done
+			ctx.Output.Info(msg)
+			return
+		}
 		ctx.Output.Status(msg)
 	}
 
@@ -206,9 +207,8 @@ func HandleUpdate(ctx *actions.Context) error {
 				ctx.Output.EndProgress()
 				return actions.ErrRestartRequired
 			}
-			ctx.Output.EndProgress()
 		}
-		return err
+		return failProgress(ctx, err)
 	}
 
 	if checkFailed {
@@ -281,6 +281,21 @@ func formatUpdateSummary(report *updater.UpdateReport) string {
 			current = "(unknown)"
 		}
 		lines = append(lines, fmt.Sprintf("%s: %s → %s", u.Binary, current, u.LatestVersion))
+	}
+	var restarts []string
+	for _, u := range report.BinaryUpdates {
+		for _, name := range u.AffectedServices {
+			if name = strings.TrimPrefix(name, router.ServicePrefix); !slices.Contains(restarts, name) {
+				restarts = append(restarts, name)
+			}
+		}
+	}
+	if len(restarts) > 0 {
+		lines = append(lines, "", "Restarts, which disconnects clients for a moment: "+strings.Join(restarts, ", "))
+	}
+	if report.DnstmUpdate != nil {
+		// dnstm's own services restart too. One paragraph: it must fit on a phone.
+		lines = append(lines, "", newPinsNote+" Clients of any tunnel may be disconnected for a moment.")
 	}
 	return strings.Join(lines, "\n")
 }

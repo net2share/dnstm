@@ -174,7 +174,6 @@ func InstallBinaryUpdates(updates []BinaryUpdate, statusFn StatusFunc) (affected
 	for _, update := range updates {
 		status(statusFn, "Updating %s to %s...", update.Binary, update.LatestVersion)
 		if err := mgr.DownloadVersion(update.Binary, update.LatestVersion); err != nil {
-			status(statusFn, "Failed to update %s: %v", update.Binary, err)
 			errs = append(errs, fmt.Errorf("%s: %w", update.Binary, err))
 			continue
 		}

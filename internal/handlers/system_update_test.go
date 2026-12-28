@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/net2share/dnstm/internal/actions"
+	"github.com/net2share/dnstm/internal/updater"
 )
 
 // A line longer than any buffer must neither stop the stream nor leave the
@@ -43,5 +44,23 @@ func TestHandleUpdate_SelfAndBinaries(t *testing.T) {
 	err := HandleUpdate(ctx)
 	if err == nil || !strings.Contains(err.Error(), "cannot be used together") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestUpdateSummaryNamesRestarts(t *testing.T) {
+	report := &updater.UpdateReport{BinaryUpdates: []updater.BinaryUpdate{
+		{Binary: "one", CurrentVersion: "v1", LatestVersion: "v2", AffectedServices: []string{"dnstm-a", "dnstm-b"}},
+		{Binary: "two", LatestVersion: "v2", AffectedServices: []string{"dnstm-b"}},
+	}}
+	if got, want := formatUpdateSummary(report), "for a moment: a, b"; !strings.HasSuffix(got, want) {
+		t.Errorf("got %q, want %q at the end", got, want)
+	}
+	report.BinaryUpdates = []updater.BinaryUpdate{{Binary: "one", CurrentVersion: "v1", LatestVersion: "v2"}}
+	if got := formatUpdateSummary(report); got != "one: v1 → v2" {
+		t.Errorf("without a restart: %q", got)
+	}
+	report.DnstmUpdate = &updater.VersionInfo{Current: "v1", Latest: "v2"}
+	if got := formatUpdateSummary(report); !strings.Contains(got, "Clients of any tunnel") {
+		t.Errorf("an update of dnstm: %q", got)
 	}
 }
