@@ -594,7 +594,6 @@ func runBackendManageMenu(tag string) error {
 			switch err := runBackendAuthMenu(tag, backend); {
 			case err == nil:
 				cursor = ""
-				ui.WaitForEnter()
 			case err != errCancelled:
 				_ = ui.ShowMessage(tui.AppMessage{Type: "error", Message: err.Error()})
 			}

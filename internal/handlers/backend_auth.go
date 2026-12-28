@@ -48,32 +48,59 @@ func HandleBackendAuth(ctx *actions.Context) error {
 		}
 		backend.Socks = &config.SocksConfig{User: user, Password: password}
 	}
+	return applyLogin(ctx, cfg, backend)
+}
+
+// saveConfig is a seam for tests.
+var saveConfig = (*config.Config).Save
+
+// applyLogin saves the login that backend has now and restarts what uses it.
+func applyLogin(ctx *actions.Context, cfg *config.Config, backend *config.BackendConfig) error {
+	beginProgress(ctx, fmt.Sprintf("Authentication: %s", backend.Tag))
 	defer holdChange()() // the proxy reads the new credentials only at a restart
-	if err := cfg.Save(); err != nil {
-		return fmt.Errorf("failed to save config: %w", err)
+	if err := saveConfig(cfg); err != nil {
+		return failProgress(ctx, fmt.Errorf("failed to save config: %w", err))
 	}
 
 	// dnstm serves only the built-in backend; the proxy rereads the config
 	// when it restarts. A stopped proxy stays stopped, unless a running
 	// tunnel needs it.
 	if backend.IsBuiltinSocks() && proxy.IsRunning() {
+		if ctx.IsInteractive {
+			ctx.Output.Info("Restarting the SOCKS proxy...")
+		}
 		if err := proxy.Restart(); err != nil {
-			return fmt.Errorf("saved, but restarting the SOCKS proxy failed: %w", err)
+			return failProgress(ctx, fmt.Errorf("saved, but restarting the SOCKS proxy failed: %w", err))
 		}
 	}
 
 	if backend.IsBuiltinSocks() {
 		if err := updateProxyUsers(cfg, backend); err != nil {
-			return fmt.Errorf("saved, but not every Shadowsocks tunnel runs with the new login: %w", err)
+			return failProgress(ctx, fmt.Errorf("saved, but not every Shadowsocks tunnel runs with the new login: %w", err))
 		}
 	}
 
-	if disable {
+	if backend.Socks == nil {
 		ctx.Output.Success("SOCKS5 authentication disabled")
 	} else {
 		ctx.Output.Success(fmt.Sprintf("SOCKS5 authentication enabled (user: %s)", backend.Socks.User))
+		if note := newLoginNote(cfg, backend); ctx.IsInteractive && note != "" {
+			ctx.Output.Info(note)
+		}
 	}
+	endProgress(ctx)
 	return nil
+}
+
+// newLoginNote says who needs the new login of backend, or returns "".
+func newLoginNote(cfg *config.Config, backend *config.BackendConfig) string {
+	switch {
+	case !backend.IsBuiltinSocks():
+		return fmt.Sprintf("dnstm only puts this login into shared URLs. The proxy at %s must accept it too.", backend.Address)
+	case len(cfg.GetTunnelsUsingBackend(backend.Tag)) > 0:
+		return "Clients of the tunnels on this backend need the new user and password. Share on a tunnel's page shows its new URL."
+	}
+	return ""
 }
 
 // updateProxyUsers gives the tunnels that connect out through the SOCKS proxy
