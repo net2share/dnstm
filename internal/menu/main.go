@@ -153,6 +153,26 @@ func buildTunnelSummary() string {
 	return fmt.Sprintf("Tunnels: %d | Running: %d", total, running)
 }
 
+// installNote says why a server that is set up needs Install again, or
+// returns "". Everything else is offered too, and what needs every binary is
+// refused when chosen.
+func installNote(missing []string, unfinished bool) string {
+	if len(missing) == 0 && !unfinished {
+		return ""
+	}
+	note, cure := "", "Install or Update puts them back"
+	if len(missing) > 0 {
+		note = "⚠ Missing: " + strings.Join(missing, ", ") + "\n"
+	}
+	if unfinished {
+		note, cure = note+"⚠ The installation did not finish: tunnels may not work\n", "Install finishes it"
+	}
+	if len(missing) > 0 {
+		cure += "; until then, actions that run tunnels are refused"
+	}
+	return note + cure
+}
+
 func runMainMenu() error {
 	for {
 		binariesInstalled := transport.IsInstalled()
@@ -175,12 +195,8 @@ func runMainMenu() error {
 			// Build tunnel summary for header
 			header = buildTunnelSummary()
 
-			if !binariesInstalled {
-				// Set up, but a binary has gone: everything is shown, and
-				// what needs every binary is refused when chosen.
-				description = "⚠ Missing: " + strings.Join(transport.GetMissingBinaries(), ", ") +
-					"\nInstall or Update puts them back; until then, actions that run tunnels are refused"
-				options = append(options, tui.MenuOption{Label: "Install (puts back missing binaries)", Value: actions.ActionInstall})
+			if description = installNote(transport.GetMissingBinaries(), handlers.InstallUnfinished()); description != "" {
+				options = append(options, tui.MenuOption{Label: "Install (finish or repair)", Value: actions.ActionInstall})
 			} else if updateBanner := checkForUpdatesBanner(); updateBanner != "" {
 				// Check for updates (async, cached)
 				description = updateBanner

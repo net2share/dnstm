@@ -69,7 +69,7 @@ func HandleUpdate(ctx *actions.Context) error {
 		ctx.Output.Warning(w)
 	}
 	checkFailed := len(report.Warnings) > 0
-	unfinished := unfinishedInstall()
+	unfinished := unfinishedInstall(ctx.IsInteractive)
 	if unfinished != "" {
 		ctx.Output.Warning(unfinished)
 	}
@@ -235,15 +235,24 @@ func HandleUpdate(ctx *actions.Context) error {
 	return nil
 }
 
-// unfinishedInstall says that an install stopped before it set up the SOCKS
-// proxy, which update does not make up for; empty if it did not.
-func unfinishedInstall() string {
+// InstallUnfinished reports whether an install stopped before it set up the
+// SOCKS proxy, which update does not make up for.
+func InstallUnfinished() bool {
 	cfg, err := config.Load()
 	if err != nil || proxy.IsInstalled() || proxy.MicrosocksInstalled() {
-		return ""
+		return false
 	}
-	if b := cfg.GetBackendByTag(config.BuiltinSocksTag); b == nil || !b.IsBuiltinSocks() {
+	b := cfg.GetBackendByTag(config.BuiltinSocksTag)
+	return b != nil && b.IsBuiltinSocks()
+}
+
+// unfinishedInstall says that an install did not finish, if so.
+func unfinishedInstall(interactive bool) string {
+	switch {
+	case !InstallUnfinished():
 		return ""
+	case interactive:
+		return "The built-in SOCKS proxy is not set up: an earlier install did not finish. Choose Install in the main menu to finish it"
 	}
 	return "The built-in SOCKS proxy is not set up: an earlier install did not finish. Run 'dnstm install' to finish it"
 }

@@ -8,6 +8,7 @@ import (
 	"syscall"
 
 	"github.com/net2share/dnstm/internal/actions"
+	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/transport"
 	"github.com/net2share/dnstm/internal/ui"
 	"github.com/net2share/go-corelib/tui"
@@ -18,15 +19,24 @@ func init() {
 	actions.SetSystemHandler(actions.ActionSSHUsers, HandleSSHUsers)
 }
 
+// sshtunUserHint says how to install sshtun-user: install refuses on a server
+// that is set up, and update on one that is not.
+func sshtunUserHint(setUp, interactive bool) string {
+	switch {
+	case !setUp:
+		return "Run 'dnstm install' first"
+	case interactive:
+		return "Choose Update in the main menu to install it"
+	}
+	return "Run 'dnstm update --force' to install it"
+}
+
 // HandleSSHUsers launches the sshtun-user binary. From the menu it returns to
 // the menu afterwards; on the command line sshtun-user replaces dnstm.
 func HandleSSHUsers(ctx *actions.Context) error {
 	binary, err := transport.SSHTunUserBinaryPath()
 	if err != nil {
-		return actions.NewActionError(
-			"sshtun-user is not installed",
-			"Run 'dnstm install' first",
-		)
+		return actions.NewActionError("sshtun-user is not installed", sshtunUserHint(config.ConfigExists(), ctx.IsInteractive))
 	}
 
 	if ctx.IsInteractive {
