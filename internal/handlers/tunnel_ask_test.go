@@ -3,6 +3,7 @@ package handlers
 import (
 	"cmp"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/net2share/dnstm/internal/actions"
@@ -60,7 +61,7 @@ var menuTunnels = map[string]struct {
 	},
 	"vaydns with every option": {
 		[]uitest.Step{choose("Transport Type", "VayDNS"), choose("Backend", "socks"), enter("Tunnel Tag", "new"), enter("Domain", "n.example.com"), enter("MTU", "600"),
-			choose("DNSTT-compatible wire format?", "No"), enter("Client ID Size", "2"), enter("Idle Timeout", "1m"), enter("Keepalive Interval", "20s"), enter("Queue Size", "256"),
+			choose("DNSTT-compatible wire format?", "No"), enter("Client ID Size", "2"), enter("Idle Timeout", " 1m "), enter("Keepalive Interval", "20s "), enter("Queue Size", "256"),
 			choose("DNS Record Type", "A"), enter("MTU", "800").Shows("at least 730"),
 			choose("Advanced options?", "Yes"), enter("Fallback Address", " 127.0.0.1:8888 "), enter("KCP Window Size", "64"), choose("Queue Overflow", "Block"), choose("Log Level", "Debug")},
 		map[string]any{"transport": "vaydns", "backend": "socks", "mtu": 800, "clientid-size": 2, "idle-timeout": "1m", "keepalive": "20s", "queue-size": 256,
@@ -130,13 +131,13 @@ func TestMenuCancelsTunnelAdd(t *testing.T) {
 // default, if there is one.
 func TestMenuAsksAgain(t *testing.T) {
 	uitest.Answer(t, choose("Transport Type", "VayDNS"), choose("Backend", "socks"),
-		enter("Tunnel Tag", "1new"), enter("Tunnel Tag", "OLD").Shows("must start with a lowercase letter"), enter("Tunnel Tag", "new").Shows("tunnel 'old' already exists"),
-		enter("Domain", ""), enter("Domain", "no domain").Shows("domain is required"), enter("Domain", "OLD.example.com").Shows("⚠"), enter("Domain", "n.example.com").Shows("old.example.com"),
+		enter("Tunnel Tag", "1new"), enter("Tunnel Tag", "OLD").Shows("must start with a lowercase letter").Has("1new"), enter("Tunnel Tag", "new").Shows("tunnel 'old' already exists"),
+		enter("Domain", ""), enter("Domain", "no domain").Shows("domain is required"), enter("Domain", "OLD.example.com").Shows("⚠"), enter("Domain", " n.example.com. ").Shows("old.example.com").Has("OLD.example.com"),
 		enter("MTU", "99"), enter("MTU", "abc").Shows("MTU must be a number between 512 and 1400"), enter("MTU", "").Shows("⚠"),
 		choose("DNSTT-compatible wire format?", "No"),
-		enter("Client ID Size", "0"), enter("Client ID Size", "9").Shows("between 1 and 8"), accept("Client ID Size").Shows("⚠"),
+		enter("Client ID Size", "0"), enter("Client ID Size", "9").Shows("between 1 and 8"), enter("Client ID Size", "4").Shows("⚠").Has("9"),
 		enter("Idle Timeout", "soon"), enter("Idle Timeout", "10s").Shows("⚠"),
-		enter("Keepalive Interval", "10s"), accept("Keepalive Interval").Shows("keepalive must be less than idle timeout"),
+		enter("Keepalive Interval", "10s"), enter("Keepalive Interval", " 2s").Shows("keepalive must be less than idle timeout"),
 		enter("Queue Size", "31"), enter("Queue Size", "32").Shows("between 32 and 65535"),
 		choose("DNS Record Type", "TXT"), choose("Advanced options?", "Yes"),
 		enter("Fallback Address", "nowhere"), enter("Fallback Address", "").Shows("⚠"),
@@ -211,6 +212,64 @@ func TestPortFlag(t *testing.T) {
 // the others.
 func TestMenuOffersOnlyBackendsThatFit(t *testing.T) {
 	uitest.Answer(t, choose("Transport Type", "VayDNS"), choose("Backend", "").Offers("socks (SOCKS5)"), cancel("Tunnel Tag"))
+	if _, err := askTunnel(&actions.Context{Values: map[string]any{}}, menuConfig()); err != nil {
+		t.Error(err)
+	}
+}
+
+// A domain that no client can use is refused where it can still be changed.
+func TestMenuRefusesLongDomains(t *testing.T) {
+	label := strings.Repeat("a", 60) + "."
+	tooLong, long := strings.Repeat(label, 4)+"com", strings.Repeat(label, 2)+"com"
+	uitest.Answer(t, choose("Transport Type", "VayDNS"), choose("Backend", "socks"), enter("Tunnel Tag", "new"),
+		enter("Domain", tooLong), enter("Domain", long).Shows("too long for VayDNS").Has(tooLong),
+		accept("MTU"), choose("DNSTT-compatible wire format?", "No"), accept("Client ID Size"), accept("Idle Timeout"), accept("Keepalive Interval"), accept("Queue Size"),
+		choose("DNS Record Type", "CNAME"), choose("DNS Record Type", "TXT").Shows("too long for the record type cname"), cancel("Advanced options?"))
+	if _, err := askTunnel(&actions.Context{Values: map[string]any{}}, menuConfig()); err != nil {
+		t.Error(err)
+	}
+}
+
+// Two tunnels with one domain cannot run in multi mode, so it is not offered.
+func TestMenuModeSwitchSharedDomain(t *testing.T) {
+	const title = "Add 'new' without starting it?"
+	single := func(active string) *config.Config {
+		cfg := menuConfig()
+		cfg.Route = config.RouteConfig{Mode: "single", Active: active}
+		return cfg
+	}
+	shared := single("old")
+	shared.Tunnels = append(shared.Tunnels, config.TunnelConfig{Tag: "twin", Domain: "OLD.example.com"})
+	for name, tt := range map[string]struct {
+		cfg    *config.Config
+		domain string
+		step   uitest.Step
+		ok     bool
+	}{
+		"yes":            {single("old"), "Old.example.com", choose(title, "Yes").Shows("'new' and 'old' have the same domain"), true},
+		"enter":          {single("old"), "Old.example.com", accept(title), false},
+		"esc":            {single("old"), "Old.example.com", cancel(title), false},
+		"none is active": {single(""), "Old.example.com", choose("Add 'new' and start it?", "Yes"), true},
+		"already there":  {shared, "n.example.com", choose(title, "Yes").Shows("'old' and 'twin' have the same domain"), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			uitest.Answer(t, tt.step)
+			yes, ok, err := confirmModeSwitch(tt.cfg, &config.TunnelConfig{Tag: "new", Domain: tt.domain})
+			if yes || ok != tt.ok || err != nil {
+				t.Errorf("got %v, %v, %v", yes, ok, err)
+			}
+		})
+	}
+}
+
+// Every domain that some setting allows is accepted, and the settings that do
+// not fit it are refused in their own question.
+func TestMenuDomainLimits(t *testing.T) {
+	name := func(n int) string { return strings.Repeat(strings.Repeat("a", 49)+".", 5)[:n-4] + "a.co" }
+	uitest.Answer(t, choose("Transport Type", "VayDNS"), choose("Backend", "socks"), enter("Tunnel Tag", "new"), enter("Domain", name(208)), enter("Domain", name(207)).Shows("too long for VayDNS"),
+		accept("MTU"), choose("DNSTT-compatible wire format?", "Yes").Shows("so choose No"), choose("DNSTT-compatible wire format?", "No"),
+		accept("Client ID Size"), enter("Client ID Size", "1").Shows("smaller size"),
+		accept("Idle Timeout"), accept("Keepalive Interval"), accept("Queue Size"), accept("DNS Record Type"), cancel("Advanced options?"))
 	if _, err := askTunnel(&actions.Context{Values: map[string]any{}}, menuConfig()); err != nil {
 		t.Error(err)
 	}

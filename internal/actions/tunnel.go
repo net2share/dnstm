@@ -1,11 +1,14 @@
 package actions
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"strconv"
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/router"
+	"github.com/net2share/dnstm/internal/system"
 	"github.com/net2share/dnstm/internal/transport"
 	"github.com/net2share/go-corelib/tui"
 )
@@ -195,21 +198,50 @@ func init() {
 				Label:       "SSH User",
 				Type:        InputTypeText,
 				Description: "SSH username for client connection",
-				ShowIf:      tunnelHasSSHBackend,
+				MenuCheck: func(_ *Context, v string) error {
+					if v == "" {
+						return errors.New("SSH user is required")
+					}
+					if !system.UserExists(v) {
+						return fmt.Errorf("there is no user '%s' on this server; SSH Users in the main menu creates one", v)
+					}
+					return nil
+				},
+				ShowIf: tunnelHasSSHBackend,
 			},
 			{
 				Name:        "password",
 				Label:       "Password",
 				Type:        InputTypePassword,
 				Description: "SSH password for client connection",
-				ShowIf:      tunnelHasSSHBackend,
+				DescriptionFunc: func(*Context) string {
+					return "SSH password for client connection; leave empty to use a key"
+				},
+				ShowIf: tunnelHasSSHBackend,
 			},
 			{
 				Name:        "key",
 				Label:       "SSH Private Key",
 				Type:        InputTypeText,
 				Description: "Path to SSH private key for authentication",
-				ShowIf:      tunnelHasSSHBackend,
+				DescriptionFunc: func(*Context) string {
+					return "Path to SSH private key for authentication; leave empty to use only the password"
+				},
+				MenuCheck: func(ctx *Context, v string) error {
+					if v == "" {
+						if ctx.GetString("password") == "" {
+							return errors.New("no password was given, so a key is needed")
+						}
+						return nil
+					}
+					if info, err := os.Stat(v); err != nil {
+						return fmt.Errorf("cannot read the file %s", v)
+					} else if info.IsDir() {
+						return fmt.Errorf("%s is a directory, not a key", v)
+					}
+					return nil
+				},
+				ShowIf: tunnelHasSSHBackend,
 			},
 			{
 				Name:        "no-cert",

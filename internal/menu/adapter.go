@@ -3,6 +3,7 @@ package menu
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/net2share/dnstm/internal/actions"
@@ -269,128 +270,62 @@ func collectInputs(ctx *actions.Context, action *actions.Action) error {
 		}
 
 		var value interface{}
-		var err error
 
 		switch input.Type {
-		case actions.InputTypeText, actions.InputTypePassword:
-			var val string
-			var confirmed bool
-			baseDescription := input.Description
-			defaultVal := input.Default
+		case actions.InputTypeText, actions.InputTypePassword, actions.InputTypeNumber:
+			preset, description := input.Default, input.Description
 			if input.DefaultFunc != nil {
-				defaultVal = input.DefaultFunc(ctx)
+				preset = input.DefaultFunc(ctx)
 			}
-
-			// Loop until valid input or cancel
-			var validationErr error
-			for {
-				description := baseDescription
-				if defaultVal != "" && description != "" {
-					description = fmt.Sprintf("%s (default: %s)", description, defaultVal)
-				} else if defaultVal != "" {
-					description = fmt.Sprintf("Default: %s", defaultVal)
+			if input.DescriptionFunc != nil {
+				description = input.DescriptionFunc(ctx)
+			}
+			if preset != "" && description != "" {
+				description = fmt.Sprintf("%s (default: %s)", description, preset)
+			} else if preset != "" {
+				description = fmt.Sprintf("Default: %s", preset)
+			}
+			clean := strings.TrimSpace
+			if input.Type == actions.InputTypePassword || input.Exact {
+				clean = func(v string) string { return v }
+			}
+			number := 0
+			val, confirmed, err := ui.Ask(tui.InputConfig{
+				Title:       input.Label,
+				Description: description,
+				Value:       preset,
+				Password:    input.Type == actions.InputTypePassword,
+			}, func(v string) error {
+				v = clean(v)
+				if input.Required && v == "" {
+					return fmt.Errorf("%s is required", input.Label)
 				}
-				// Show validation error from previous attempt
-				if validationErr != nil {
-					errMsg := tui.WarnStyle.Render("⚠ " + validationErr.Error())
-					if description != "" {
-						description = fmt.Sprintf("%s\n%s", description, errMsg)
-					} else {
-						description = errMsg
+				if input.Validate != nil && v != "" {
+					if err := input.Validate(v); err != nil {
+						return err
 					}
 				}
-
-				val, confirmed, err = ui.RunInput(tui.InputConfig{
-					Title:       input.Label,
-					Description: description,
-					Value:       defaultVal,
-					Password:    input.Type == actions.InputTypePassword,
-				})
-				if err != nil {
-					return err
-				}
-				if !confirmed {
-					return errCancelled
-				}
-				// Apply default if empty
-				if val == "" && defaultVal != "" {
-					val = defaultVal
-				}
-				// Check if required and still empty
-				if input.Required && val == "" {
-					validationErr = fmt.Errorf("%s is required", input.Label)
-					continue
-				}
-				// Run custom validation if defined
-				if input.Validate != nil && val != "" {
-					if validationErr = input.Validate(val); validationErr != nil {
-						continue
+				if input.Type == actions.InputTypeNumber {
+					var err error
+					if number, err = strconv.Atoi(v); err != nil || number < 1 {
+						return errors.New("must be a whole number, 1 or more")
 					}
 				}
-				break
+				if input.MenuCheck != nil {
+					return input.MenuCheck(ctx, v)
+				}
+				return nil
+			})
+			if err != nil {
+				return err
 			}
-			value = val
-
-		case actions.InputTypeNumber:
-			var val string
-			var confirmed bool
-			baseDescription := input.Description
-			defaultVal := input.Default
-			if input.DefaultFunc != nil {
-				defaultVal = input.DefaultFunc(ctx)
+			if !confirmed {
+				return errCancelled
 			}
-
-			// Loop until valid input or cancel
-			var validationErr error
-			for {
-				description := baseDescription
-				if defaultVal != "" && description != "" {
-					description = fmt.Sprintf("%s (default: %s)", description, defaultVal)
-				} else if defaultVal != "" {
-					description = fmt.Sprintf("Default: %s", defaultVal)
-				}
-				// Show validation error from previous attempt
-				if validationErr != nil {
-					errMsg := tui.WarnStyle.Render("⚠ " + validationErr.Error())
-					if description != "" {
-						description = fmt.Sprintf("%s\n%s", description, errMsg)
-					} else {
-						description = errMsg
-					}
-				}
-
-				val, confirmed, err = ui.RunInput(tui.InputConfig{
-					Title:       input.Label,
-					Description: description,
-					Placeholder: defaultVal,
-					Value:       defaultVal,
-				})
-				if err != nil {
-					return err
-				}
-				if !confirmed {
-					return errCancelled
-				}
-				// Apply default if empty
-				if val == "" && defaultVal != "" {
-					val = defaultVal
-				}
-				// Check if required and still empty
-				if input.Required && val == "" {
-					validationErr = fmt.Errorf("%s is required", input.Label)
-					continue
-				}
-				// Run custom validation if defined
-				if input.Validate != nil && val != "" {
-					if validationErr = input.Validate(val); validationErr != nil {
-						continue
-					}
-				}
-				break
+			value = clean(val)
+			if input.Type == actions.InputTypeNumber {
+				value = number
 			}
-			var intVal int
-			fmt.Sscanf(val, "%d", &intVal)
-			value = intVal
 
 		case actions.InputTypeSelect:
 			var tuiOptions []tui.MenuOption

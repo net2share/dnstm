@@ -433,6 +433,17 @@ func (b *BackendConfig) CheckBuiltinSocks() error {
 	return nil
 }
 
+// CheckSocksLogin checks a user or a password of a SOCKS5 login.
+func CheckSocksLogin(what, v string) error {
+	if v == "" {
+		return fmt.Errorf("%s is required", what)
+	}
+	if len(v) > 255 {
+		return fmt.Errorf("%s must be at most 255 bytes", what)
+	}
+	return validateCredential(what, v)
+}
+
 // checkSocksAuth checks SOCKS5 credentials, if set: a user and a password,
 // each at most 255 bytes (RFC 1929).
 func checkSocksAuth(a *SocksConfig) error {
@@ -443,10 +454,7 @@ func checkSocksAuth(a *SocksConfig) error {
 		return fmt.Errorf("socks auth requires both user and password")
 	}
 	for field, v := range map[string]string{"socks.user": a.User, "socks.password": a.Password} {
-		if len(v) > 255 {
-			return fmt.Errorf("%s must be at most 255 bytes", field)
-		}
-		if err := validateCredential(field, v); err != nil {
+		if err := CheckSocksLogin(field, v); err != nil {
 			return err
 		}
 	}
