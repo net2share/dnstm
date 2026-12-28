@@ -148,7 +148,7 @@ func TestActionRunsOnlyWhenConfirmed(t *testing.T) {
 }
 
 func TestConfirmations(t *testing.T) {
-	const tunnel, backend, uninstall = actions.ActionTunnelRemove, actions.ActionBackendRemove, actions.ActionUninstall
+	const tunnel, backend, uninstall, auth = actions.ActionTunnelRemove, actions.ActionBackendRemove, actions.ActionUninstall, actions.ActionBackendAuth
 	for name, tt := range map[string]struct {
 		action, tag string
 		steps       []uitest.Step
@@ -163,6 +163,7 @@ func TestConfirmations(t *testing.T) {
 		"backend in use":      {backend, "web", nil, "in use"},
 		"built-in backend":    {backend, "socks", nil, "built-in"},
 		"enter keeps it all":  {uninstall, "", []uitest.Step{accept(actions.Get(uninstall).Confirm.Message)}, errCancelled.Error()},
+		"login changed":       {auth, "ssh", nil, ""},
 		"no confirmation set": {actions.ActionTunnelStop, "over-web", nil, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -173,6 +174,111 @@ func TestConfirmations(t *testing.T) {
 			}
 			if tt.want == errCancelled.Error() && !errors.Is(err, errCancelled) {
 				t.Errorf("got %v, want it cancelled", err)
+			}
+		})
+	}
+}
+
+// Enter twice on the way to the mode must not switch it, and a switch says
+// which tunnels it stops or starts.
+func TestModeQuestion(t *testing.T) {
+	const page, toSingle, toMulti = "Operating Mode", "Switch to single mode?", "Switch to multi mode?"
+	for name, tt := range map[string]struct {
+		mode  string
+		steps []uitest.Step
+		want  error
+	}{
+		"multi, enter":       {"multi", []uitest.Step{accept(page).Offers("Single-tunnel", "Multi-tunnel (current)")}, nil},
+		"multi, single":      {"multi", []uitest.Step{choose(page, "Single"), accept(toSingle).Shows("Only 'over-web' will run", "All other tunnels stop")}, errCancelled},
+		"multi, single, yes": {"multi", []uitest.Step{choose(page, "Single"), choose(toSingle, "Yes")}, nil},
+		"single, enter":      {"single", []uitest.Step{accept(page).Offers("Single-tunnel (current)", "Multi-tunnel")}, nil},
+		"single, multi":      {"single", []uitest.Step{choose(page, "Multi"), accept(toMulti).Shows("Every tunnel starts")}, errCancelled},
+		"single, multi, yes": {"single", []uitest.Step{choose(page, "Multi"), choose(toMulti, "Yes")}, nil},
+		"nothing to disturb": {"none yet", []uitest.Step{choose(page, "Multi")}, nil},
+		"one tunnel":         {"one tunnel", []uitest.Step{choose(page, "Single")}, nil},
+		"active one is gone": {"multi", []uitest.Step{choose(page, "Single"), accept(toSingle).Shows("Only 'over-ssh' will run")}, errCancelled},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := testContext("")
+			ctx.Config.Route = config.RouteConfig{Mode: tt.mode, Active: "over-web"}
+			if name == "active one is gone" {
+				ctx.Config.Route.Active = "gone"
+			}
+			if tt.mode == "one tunnel" {
+				ctx.Config.Tunnels = ctx.Config.Tunnels[:1]
+			}
+			if tt.mode == "none yet" {
+				ctx.Config.Tunnels = nil
+			}
+			uitest.Answer(t, tt.steps...)
+			action := actions.Get(actions.ActionRouterMode)
+			if err := collectInputs(ctx, action); err != nil {
+				t.Fatal(err)
+			}
+			if err := handleConfirmation(ctx, action, ""); err != tt.want {
+				t.Errorf("got %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
+
+// Turning off the login asks first, and No leaves it on.
+func TestLoginOffQuestion(t *testing.T) {
+	action := actions.Get(actions.ActionBackendAuth)
+	old := *action
+	defer func() { *action = old }()
+	ran := false
+	action.Exclusive, action.Handler = false, func(ctx *actions.Context) error {
+		ran = ctx.GetBool("disable")
+		return nil
+	}
+	login := &config.SocksConfig{User: "me", Password: "secret"}
+	page := choose("Authentication", "Disable")
+	for name, tt := range map[string]struct {
+		tag   string
+		steps []uitest.Step
+		want  error
+	}{
+		"enter":     {"socks", []uitest.Step{page, accept("Turn off authentication for 'socks'?").Shows("gets in without them")}, errCancelled},
+		"yes":       {"socks", []uitest.Step{page, choose("Turn off authentication for 'socks'?", "Yes")}, nil},
+		"own proxy": {"mine", []uitest.Step{page, choose("Turn off authentication for 'mine'?", "Yes").Shows("The proxy itself does not change")}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ran = false
+			uitest.Answer(t, tt.steps...)
+			err := runBackendAuthMenu(tt.tag, &config.BackendConfig{Tag: tt.tag, Type: config.BackendSOCKS, Socks: login})
+			if err != tt.want || ran != (tt.want == nil) {
+				t.Errorf("got %v, ran %v", err, ran)
+			}
+		})
+	}
+}
+
+// Another session changes the config between the question and the answer.
+func TestQuestionOutdated(t *testing.T) {
+	route := func(mode, active string, tunnels int) *config.Config {
+		c := testContext("").Config
+		c.Route, c.Tunnels = config.RouteConfig{Mode: mode, Active: active}, c.Tunnels[:tunnels]
+		return c
+	}
+	for name, tt := range map[string]struct {
+		choice        string
+		before, after *config.Config
+		ok            bool
+	}{
+		"nothing changed":              {"single", route("multi", "over-web", 2), route("multi", "over-web", 2), true},
+		"another tunnel is kept":       {"single", route("multi", "over-web", 2), route("multi", "over-ssh", 2), false},
+		"the mode was the current one": {"single", route("single", "over-web", 2), route("multi", "over-web", 2), false},
+		"there is a second tunnel now": {"single", route("multi", "over-ssh", 1), route("multi", "over-ssh", 2), false},
+		"already switched":             {"single", route("multi", "over-web", 2), route("single", "over-web", 2), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := &actions.Context{Config: tt.before, Values: map[string]any{"mode": tt.choice}}
+			if err := refresh(actions.Get(actions.ActionRouterMode), ctx, tt.after); (err == nil) != tt.ok {
+				t.Errorf("got %v", err)
+			}
+			if ctx.Config.Route != tt.after.Route {
+				t.Error("the action does not get the new config")
 			}
 		})
 	}

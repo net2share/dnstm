@@ -52,24 +52,28 @@ func newActionContext() *actions.Context {
 // handleConfirmation shows a confirmation prompt if the action requires one.
 // titleSuffix is appended to the message (e.g. "'tunnel-tag'") when present.
 func handleConfirmation(ctx *actions.Context, action *actions.Action, titleSuffix string) error {
-	if action.Confirm == nil {
+	question := action.Confirm
+	if action.MenuConfirm != nil {
+		question = action.MenuConfirm(ctx)
+	}
+	if question == nil {
 		return nil
 	}
-	if action.Confirm.Check != nil {
-		if err := action.Confirm.Check(ctx); err != nil {
+	if question.Check != nil {
+		if err := question.Check(ctx); err != nil {
 			return err
 		}
 	}
 
-	title := action.Confirm.Message
+	title := question.Message
 	if titleSuffix != "" {
 		title = fmt.Sprintf("%s '%s'?", strings.TrimSuffix(title, "?"), titleSuffix)
 	}
 
 	confirm, err := ui.RunConfirm(tui.ConfirmConfig{
 		Title:       title,
-		Description: action.Confirm.Description,
-		Default:     !action.Confirm.DefaultNo,
+		Description: question.Description,
+		Default:     !question.DefaultNo,
 	})
 	if err != nil {
 		return err
@@ -213,17 +217,37 @@ func runHandler(action *actions.Action, ctx *actions.Context) error {
 		// uninstall works without it.
 		if router.IsInitialized() {
 			fresh, err := config.Load()
-			switch {
-			case err != nil:
+			if err != nil {
 				ctx.Config = nil
-			case ctx.Config != nil:
-				*ctx.Config = *fresh
-			default:
-				ctx.Config = fresh
+			} else if err := refresh(action, ctx, fresh); err != nil {
+				return err
 			}
 		}
 	}
 	return action.Run(ctx)
+}
+
+// refresh gives the action the config as it is now. It refuses if another
+// session has changed what the menu asked about, or should have asked about.
+func refresh(action *actions.Action, ctx *actions.Context, fresh *config.Config) error {
+	question := func() string {
+		if action.MenuConfirm != nil {
+			if q := action.MenuConfirm(ctx); q != nil {
+				return q.Message + q.Description
+			}
+		}
+		return ""
+	}
+	answered := question()
+	if ctx.Config != nil {
+		*ctx.Config = *fresh
+	} else {
+		ctx.Config = fresh
+	}
+	if now := question(); now != "" && now != answered {
+		return errors.New("the configuration was just changed elsewhere, so nothing was done")
+	}
+	return nil
 }
 
 // requireBinaries refuses an action that needs every transport binary while
@@ -374,7 +398,14 @@ func collectInputs(ctx *actions.Context, action *actions.Action) error {
 			if input.OptionsFunc != nil {
 				options = input.OptionsFunc(ctx)
 			}
-			for _, opt := range options {
+			preset, selected := "", 0
+			if input.DefaultFunc != nil {
+				preset = input.DefaultFunc(ctx)
+			}
+			for i, opt := range options {
+				if opt.Value == preset {
+					selected = i
+				}
 				label := opt.Label
 				if opt.Recommended {
 					label += " (Recommended)"
@@ -401,6 +432,7 @@ func collectInputs(ctx *actions.Context, action *actions.Action) error {
 				Title:       input.Label,
 				Description: selectDescription,
 				Options:     tuiOptions,
+				Selected:    selected,
 			})
 			if err != nil {
 				return err

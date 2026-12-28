@@ -1,6 +1,11 @@
 package actions
 
-import "github.com/net2share/dnstm/internal/config"
+import (
+	"fmt"
+
+	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/router"
+)
 
 func init() {
 	// Register router parent action (submenu)
@@ -103,10 +108,13 @@ func init() {
 				Label:           "Operating Mode",
 				Type:            InputTypeSelect,
 				Required:        true,
-				Options:         OperatingModeOptions(),
+				Description:     "Single: one tunnel at a time. Multi: all tunnels at once, each with its own domain.",
+				OptionsFunc:     currentModeOptions,
+				DefaultFunc:     currentMode,
 				InteractiveOnly: true,
 			},
 		},
+		MenuConfirm: confirmMode,
 	})
 
 	// Register router.switch action
@@ -137,4 +145,35 @@ func init() {
 // SetRouterHandler sets the handler for a router action.
 func SetRouterHandler(actionID string, handler Handler) {
 	SetHandler(actionID, handler)
+}
+
+func currentMode(ctx *Context) string {
+	if ctx.Config == nil {
+		return ""
+	}
+	return ctx.Config.Route.Mode
+}
+
+func currentModeOptions(ctx *Context) []SelectOption {
+	options := OperatingModeOptions()
+	for i := range options {
+		if options[i].Value == currentMode(ctx) {
+			options[i].Label += " (current)"
+		}
+	}
+	return options
+}
+
+// confirmMode says which tunnels a mode switch stops and starts.
+func confirmMode(ctx *Context) *ConfirmConfig {
+	mode := ctx.GetString("mode")
+	if ctx.Config == nil || mode == currentMode(ctx) || len(ctx.Config.Tunnels) < 2 {
+		return nil
+	}
+	if mode == "multi" {
+		return &ConfirmConfig{Message: "Switch to multi mode?", DefaultNo: true,
+			Description: "Every tunnel starts, also those you stopped. Clients of the active one are disconnected for a moment."}
+	}
+	return &ConfirmConfig{Message: "Switch to single mode?", DefaultNo: true,
+		Description: fmt.Sprintf("Only '%s' will run; its clients are disconnected for a moment. All other tunnels stop.", router.SingleModeTunnel(ctx.Config))}
 }
