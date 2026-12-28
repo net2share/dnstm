@@ -438,6 +438,7 @@ func RunSubmenu(parentID string) error {
 		return fmt.Errorf("unknown action: %s", parentID)
 	}
 
+	cursor := ""
 	for {
 		// Build options dynamically based on current state
 		var options []tui.MenuOption
@@ -492,8 +493,9 @@ func RunSubmenu(parentID string) error {
 		}
 
 		choice, err := ui.RunMenu(tui.MenuConfig{
-			Title:   title,
-			Options: options,
+			Title:    title,
+			Options:  options,
+			Selected: indexOf(options, cursor),
 		})
 		if err != nil || choice == "" || choice == "back" {
 			return errCancelled
@@ -509,6 +511,7 @@ func RunSubmenu(parentID string) error {
 		}
 
 		// Run the action
+		cursor = stay(choice, choice)
 		if err := RunAction(choice); err != nil {
 			if err == errCancelled {
 				continue
