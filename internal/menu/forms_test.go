@@ -291,3 +291,29 @@ func TestQuestionOutdated(t *testing.T) {
 		})
 	}
 }
+
+// Stop asks first, and Enter stops nothing.
+func TestStopQuestion(t *testing.T) {
+	const title = "Stop the router?"
+	for name, tt := range map[string]struct {
+		route   config.RouteConfig
+		tunnels int
+		steps   []uitest.Step
+		want    error
+	}{
+		"multi, enter":        {config.RouteConfig{Mode: "multi"}, 2, []uitest.Step{accept(title).Shows("Every tunnel stops and stays off", "after a reboot", "you lose this connection")}, errCancelled},
+		"multi, yes":          {config.RouteConfig{Mode: "multi"}, 2, []uitest.Step{choose(title, "Yes")}, nil},
+		"single, enter":       {config.RouteConfig{Mode: "single", Active: "over-web"}, 2, []uitest.Step{accept(title).Shows("'over-web' stops")}, errCancelled},
+		"single, none active": {config.RouteConfig{Mode: "single"}, 2, nil, nil},
+		"no tunnels":          {config.RouteConfig{Mode: "multi"}, 0, nil, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := testContext("")
+			ctx.Config.Route, ctx.Config.Tunnels = tt.route, ctx.Config.Tunnels[:tt.tunnels]
+			uitest.Answer(t, tt.steps...)
+			if err := handleConfirmation(ctx, actions.Get(actions.ActionRouterStop), ""); err != tt.want {
+				t.Errorf("got %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
