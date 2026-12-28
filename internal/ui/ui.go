@@ -2,7 +2,11 @@
 // uitest.
 package ui
 
-import "github.com/net2share/go-corelib/tui"
+import (
+	"strings"
+
+	"github.com/net2share/go-corelib/tui"
+)
 
 var (
 	RunMenu      = tui.RunMenu
@@ -11,3 +15,26 @@ var (
 	ShowMessage  = tui.ShowMessage
 	WaitForEnter = tui.WaitForEnter
 )
+
+// Ask asks for a value until check accepts it. An empty answer takes the
+// preset one, cfg.Value. After a wrong answer the field keeps what was typed,
+// below the reason: printed output would be erased by the next dialog. ok is
+// false if the user cancelled.
+func Ask(cfg tui.InputConfig, check func(string) error) (value string, ok bool, err error) {
+	preset, description := cfg.Value, cfg.Description
+	for {
+		value, ok, err = RunInput(cfg)
+		if err != nil || !ok {
+			return "", false, err
+		}
+		if value == "" {
+			value = preset
+		}
+		problem := check(value)
+		if problem == nil {
+			return value, true, nil
+		}
+		cfg.Value = value
+		cfg.Description = strings.TrimSpace(description + "\n" + tui.WarnStyle.Render("⚠ "+problem.Error()))
+	}
+}

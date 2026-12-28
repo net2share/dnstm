@@ -24,7 +24,7 @@ var (
 func testContext(tag string) *actions.Context {
 	return &actions.Context{IsInteractive: true, Values: map[string]any{"tag": tag}, Config: &config.Config{
 		Backends: []config.BackendConfig{
-			{Tag: config.BuiltinSocksTag, Type: config.BackendSOCKS, Address: "127.0.0.1:1080"},
+			{Tag: config.BuiltinSocksTag, Type: config.BackendSOCKS, Address: "127.0.0.1:1080", Socks: &config.SocksConfig{User: " now ", Password: "old"}},
 			{Tag: "ssh", Type: config.BackendSSH, Address: "127.0.0.1:22"},
 			{Tag: "web", Type: config.BackendCustom, Address: "127.0.0.1:80"},
 			{Tag: "free", Type: config.BackendCustom, Address: "127.0.0.1:81"},
@@ -44,20 +44,28 @@ func TestForms(t *testing.T) {
 		want        map[string]any
 	}{
 		"shadowsocks backend": {actions.ActionBackendAdd, "",
-			[]uitest.Step{choose("Backend Type", "Shadowsocks"), enter("Tag", "ss"), password("Password", "secret"), choose("Encryption Method", "AES-128-GCM")},
-			map[string]any{"type": "shadowsocks", "tag": "ss", "password": "secret", "method": "aes-128-gcm"}},
+			[]uitest.Step{choose("Backend Type", "Shadowsocks"), enter("Tag", "shad"), password("Password", "secret"), choose("Encryption Method", "AES-128-GCM")},
+			map[string]any{"type": "shadowsocks", "tag": "shad", "password": "secret", "method": "aes-128-gcm"}},
 		"shadowsocks backend with defaults": {actions.ActionBackendAdd, "",
-			[]uitest.Step{choose("Backend Type", "Shadowsocks"), enter("Tag", "ss"), password("Password", ""), choose("Encryption Method", "Skip")},
-			map[string]any{"type": "shadowsocks", "tag": "ss", "password": ""}},
+			[]uitest.Step{choose("Backend Type", "Shadowsocks"), enter("Tag", "shad"), password("Password", ""), choose("Encryption Method", "Skip")},
+			map[string]any{"type": "shadowsocks", "tag": "shad", "password": ""}},
 		"custom backend": {actions.ActionBackendAdd, "",
-			[]uitest.Step{choose("Backend Type", "Custom"), enter("Tag", "web2"), enter("Address", ""), enter("Address", "127.0.0.1:8080").Shows("Address is required")},
+			[]uitest.Step{choose("Backend Type", "Custom"), enter("Tag", "ab"), enter("Tag", "WEB").Shows("at least 3").Has("ab"), enter("Tag", "web2").Shows("backend 'web' already exists"),
+				enter("Address", ""), enter("Address", "127.0.0.1").Shows("Address is required"), enter("Address", "127.0.0.1:0").Shows("a host and a port").Has("127.0.0.1"), enter("Address", " 127.0.0.1:8080 ").Shows("between 1 and 65535")},
 			map[string]any{"type": "custom", "tag": "web2", "address": "127.0.0.1:8080"}},
 		"socks login": {actions.ActionBackendAuth, "socks",
-			[]uitest.Step{enter("Username", "me"), password("Password", "secret")},
-			map[string]any{"tag": "socks", "user": "me", "password": "secret"}},
+			[]uitest.Step{enter("Username", strings.Repeat("x", 256)).Has(" now "), enter("Username", "").Shows("at most 255"), password("Password", ""), password("Password", " secret ").Shows("password is required")},
+			map[string]any{"tag": "socks", "user": " now ", "password": " secret "}},
+		"log": {actions.ActionTunnelLogs, "over-web",
+			[]uitest.Step{enter("Number of lines", "3 000"), enter("Number of lines", "-5").Shows("whole number").Has("3 000"), enter("Number of lines", "3000").Shows("whole number")},
+			map[string]any{"tag": "over-web", "lines": 3000}},
 		"share over ssh": {actions.ActionTunnelShare, "over-ssh",
-			[]uitest.Step{enter("SSH User", "me"), password("Password", ""), enter("SSH Private Key", "/root/key")},
-			map[string]any{"tag": "over-ssh", "user": "me", "password": "", "key": "/root/key"}},
+			[]uitest.Step{enter("SSH User", ""), enter("SSH User", "nobody-here").Shows("SSH user is required"), enter("SSH User", "root").Shows("there is no user").Has("nobody-here"), password("Password", "").Shows("leave empty to use a key"),
+				enter("SSH Private Key", ""), enter("SSH Private Key", "nokey").Shows("a key is needed"), enter("SSH Private Key", ".").Shows("cannot read the file nokey"), enter("SSH Private Key", "forms_test.go").Shows("is a directory")},
+			map[string]any{"tag": "over-ssh", "user": "root", "password": "", "key": "forms_test.go"}},
+		"share over ssh, password only": {actions.ActionTunnelShare, "over-ssh",
+			[]uitest.Step{enter("SSH User", "root"), password("Password", "secret"), enter("SSH Private Key", "")},
+			map[string]any{"tag": "over-ssh", "user": "root", "password": "secret", "key": ""}},
 		"share": {actions.ActionTunnelShare, "over-web", nil, map[string]any{"tag": "over-web"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -93,8 +101,8 @@ func TestFormsCancel(t *testing.T) {
 		{auth, "socks", []uitest.Step{cancel("Username")}},
 		{auth, "socks", []uitest.Step{enter("Username", "me"), cancel("Password")}},
 		{share, "over-ssh", []uitest.Step{cancel("SSH User")}},
-		{share, "over-ssh", []uitest.Step{enter("SSH User", "me"), cancel("Password")}},
-		{share, "over-ssh", []uitest.Step{enter("SSH User", "me"), accept("Password"), cancel("SSH Private Key")}},
+		{share, "over-ssh", []uitest.Step{enter("SSH User", "root"), cancel("Password")}},
+		{share, "over-ssh", []uitest.Step{enter("SSH User", "root"), accept("Password"), cancel("SSH Private Key")}},
 	} {
 		t.Run(fmt.Sprintf("%s after %d", tt.action, len(tt.steps)-1), func(t *testing.T) {
 			if err := transport.BackendAvailable(config.BackendShadowsocks); err != nil && tt.tag == "ss" {

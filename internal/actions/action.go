@@ -58,6 +58,11 @@ type InputField struct {
 	ShowIf func(ctx *Context) bool
 	// Validate validates the field value.
 	Validate func(value string) error
+	// Exact keeps spaces around the answer to a text question of the menu.
+	Exact bool
+	// MenuCheck checks the answer while the menu asks for it, also an empty
+	// one. The command line leaves these checks to the handler.
+	MenuCheck func(ctx *Context, value string) error
 	// DefaultFunc dynamically generates the default value.
 	DefaultFunc func(ctx *Context) string
 	// InteractiveOnly skips CLI flag creation for this input (TUI/interactive only).

@@ -124,14 +124,18 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 
 	// Get domain
 	domain, ok, err := promptUntilValid("Domain", "e.g., t1.example.com", "", func(v string) error {
-		if v == "" {
+		if v = config.NormalizeDomain(v); v == "" {
 			return errors.New("domain is required")
 		}
-		return cfg.CheckNewDomain(v)
+		if err := cfg.CheckNewDomain(v); err != nil {
+			return err
+		}
+		return usableDomain(config.TransportType(transportType), v, config.VayDNSConfig{ClientIDSize: 1})
 	})
 	if err != nil || !ok {
 		return nil, err
 	}
+	domain = config.NormalizeDomain(domain)
 
 	// Get MTU for DNSTT/VayDNS
 	mtu := config.DefaultMTU
@@ -148,18 +152,33 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 	var vaydnsIdleTimeout, vaydnsKeepAlive, vaydnsRecordType string
 	var vaydnsAdv vaydnsAdvanced
 	if config.TransportType(transportType) == config.TransportVayDNS {
-		confirm, ok, err := confirmOrCancel(tui.ConfirmConfig{
-			Title:       "DNSTT-compatible wire format?",
-			Description: "Enable only if clients use dnstt-client and don't have vaydns-client. Uses 8-byte client IDs. May not work on some highly restricted UDP resolvers.",
-		})
-		if err != nil || !ok {
-			return nil, err
+		description := "Enable only if clients use dnstt-client and don't have vaydns-client. Uses 8-byte client IDs. May not work on some highly restricted UDP resolvers."
+		if usableDomain(config.TransportVayDNS, domain, config.VayDNSConfig{DnsttCompat: true}) != nil {
+			description = "The domain is too long for it, so choose No."
 		}
-		vaydnsDnsttCompat = confirm
+		for {
+			confirm, ok, err := confirmOrCancel(tui.ConfirmConfig{Title: "DNSTT-compatible wire format?", Description: description})
+			if err != nil || !ok {
+				return nil, err
+			}
+			vaydnsDnsttCompat = confirm
+			if !confirm || usableDomain(config.TransportVayDNS, domain, config.VayDNSConfig{DnsttCompat: true}) == nil {
+				break
+			}
+		}
 
 		// clientid_size: only if not dnstt-compat (compat forces 8-byte)
 		if !vaydnsDnsttCompat {
-			cidStr, ok, err := promptUntilValid("Client ID Size", "Client ID size in bytes (1-8). Clients must use the same", strconv.Itoa(config.NewVayDNSClientIDSize), intBetween("Client ID size", 1, 8))
+			cidStr, ok, err := promptUntilValid("Client ID Size", "Client ID size in bytes (1-8). Clients must use the same", strconv.Itoa(config.NewVayDNSClientIDSize), func(v string) error {
+				if err := intBetween("Client ID size", 1, 8)(v); err != nil {
+					return err
+				}
+				size, _ := strconv.Atoi(v)
+				if usableDomain(config.TransportVayDNS, domain, config.VayDNSConfig{ClientIDSize: size}) != nil {
+					return errors.New("too large for a domain this long: enter a smaller size")
+				}
+				return nil
+			})
 			if err != nil || !ok {
 				return nil, err
 			}
@@ -213,17 +232,22 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 				{Label: "A", Value: "a"},
 				{Label: "AAAA", Value: "aaaa"},
 			}
-			rtValue, rtErr := ui.RunMenu(tui.MenuConfig{
-				Title:   "DNS Record Type",
-				Options: rtOptions,
-			})
-			if rtErr != nil {
-				return nil, rtErr
+			problem := ""
+			for {
+				vaydnsRecordType, err = ui.RunMenu(tui.MenuConfig{
+					Title:       "DNS Record Type",
+					Description: problem,
+					Options:     rtOptions,
+				})
+				if err != nil || vaydnsRecordType == "" {
+					return nil, err
+				}
+				unusable := usableDomain(config.TransportVayDNS, domain, config.VayDNSConfig{ClientIDSize: 1, RecordType: vaydnsRecordType})
+				if unusable == nil {
+					break
+				}
+				problem = tui.WarnStyle.Render("⚠ " + unusable.Error())
 			}
-			if rtValue == "" {
-				return nil, nil
-			}
-			vaydnsRecordType = rtValue
 
 			if lo := config.MinMTURecordTypeA; vaydnsRecordType == "a" && mtu < lo {
 				mtuStr, ok, err := promptUntilValid("MTU", fmt.Sprintf("Type A needs an MTU of at least %d (%d-1400)", lo, lo), strconv.Itoa(config.DefaultMTU), intBetween("MTU", lo, 1400))
@@ -442,6 +466,24 @@ func checkTransportFlags(ctx *actions.Context, t config.TransportType) error {
 func confirmModeSwitch(cfg *config.Config, newTunnel *config.TunnelConfig) (yes, ok bool, err error) {
 	existingTunnel := cfg.Tunnels[0].Tag
 
+	// Multi mode routes by domain, so no two tunnels can share one there.
+	byDomain := map[string]string{strings.ToLower(newTunnel.Domain): newTunnel.Tag}
+	for _, t := range cfg.Tunnels {
+		if other, taken := byDomain[strings.ToLower(t.Domain)]; taken {
+			title := "Add '%s' without starting it?"
+			if cfg.Route.Active == "" { // then the new one becomes active
+				title = "Add '%s' and start it?"
+			}
+			yes, ok, err := confirmOrCancel(tui.ConfirmConfig{
+				Title: fmt.Sprintf(title, newTunnel.Tag),
+				Description: fmt.Sprintf("'%s' and '%s' have the same domain. Only one of them can run at a time: running all tunnels at once, in multi mode, needs a different domain for each.",
+					other, t.Tag),
+			})
+			return false, ok && yes, err
+		}
+		byDomain[strings.ToLower(t.Domain)] = t.Tag
+	}
+
 	confirm, ok, err := confirmOrCancel(tui.ConfirmConfig{
 		Title: "Switch to multi mode?",
 		Description: fmt.Sprintf(
@@ -459,12 +501,6 @@ func confirmModeSwitch(cfg *config.Config, newTunnel *config.TunnelConfig) (yes,
 		return false, true, nil
 	}
 
-	// Check if the new tunnel's domain conflicts with existing tunnels before switching
-	for _, t := range cfg.Tunnels {
-		if strings.EqualFold(t.Domain, newTunnel.Domain) {
-			return false, false, fmt.Errorf("cannot switch to multi mode: new tunnel '%s' and existing tunnel '%s' share domain '%s'", newTunnel.Tag, t.Tag, newTunnel.Domain)
-		}
-	}
 	return true, true, nil
 }
 
@@ -778,27 +814,19 @@ func validateWithTunnel(cfg *config.Config, t *config.TunnelConfig) error {
 	return nil
 }
 
-// promptUntilValid asks for a value until check accepts it; an empty answer
-// takes def. A rejected answer's reason is shown in the next prompt: printed
-// output would be erased by it. ok is false if the user cancelled.
+// promptUntilValid is ui.Ask with the preset answer def. Spaces around the
+// answer do not count.
 func promptUntilValid(title, description, def string, check func(string) error) (value string, ok bool, err error) {
-	var problem error
-	for {
-		desc := description
-		if problem != nil {
-			desc = strings.TrimSpace(desc + "\n" + tui.WarnStyle.Render("⚠ "+problem.Error()))
-		}
-		value, ok, err = ui.RunInput(tui.InputConfig{Title: title, Description: desc, Value: def})
-		if err != nil || !ok {
-			return "", false, err
-		}
-		if value == "" {
-			value = def
-		}
-		if problem = check(value); problem == nil {
-			return value, true, nil
-		}
-	}
+	value, ok, err = ui.Ask(tui.InputConfig{Title: title, Description: description, Value: def},
+		func(v string) error { return check(strings.TrimSpace(v)) })
+	return strings.TrimSpace(value), ok, err
+}
+
+// usableDomain refuses a domain that is too long for a transport with these
+// settings.
+func usableDomain(transport config.TransportType, domain string, v config.VayDNSConfig) error {
+	t := config.TunnelConfig{Transport: transport, Domain: domain, VayDNS: &v}
+	return t.CheckUsable()
 }
 
 // vaydnsAdvanced holds the VayDNS settings the menu asks for only on

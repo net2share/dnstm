@@ -15,6 +15,7 @@ type Step struct {
 	title  string
 	shows  []string
 	offers []string
+	preset *string
 	answer func(t *testing.T, d dialog) (value string, ok bool)
 }
 
@@ -75,6 +76,12 @@ func (s Step) Shows(text ...string) Step {
 	return s
 }
 
+// Has expects this text in the field.
+func (s Step) Has(preset string) Step {
+	s.preset = &preset
+	return s
+}
+
 // Offers expects exactly these options.
 func (s Step) Offers(labels ...string) Step {
 	s.offers = labels
@@ -106,6 +113,9 @@ func Answer(t *testing.T, steps ...Step) {
 			if !strings.Contains(d.text, text) {
 				t.Errorf("%q does not show %q: %q", d.title, text, d.text)
 			}
+		}
+		if s.preset != nil && d.preset != *s.preset {
+			t.Errorf("%q has %q in it, want %q", d.title, d.preset, *s.preset)
 		}
 		var labels []string
 		for _, o := range d.options {

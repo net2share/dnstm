@@ -1,7 +1,9 @@
 package actions
 
 import (
+	"errors"
 	"fmt"
+	"net"
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/router"
@@ -98,6 +100,16 @@ func init() {
 					}
 					return router.GenerateUniqueBackendTag(cfg.Backends)
 				},
+				MenuCheck: func(ctx *Context, v string) error {
+					v = router.NormalizeTag(v)
+					if err := router.ValidateTag(v); err != nil {
+						return err
+					}
+					if ctx.Config != nil && ctx.Config.BackendTagTaken(v) != "" {
+						return fmt.Errorf("backend '%s' already exists", v)
+					}
+					return nil
+				},
 			},
 			{
 				Name:        "address",
@@ -106,6 +118,12 @@ func init() {
 				Type:        InputTypeText,
 				Required:    true,
 				Description: "Custom backend address (host:port)",
+				MenuCheck: func(_ *Context, v string) error {
+					if _, _, err := net.SplitHostPort(v); err != nil {
+						return errors.New("must be a host and a port, such as 127.0.0.1:8080")
+					}
+					return config.ValidateHostPort(v)
+				},
 				ShowIf: func(ctx *Context) bool {
 					return ctx.GetString("type") == string(config.BackendCustom)
 				},
@@ -165,6 +183,16 @@ func init() {
 				ShortFlag:   'u',
 				Type:        InputTypeText,
 				Description: "SOCKS5 username",
+				Exact:       true,
+				DefaultFunc: func(ctx *Context) string {
+					if ctx.Config != nil {
+						if b := ctx.Config.GetBackendByTag(ctx.GetString("tag")); b != nil && b.Socks != nil {
+							return b.Socks.User
+						}
+					}
+					return ""
+				},
+				MenuCheck: func(_ *Context, v string) error { return config.CheckSocksLogin("username", v) },
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.GetBool("disable")
 				},
@@ -175,6 +203,7 @@ func init() {
 				ShortFlag:   'p',
 				Type:        InputTypePassword,
 				Description: "SOCKS5 password",
+				MenuCheck:   func(_ *Context, v string) error { return config.CheckSocksLogin("password", v) },
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.GetBool("disable")
 				},
