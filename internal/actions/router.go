@@ -55,6 +55,7 @@ func init() {
 		MenuLabel:         "Stop",
 		RequiresRoot:      true,
 		RequiresInstalled: false,
+		MenuConfirm:       confirmStop,
 	})
 
 	// Register router.restart action
@@ -176,4 +177,20 @@ func confirmMode(ctx *Context) *ConfirmConfig {
 	}
 	return &ConfirmConfig{Message: "Switch to single mode?", DefaultNo: true,
 		Description: fmt.Sprintf("Only '%s' will run; its clients are disconnected for a moment. All other tunnels stop.", router.SingleModeTunnel(ctx.Config))}
+}
+
+// confirmStop says what Stop does beyond this moment.
+func confirmStop(ctx *Context) *ConfirmConfig {
+	if ctx.Config == nil || len(ctx.Config.Tunnels) == 0 {
+		return nil
+	}
+	what := "Every tunnel stops"
+	if ctx.Config.IsSingleMode() {
+		if ctx.Config.Route.Active == "" {
+			return nil
+		}
+		what = fmt.Sprintf("'%s' stops", ctx.Config.Route.Active)
+	}
+	return &ConfirmConfig{Message: "Stop the router?", DefaultNo: true,
+		Description: what + " and stays off, also after a reboot. If you are connected through a tunnel, you lose this connection."}
 }
