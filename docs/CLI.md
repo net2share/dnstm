@@ -62,7 +62,7 @@ dnstm router status                        # Show router status
 dnstm router start                         # Start (or restart) all tunnels
 dnstm router restart                       # Same as start
 dnstm router stop                          # Stop all tunnels
-dnstm router logs [-n lines]               # Show DNS router logs
+dnstm router logs [-n lines]               # Show DNS router logs; in single mode, the active tunnel's
 dnstm router mode [single|multi]           # Show or switch mode
 dnstm router switch -t <tag>               # Switch active tunnel (single mode)
 ```

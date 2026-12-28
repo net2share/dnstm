@@ -66,11 +66,6 @@ func (t *Tunnel) Restart() error {
 	return service.RestartService(t.ServiceName)
 }
 
-// GetLogs returns recent logs from the tunnel.
-func (t *Tunnel) GetLogs(lines int) (string, error) {
-	return service.GetServiceLogs(t.ServiceName, lines)
-}
-
 // IsActive checks if the tunnel is currently running.
 func (t *Tunnel) IsActive() bool {
 	return service.IsServiceActive(t.ServiceName)
