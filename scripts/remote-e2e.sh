@@ -691,7 +691,7 @@ phase_single() {
 
     # Verify tunnel count
     local tunnel_count
-    tunnel_count=$(remote "dnstm tunnel list" 2>/dev/null | grep -cE 'Running|Stopped' || true)
+    tunnel_count=$(remote "dnstm tunnel list" 2>/dev/null | grep -cE 'Running|Failing|Stopped' || true)
     if [[ "$tunnel_count" -lt 5 ]]; then
         info "Warning: expected 5 tunnels in list, found $tunnel_count lines"
     fi

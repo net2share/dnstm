@@ -125,15 +125,35 @@ func (t *Tunnel) RemoveConfigDir() error {
 	return os.RemoveAll(configDir)
 }
 
+// serviceStates is a seam for tests.
+var serviceStates = service.States
+
+// State is what systemd knows about the tunnel's service.
+func (t *Tunnel) State() service.State {
+	return serviceStates([]string{t.ServiceName})[t.ServiceName]
+}
+
+// TunnelStates returns the state of every tunnel's service, by tag.
+func TunnelStates(cfg *config.Config) map[string]service.State {
+	var names []string
+	for _, t := range cfg.Tunnels {
+		names = append(names, GetServiceName(t.Tag))
+	}
+	byService := serviceStates(names)
+	states := map[string]service.State{}
+	for i, t := range cfg.Tunnels {
+		states[t.Tag] = byService[names[i]]
+	}
+	return states
+}
+
 // StatusString returns a human-readable status string.
 func (t *Tunnel) StatusString() string {
-	if t.IsActive() {
-		return "Running"
+	word := t.State().Word()
+	if word == "Stopped" && !t.IsInstalled() {
+		return "Not installed"
 	}
-	if t.IsInstalled() {
-		return "Stopped"
-	}
-	return "Not installed"
+	return word
 }
 
 // GetFormattedInfo returns formatted information about the tunnel, with

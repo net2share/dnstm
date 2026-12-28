@@ -1,5 +1,7 @@
 package actions
 
+import "github.com/net2share/dnstm/internal/service"
+
 // OutputWriter defines the interface for action output.
 // This abstracts the output mechanism so handlers work in both CLI and TUI.
 type OutputWriter interface {
@@ -84,4 +86,15 @@ func GetPickerOptions(ctx *Context) []SelectOption {
 		return nil
 	}
 	return options
+}
+
+// StateSymbol returns the symbol for the state of a service.
+func StateSymbol(s service.State) string {
+	switch {
+	case s.Failing:
+		return SymbolError
+	case s.Active:
+		return SymbolRunning
+	}
+	return SymbolStopped
 }

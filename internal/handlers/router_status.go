@@ -6,7 +6,9 @@ import (
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/dnsrouter"
 	"github.com/net2share/dnstm/internal/router"
+	"github.com/net2share/dnstm/internal/service"
 )
 
 func init() {
@@ -26,26 +28,24 @@ func HandleRouterStatus(ctx *actions.Context) error {
 	}
 
 	// Each state is read once, for either output below.
-	state := func(active, installed bool) string {
-		switch {
-		case !installed:
+	states := router.TunnelStates(cfg)
+	state := func(s service.State, installed bool) string {
+		if !installed {
 			return actions.SymbolError + " Not installed"
-		case active:
-			return actions.SymbolRunning + " Running"
 		}
-		return actions.SymbolStopped + " Stopped"
+		return actions.StateSymbol(s) + " " + s.Word()
 	}
 	tunnelStatus := make(map[string]string)
 	var routerStatus string
 	if cfg.IsSingleMode() {
 		if t := r.GetTunnel(cfg.Route.Active); t != nil {
-			tunnelStatus[t.Tag] = state(t.IsActive(), true)
+			tunnelStatus[t.Tag] = state(states[t.Tag], true)
 		}
 	} else {
 		svc := r.GetDNSRouterService()
-		routerStatus = state(svc.IsActive(), svc.IsServiceInstalled())
+		routerStatus = state(service.States([]string{dnsrouter.ServiceName})[dnsrouter.ServiceName], svc.IsServiceInstalled())
 		for _, t := range r.Tunnels() {
-			tunnelStatus[t.Tag] = state(t.IsActive(), t.IsInstalled())
+			tunnelStatus[t.Tag] = state(states[t.Tag], t.IsInstalled())
 		}
 	}
 

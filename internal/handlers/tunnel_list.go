@@ -33,12 +33,9 @@ func HandleTunnelList(ctx *actions.Context) error {
 	ctx.Output.Separator(90)
 
 	// Print tunnels
+	states := router.TunnelStates(cfg)
 	for _, t := range cfg.Tunnels {
-		tunnel := router.NewTunnel(&t)
-		status := "Stopped"
-		if tunnel.IsActive() {
-			status = "Running"
-		}
+		status := states[t.Tag].Word()
 
 		// Add marker for active/default tunnel
 		marker := ""

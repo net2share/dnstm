@@ -6,6 +6,7 @@ import (
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/ui/uitest"
 	"github.com/net2share/dnstm/internal/updater"
 	"github.com/net2share/go-corelib/tui"
@@ -128,5 +129,40 @@ func TestMakeActive(t *testing.T) {
 	}
 	if err := runTunnelAction(actions.ActionRouterSwitch, "b"); err != nil || got != "b" {
 		t.Errorf("switched to %q, %v", got, err)
+	}
+}
+
+func TestTunnelSummary(t *testing.T) {
+	cfg := &config.Config{Route: config.RouteConfig{Mode: "single", Active: "a"}, Tunnels: make([]config.TunnelConfig, 3)}
+	states := map[string]service.State{"a": {Active: true}, "b": {}, "c": {Active: true, Failing: true}}
+	if got, want := tunnelSummary(cfg, states), "Tunnels: 3 | Running: 1 | Failing: 1 | Active: a"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	states["a"] = service.State{Failing: true} // short, for a phone
+	if got, want := tunnelSummary(cfg, states), "Tunnels: 3 | Failing: 2 | Active: a"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	cfg.Route = config.RouteConfig{Mode: "multi"}
+	if got, want := tunnelSummary(cfg, nil), "Tunnels: 3 | Running: 0"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got, want := tunnelSummary(cfg, map[string]service.State{"a": {Active: true}}), "Tunnels: 3 | Running: 1"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestTunnelTitle(t *testing.T) {
+	for want, tt := range map[string]struct {
+		state   service.State
+		canStop bool
+	}{
+		"a (Running)":              {service.State{Active: true}, false},
+		"a (Failing)":              {service.State{Failing: true}, true},
+		"a (Stopped)":              {service.State{}, false},
+		"a (Stopped, but enabled)": {service.State{}, true},
+	} {
+		if got := tunnelTitle("a", tt.state, tt.canStop); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
 	}
 }

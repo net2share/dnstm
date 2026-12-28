@@ -24,8 +24,8 @@ import (
 var healthCheckDelay = 3 * time.Second
 
 // secondCheckDelay is how much longer a service that systemd restarted is
-// watched: longer than it takes to crash, wait and start again.
-var secondCheckDelay = service.RestartDelay + healthCheckDelay
+// watched.
+var secondCheckDelay = service.SettleTime
 
 // heldSignals are held while dnstm changes services. An SSH session
 // carried by a tunnel being switched may drop midway (SIGHUP), and stopping
