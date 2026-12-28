@@ -9,6 +9,7 @@ import (
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/handlers"
 	"github.com/net2share/dnstm/internal/router"
+	"github.com/net2share/dnstm/internal/ui"
 	"github.com/net2share/go-corelib/tui"
 )
 
@@ -65,7 +66,7 @@ func handleConfirmation(ctx *actions.Context, action *actions.Action, titleSuffi
 		title = fmt.Sprintf("%s '%s'?", strings.TrimSuffix(title, "?"), titleSuffix)
 	}
 
-	confirm, err := tui.RunConfirm(tui.ConfirmConfig{
+	confirm, err := ui.RunConfirm(tui.ConfirmConfig{
 		Title:       title,
 		Description: action.Confirm.Description,
 		Default:     !action.Confirm.DefaultNo,
@@ -153,7 +154,7 @@ func RunAction(actionID string) error {
 			ctx.Values[action.Args.Name] = selected
 		} else if action.Args.Required {
 			// Prompt for text input when no picker is available and arg is required
-			value, confirmed, err := tui.RunInput(tui.InputConfig{
+			value, confirmed, err := ui.RunInput(tui.InputConfig{
 				Title:       action.Args.Name,
 				Description: action.Args.Description,
 			})
@@ -275,7 +276,7 @@ func collectInputs(ctx *actions.Context, action *actions.Action) error {
 					}
 				}
 
-				val, confirmed, err = tui.RunInput(tui.InputConfig{
+				val, confirmed, err = ui.RunInput(tui.InputConfig{
 					Title:       input.Label,
 					Description: description,
 					Value:       defaultVal,
@@ -334,7 +335,7 @@ func collectInputs(ctx *actions.Context, action *actions.Action) error {
 					}
 				}
 
-				val, confirmed, err = tui.RunInput(tui.InputConfig{
+				val, confirmed, err = ui.RunInput(tui.InputConfig{
 					Title:       input.Label,
 					Description: description,
 					Placeholder: defaultVal,
@@ -396,7 +397,7 @@ func collectInputs(ctx *actions.Context, action *actions.Action) error {
 			if input.DescriptionFunc != nil {
 				selectDescription = input.DescriptionFunc(ctx)
 			}
-			val, err := tui.RunMenu(tui.MenuConfig{
+			val, err := ui.RunMenu(tui.MenuConfig{
 				Title:       input.Label,
 				Description: selectDescription,
 				Options:     tuiOptions,
@@ -452,7 +453,7 @@ func runPickerForAction(ctx *actions.Context, action *actions.Action) (string, e
 	tuiOptions = append(tuiOptions, tui.MenuOption{Label: "Back", Value: ""})
 
 	// Show picker
-	selected, err := tui.RunMenu(tui.MenuConfig{
+	selected, err := ui.RunMenu(tui.MenuConfig{
 		Title:   fmt.Sprintf("Select %s", action.Args.Name),
 		Options: tuiOptions,
 	})
@@ -523,7 +524,7 @@ func RunSubmenu(parentID string) error {
 			title = action.Short
 		}
 
-		choice, err := tui.RunMenu(tui.MenuConfig{
+		choice, err := ui.RunMenu(tui.MenuConfig{
 			Title:   title,
 			Options: options,
 		})
@@ -545,7 +546,7 @@ func RunSubmenu(parentID string) error {
 			if err == errCancelled {
 				continue
 			}
-			_ = tui.ShowMessage(tui.AppMessage{Type: "error", Message: err.Error()})
+			_ = ui.ShowMessage(tui.AppMessage{Type: "error", Message: err.Error()})
 		} else {
 			// Skip WaitForEnter for actions that use TUI info view
 			if !isInfoViewAction(choice) {

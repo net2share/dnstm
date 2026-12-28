@@ -13,6 +13,7 @@ import (
 	"github.com/net2share/dnstm/internal/handlers"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/transport"
+	"github.com/net2share/dnstm/internal/ui"
 	"github.com/net2share/dnstm/internal/updater"
 	"github.com/net2share/dnstm/internal/version"
 	"github.com/net2share/go-corelib/tui"
@@ -197,7 +198,7 @@ func runMainMenu() error {
 			options = append(options, tui.MenuOption{Label: "Exit", Value: "exit"})
 		}
 
-		choice, err := tui.RunMenu(tui.MenuConfig{
+		choice, err := ui.RunMenu(tui.MenuConfig{
 			Header:      header,
 			Title:       "DNSTM",
 			Description: description,
@@ -219,7 +220,7 @@ func runMainMenu() error {
 			return nil
 		}
 		if err != nil {
-			_ = tui.ShowMessage(tui.AppMessage{Type: "error", Message: err.Error()})
+			_ = ui.ShowMessage(tui.AppMessage{Type: "error", Message: err.Error()})
 		}
 	}
 }
@@ -302,7 +303,7 @@ func runTunnelMenu() error {
 		options = append(options, tui.MenuOption{Separator: true})
 		options = append(options, tui.MenuOption{Label: "Back", Value: "back"})
 
-		choice, err := tui.RunMenu(tui.MenuConfig{
+		choice, err := ui.RunMenu(tui.MenuConfig{
 			Title:   "Tunnels",
 			Options: options,
 		})
@@ -314,7 +315,7 @@ func runTunnelMenu() error {
 		case choice == actions.ActionTunnelAdd:
 			if err := RunAction(actions.ActionTunnelAdd); err != nil {
 				if err != errCancelled {
-					_ = tui.ShowMessage(tui.AppMessage{Type: "error", Message: err.Error()})
+					_ = ui.ShowMessage(tui.AppMessage{Type: "error", Message: err.Error()})
 				}
 			}
 		case strings.HasPrefix(choice, "tunnel:"):
@@ -331,13 +332,13 @@ func runTunnelManageMenu(tag string) error {
 	for {
 		cfg, err := config.Load()
 		if err != nil {
-			_ = tui.ShowMessage(tui.AppMessage{Type: "error", Message: "Failed to load config: " + err.Error()})
+			_ = ui.ShowMessage(tui.AppMessage{Type: "error", Message: "Failed to load config: " + err.Error()})
 			return nil
 		}
 
 		tunnelCfg := cfg.GetTunnelByTag(tag)
 		if tunnelCfg == nil {
-			_ = tui.ShowMessage(tui.AppMessage{Type: "error", Message: fmt.Sprintf("Tunnel '%s' not found", tag)})
+			_ = ui.ShowMessage(tui.AppMessage{Type: "error", Message: fmt.Sprintf("Tunnel '%s' not found", tag)})
 			return nil
 		}
 
@@ -386,7 +387,7 @@ func runTunnelManageMenu(tag string) error {
 		)
 
 		transportName := config.GetTransportTypeDisplayName(tunnelCfg.Transport)
-		choice, err := tui.RunMenu(tui.MenuConfig{
+		choice, err := ui.RunMenu(tui.MenuConfig{
 			Title:       fmt.Sprintf("%s (%s)", tag, status),
 			Description: fmt.Sprintf("%s → %s (%s)", transportName, tunnelCfg.Domain, handlers.TunnelListen(cfg, tunnelCfg.Tag, tunnelCfg.Port)),
 			Options:     options,
@@ -401,7 +402,7 @@ func runTunnelManageMenu(tag string) error {
 			if err == errCancelled {
 				continue
 			}
-			_ = tui.ShowMessage(tui.AppMessage{Type: "error", Message: err.Error()})
+			_ = ui.ShowMessage(tui.AppMessage{Type: "error", Message: err.Error()})
 		} else {
 			// Check if tunnel was removed
 			if choice == "remove" {
@@ -485,7 +486,7 @@ func runBackendMenu() error {
 		options = append(options, tui.MenuOption{Separator: true})
 		options = append(options, tui.MenuOption{Label: "Back", Value: "back"})
 
-		choice, err := tui.RunMenu(tui.MenuConfig{
+		choice, err := ui.RunMenu(tui.MenuConfig{
 			Title:   "Backends",
 			Options: options,
 		})
@@ -497,7 +498,7 @@ func runBackendMenu() error {
 		case choice == actions.ActionBackendAdd:
 			if err := RunAction(actions.ActionBackendAdd); err != nil {
 				if err != errCancelled {
-					_ = tui.ShowMessage(tui.AppMessage{Type: "error", Message: err.Error()})
+					_ = ui.ShowMessage(tui.AppMessage{Type: "error", Message: err.Error()})
 				}
 			} else if !isInfoViewAction(actions.ActionBackendAdd) {
 				tui.WaitForEnter()
@@ -516,13 +517,13 @@ func runBackendManageMenu(tag string) error {
 	for {
 		cfg, err := config.Load()
 		if err != nil {
-			_ = tui.ShowMessage(tui.AppMessage{Type: "error", Message: "Failed to load config: " + err.Error()})
+			_ = ui.ShowMessage(tui.AppMessage{Type: "error", Message: "Failed to load config: " + err.Error()})
 			return nil
 		}
 
 		backend := cfg.GetBackendByTag(tag)
 		if backend == nil {
-			_ = tui.ShowMessage(tui.AppMessage{Type: "error", Message: fmt.Sprintf("Backend '%s' not found", tag)})
+			_ = ui.ShowMessage(tui.AppMessage{Type: "error", Message: fmt.Sprintf("Backend '%s' not found", tag)})
 			return nil
 		}
 
@@ -548,7 +549,7 @@ func runBackendManageMenu(tag string) error {
 
 		options = append(options, tui.MenuOption{Label: "Back", Value: "back"})
 
-		choice, err := tui.RunMenu(tui.MenuConfig{
+		choice, err := ui.RunMenu(tui.MenuConfig{
 			Title:       fmt.Sprintf("%s (%s)", tag, typeName),
 			Description: getBackendDescription(backend),
 			Options:     options,
@@ -562,7 +563,7 @@ func runBackendManageMenu(tag string) error {
 			case err == nil:
 				tui.WaitForEnter()
 			case err != errCancelled:
-				_ = tui.ShowMessage(tui.AppMessage{Type: "error", Message: err.Error()})
+				_ = ui.ShowMessage(tui.AppMessage{Type: "error", Message: err.Error()})
 			}
 			continue
 		}
@@ -573,7 +574,7 @@ func runBackendManageMenu(tag string) error {
 			if err == errCancelled {
 				continue
 			}
-			_ = tui.ShowMessage(tui.AppMessage{Type: "error", Message: err.Error()})
+			_ = ui.ShowMessage(tui.AppMessage{Type: "error", Message: err.Error()})
 		} else {
 			// Check if backend was removed
 			if choice == "remove" {
@@ -614,7 +615,7 @@ func runBackendAuthMenu(tag string, backend *config.BackendConfig) error {
 		}
 	}
 
-	choice, err := tui.RunMenu(tui.MenuConfig{
+	choice, err := ui.RunMenu(tui.MenuConfig{
 		Title:   "Authentication",
 		Options: options,
 	})

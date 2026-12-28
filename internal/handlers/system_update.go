@@ -17,6 +17,7 @@ import (
 	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/syscmd"
+	"github.com/net2share/dnstm/internal/ui"
 	"github.com/net2share/dnstm/internal/updater"
 	"github.com/net2share/dnstm/internal/version"
 	"github.com/net2share/go-corelib/tui"
@@ -121,7 +122,7 @@ func HandleUpdate(ctx *actions.Context) error {
 			if checkFailed {
 				summary += "\n\n" + strings.Join(report.Warnings, "\n")
 			}
-			confirm, err := tui.RunConfirm(tui.ConfirmConfig{
+			confirm, err := ui.RunConfirm(tui.ConfirmConfig{
 				Title:       "Install updates?",
 				Description: summary,
 			})
