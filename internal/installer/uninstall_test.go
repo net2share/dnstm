@@ -34,3 +34,17 @@ func TestRemoveConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestSSHTunnelsSetUp(t *testing.T) {
+	defer func(old string) { sshTunnelFiles = old }(sshTunnelFiles)
+	dir := t.TempDir()
+	sshTunnelFiles = filepath.Join(dir, filepath.Base(sshTunnelFiles))
+	for i, name := range []string{"50-cloud-init.conf", "99-tunnel-base.conf"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := sshTunnelsSetUp(); got != (i == 1) {
+			t.Errorf("with %s: %v", name, got)
+		}
+	}
+}

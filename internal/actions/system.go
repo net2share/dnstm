@@ -11,10 +11,11 @@ func init() {
 		MenuLabel:    "Uninstall",
 		RequiresRoot: true,
 		Confirm: &ConfirmConfig{
-			Message:     "Are you sure you want to uninstall everything?",
-			Description: "This will remove all dnstm components from your system.",
-			DefaultNo:   true,
-			ForceFlag:   "force",
+			Message: "Uninstall dnstm?",
+			Description: "This deletes all tunnels, the keys in /etc/dnstm and all backends. " +
+				"SSH tunnel users stay: to delete them too, use SSH Users (dnstm ssh-users) first.",
+			DefaultNo: true,
+			ForceFlag: "force",
 		},
 	})
 
