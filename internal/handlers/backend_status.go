@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
@@ -35,6 +36,8 @@ func HandleBackendStatus(ctx *actions.Context) error {
 	// Get tunnels using this backend
 	tunnelsUsing := cfg.GetTunnelsUsingBackend(tag)
 
+	removable := fmt.Sprintf("%v", actions.CheckBackendRemovable(cfg, tag) == nil)
+
 	// Build info config
 	infoCfg := actions.InfoConfig{
 		Title: fmt.Sprintf("Backend: %s", tag),
@@ -46,7 +49,7 @@ func HandleBackendStatus(ctx *actions.Context) error {
 			{Key: "Type", Value: config.GetBackendTypeDisplayName(backend.Type)},
 			{Key: "Address", Value: getBackendAddress(backend)},
 			{Key: "Category", Value: getBackendCategory(backend)},
-			{Key: "Removable", Value: fmt.Sprintf("%v", !backend.IsBuiltIn())},
+			{Key: "Removable", Value: removable},
 		},
 	}
 	proxyStatus := ""
@@ -90,13 +93,8 @@ func HandleBackendStatus(ctx *actions.Context) error {
 		infoCfg.Sections = append(infoCfg.Sections, ssSection)
 	}
 
-	status := make(map[string]string)
-	for _, t := range tunnelsUsing {
-		status[t.Tag] = "stopped"
-		if router.NewTunnel(t).IsActive() {
-			status[t.Tag] = "running"
-		}
-	}
+	states := router.TunnelStates(cfg)
+	status := func(tag string) string { return strings.ToLower(states[tag].Word()) }
 
 	// Show tunnels using this backend
 	tunnelSection := actions.InfoSection{
@@ -107,7 +105,7 @@ func HandleBackendStatus(ctx *actions.Context) error {
 	} else {
 		for _, t := range tunnelsUsing {
 			tunnelSection.Rows = append(tunnelSection.Rows, actions.InfoRow{
-				Value: fmt.Sprintf("• %s (%s, %s)", t.Tag, t.Domain, status[t.Tag]),
+				Value: fmt.Sprintf("• %s (%s, %s)", t.Tag, t.Domain, status(t.Tag)),
 			})
 		}
 	}
@@ -124,7 +122,7 @@ func HandleBackendStatus(ctx *actions.Context) error {
 		ctx.Output.KV("Type", config.GetBackendTypeDisplayName(backend.Type)),
 		ctx.Output.KV("Address", getBackendAddress(backend)),
 		ctx.Output.KV("Category", getBackendCategory(backend)),
-		ctx.Output.KV("Removable", fmt.Sprintf("%v", !backend.IsBuiltIn())),
+		ctx.Output.KV("Removable", removable),
 	}
 	if proxyStatus != "" {
 		lines = append(lines, ctx.Output.KV("Service", proxyStatus))
@@ -157,7 +155,7 @@ func HandleBackendStatus(ctx *actions.Context) error {
 	} else {
 		ctx.Output.Printf("Tunnels using this backend (%d):\n", len(tunnelsUsing))
 		for _, t := range tunnelsUsing {
-			ctx.Output.Printf("  - %s (%s, %s)\n", t.Tag, t.Domain, status[t.Tag])
+			ctx.Output.Printf("  - %s (%s, %s)\n", t.Tag, t.Domain, status(t.Tag))
 		}
 	}
 	ctx.Output.Println()
@@ -173,23 +171,17 @@ func getBackendAddress(b *config.BackendConfig) string {
 }
 
 func getBackendCategory(b *config.BackendConfig) string {
-	info := config.GetBackendTypeInfo(b.Type)
-	if info == nil {
-		return "unknown"
-	}
-	switch info.Category {
-	case config.CategoryBuiltIn:
-		if !b.IsManaged() { // a SOCKS proxy of the user's own
-			return "External"
-		}
-		return "Built-in (managed)"
-	case config.CategorySystem:
-		return "System (external)"
-	case config.CategoryCustom:
+	switch {
+	case b.Type == config.BackendCustom:
 		return "Custom (external)"
-	default:
-		return string(info.Category)
+	case b.IsBuiltIn() && b.IsManaged():
+		return "Built-in (managed)"
+	case b.IsBuiltIn():
+		return "System (external)"
+	case b.IsManaged():
+		return "Managed"
 	}
+	return "External" // a SOCKS proxy or SSH server of the user's own
 }
 
 // privateDestinations says whether clients reach the server itself and its

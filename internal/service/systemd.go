@@ -148,12 +148,37 @@ type State struct {
 	Restarted bool
 	// Run identifies this run: each start gets a new one.
 	Run string
+	// Failing: it keeps crashing, or systemd gave up on it. A stopped service
+	// is disabled, so one that only ended with an error when it was stopped
+	// does not count.
+	Failing bool
 }
+
+// Word is the state in one word, for the user.
+func (s State) Word() string {
+	switch {
+	case s.Failing:
+		return "Failing"
+	case s.Active:
+		return "Running"
+	}
+	return "Stopped"
+}
+
+// SettleTime is how long a service that systemd restarted counts as failing:
+// longer than it takes to crash, wait and start again.
+const SettleTime = RestartDelay + 3*time.Second
+
+// stateProperties are what parseStates reads.
+const stateProperties = "Names,ActiveState,SubState,UnitFileState,ActiveEnterTimestampMonotonic,NRestarts,InvocationID"
 
 // States returns the state of each service, by name. One that systemd does
 // not know is not active.
 func States(names []string) map[string]State {
-	args := []string{"show", "-p", "Names,ActiveState,ActiveEnterTimestampMonotonic,NRestarts,InvocationID"}
+	if len(names) == 0 {
+		return nil // systemctl would describe itself
+	}
+	args := []string{"show", "-p", stateProperties}
 	for _, name := range names {
 		args = append(args, name+".service")
 	}
@@ -178,6 +203,14 @@ func parseStates(show string, now time.Duration) map[string]State {
 			Age:       now - time.Duration(since)*time.Microsecond,
 			Restarted: p["NRestarts"] != "" && p["NRestarts"] != "0",
 			Run:       p["InvocationID"],
+		}
+		switch p["ActiveState"] {
+		case "active":
+			state.Failing = state.Restarted && state.Age < SettleTime
+		case "activating":
+			state.Failing = state.Restarted || strings.HasPrefix(p["SubState"], "auto-restart")
+		case "failed":
+			state.Failing = p["UnitFileState"] == "enabled"
 		}
 		// A unit can have several: the admin may have linked it to another.
 		for _, name := range strings.Fields(p["Names"]) {

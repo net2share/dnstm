@@ -457,12 +457,10 @@ func TunnelPicker(ctx *Context) (string, error) {
 		return "", NoTunnelsError()
 	}
 
+	states := router.TunnelStates(cfg)
 	var options []SelectOption
 	for _, t := range cfg.Tunnels {
-		status := SymbolStopped
-		if router.NewTunnel(&t).IsActive() {
-			status = SymbolRunning
-		}
+		status := StateSymbol(states[t.Tag])
 		transportName := config.GetTransportTypeDisplayName(t.Transport)
 		label := fmt.Sprintf("%s %s (%s → %s)", status, t.Tag, transportName, t.Backend)
 		options = append(options, SelectOption{

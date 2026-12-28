@@ -83,6 +83,8 @@ dnstm tunnel status -t <tag>              # Show tunnel status with cert/key inf
 dnstm tunnel share -t <tag> [flags]       # Generate shareable dnst:// URL
 ```
 
+`tunnel list`, `tunnel status`, `router status` and `backend status` call a tunnel "Failing" if it keeps crashing or systemd gave up on it, and "Stopped" if it is just not running. Up to v0.8.1, one that keeps crashing was "Stopped", or "Running" while its program was alive.
+
 `tunnel start` starts only the tunnel named. In multi mode, `tunnel add`, `start` and `restart` name the other tunnels that should run but do not, as after `router stop`; `router start` starts them.
 
 `tunnel add`, `start` and `restart` wait a few seconds after starting the tunnel and fail, naming the unit to check with `journalctl`, if it does not stay running (for example, port 53 is in use or a key is unreadable). systemd keeps retrying such a tunnel until it is fixed or stopped. In multi mode, `tunnel add` and `start` also start the DNS router (or restart it, so it picks up the routes) and check it the same way.

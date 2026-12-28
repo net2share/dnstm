@@ -87,12 +87,11 @@ func ProxyDown(cfg *config.Config) bool {
 // stopped microsocks of an older dnstm.
 func proxyState(cfg *config.Config) string {
 	switch {
-	case isServiceActive(proxy.ServiceName):
-		return actions.SymbolRunning + " Running"
-	case otherProxy(cfg):
+	case !isServiceActive(proxy.ServiceName) && otherProxy(cfg):
 		return actions.SymbolRunning + " Another program (not dnstm-socks)"
 	case proxyInstalled():
-		return actions.SymbolStopped + " Stopped"
+		s := serviceStates([]string{proxy.ServiceName})[proxy.ServiceName]
+		return actions.StateSymbol(s) + " " + s.Word()
 	case proxy.MicrosocksInstalled():
 		return ""
 	}

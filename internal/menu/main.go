@@ -12,6 +12,7 @@ import (
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/handlers"
 	"github.com/net2share/dnstm/internal/router"
+	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/transport"
 	"github.com/net2share/dnstm/internal/ui"
 	"github.com/net2share/dnstm/internal/updater"
@@ -138,19 +139,26 @@ func buildTunnelSummary() string {
 		return "⚠ Cannot read the configuration: " + err.Error()
 	}
 
-	total := len(cfg.Tunnels)
-	running := 0
-	for _, t := range cfg.Tunnels {
-		tunnel := router.NewTunnel(&t)
-		if tunnel.IsActive() {
-			running++
-		}
-	}
+	return tunnelSummary(cfg, router.TunnelStates(cfg))
+}
 
-	if cfg.IsSingleMode() && cfg.Route.Active != "" {
-		return fmt.Sprintf("Tunnels: %d | Running: %d | Active: %s", total, running, cfg.Route.Active)
+func tunnelSummary(cfg *config.Config, states map[string]service.State) string {
+	count := map[string]int{}
+	for _, s := range states {
+		count[s.Word()]++
 	}
-	return fmt.Sprintf("Tunnels: %d | Running: %d", total, running)
+	summary := fmt.Sprintf("Tunnels: %d", len(cfg.Tunnels))
+	running, failing := count["Running"], count["Failing"]
+	if running > 0 || failing == 0 {
+		summary += fmt.Sprintf(" | Running: %d", running)
+	}
+	if failing > 0 {
+		summary += fmt.Sprintf(" | Failing: %d", failing)
+	}
+	if cfg.IsSingleMode() && cfg.Route.Active != "" {
+		summary += " | Active: " + cfg.Route.Active
+	}
+	return summary
 }
 
 // installNote says why a server that is set up needs Install again, or
@@ -310,12 +318,9 @@ func runTunnelMenu() error {
 		}
 		if len(cfg.Tunnels) > 0 {
 			options = append(options, tui.MenuOption{Separator: true})
+			states := router.TunnelStates(cfg)
 			for _, t := range cfg.Tunnels {
-				tunnel := router.NewTunnel(&t)
-				status := "○"
-				if tunnel.IsActive() {
-					status = "●"
-				}
+				status := actions.StateSymbol(states[t.Tag])
 				transportName := config.GetTransportTypeDisplayName(t.Transport)
 				label := fmt.Sprintf("%s %s (%s → %s)", status, t.Tag, transportName, t.Backend)
 				options = append(options, tui.MenuOption{Label: label, Value: "tunnel:" + t.Tag})
@@ -352,9 +357,19 @@ func runTunnelMenu() error {
 // activate makes a tunnel the active one in single mode.
 const activate = "activate"
 
+// tunnelTitle names a tunnel and its state. A stopped one may still start
+// again, at boot or with the router.
+func tunnelTitle(tag string, state service.State, canStop bool) string {
+	word := state.Word()
+	if word == "Stopped" && canStop {
+		word = "Stopped, but enabled"
+	}
+	return fmt.Sprintf("%s (%s)", tag, word)
+}
+
 // tunnelOptions are the entries of a tunnel's page. In single mode only the
 // active tunnel can be started; another one can take its place.
-func tunnelOptions(cfg *config.Config, tag string, isRunning, failing bool) []tui.MenuOption {
+func tunnelOptions(cfg *config.Config, tag string, isRunning, canStop bool) []tui.MenuOption {
 	options := []tui.MenuOption{
 		{Label: "Status", Value: "status"},
 		{Label: "Share", Value: "share"},
@@ -371,7 +386,7 @@ func tunnelOptions(cfg *config.Config, tag string, isRunning, failing bool) []tu
 		options = append(options, tui.MenuOption{Label: "Restart", Value: "restart"}, tui.MenuOption{Label: "Stop", Value: "stop"})
 	default:
 		options = append(options, tui.MenuOption{Label: "Start", Value: "start"})
-		if failing {
+		if canStop {
 			options = append(options, tui.MenuOption{Label: "Stop", Value: "stop"})
 		}
 	}
@@ -395,24 +410,17 @@ func runTunnelManageMenu(tag string) error {
 		}
 
 		tunnel := router.NewTunnel(tunnelCfg)
-		isRunning := tunnel.IsActive()
+		state := tunnel.State()
 		// A crash-looping tunnel, a failed one still enabled at boot, or (in
 		// multi mode) one the config would start again, is not running but
 		// can be stopped.
-		failing := !isRunning && (tunnel.IsRunning() || tunnel.IsUnitEnabled() || (cfg.IsMultiMode() && tunnelCfg.IsEnabled()))
-		status := "Stopped"
-		switch {
-		case isRunning:
-			status = "Running"
-		case failing:
-			status = "Not running (enabled)"
-		}
+		canStop := !state.Active && (tunnel.IsRunning() || tunnel.IsUnitEnabled() || (cfg.IsMultiMode() && tunnelCfg.IsEnabled()))
 
-		options := tunnelOptions(cfg, tag, isRunning, failing)
+		options := tunnelOptions(cfg, tag, state.Active, canStop)
 
 		transportName := config.GetTransportTypeDisplayName(tunnelCfg.Transport)
 		choice, err := ui.RunMenu(tui.MenuConfig{
-			Title:       fmt.Sprintf("%s (%s)", tag, status),
+			Title:       tunnelTitle(tag, state, canStop),
 			Description: fmt.Sprintf("%s → %s (%s)", transportName, tunnelCfg.Domain, handlers.TunnelListen(cfg, tunnelCfg.Tag, tunnelCfg.Port)),
 			Options:     options,
 			Selected:    indexOf(options, cursor),
