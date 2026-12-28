@@ -102,8 +102,8 @@ func switchMode(ctx *actions.Context, cfg *config.Config, newMode string) error 
 	// Show next steps
 	if ctx.IsInteractive {
 		ctx.Output.Println()
-		if newMode == "single" {
-			ctx.Output.Info("Next: Select 'Switch Active' to choose a tunnel")
+		if active := cfg.Route.Active; newMode == "single" && len(cfg.Tunnels) > 1 {
+			ctx.Output.Info(fmt.Sprintf("'%s' is the active tunnel. To run another one, choose Switch Active.", active))
 		}
 		ctx.Output.EndProgress()
 	} else {

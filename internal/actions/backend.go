@@ -180,6 +180,18 @@ func init() {
 				},
 			},
 		},
+		MenuConfirm: func(ctx *Context) *ConfirmConfig {
+			if !ctx.GetBool("disable") {
+				return nil
+			}
+			tag := ctx.GetString("tag")
+			question := &ConfirmConfig{Message: fmt.Sprintf("Turn off authentication for '%s'?", tag), DefaultNo: true,
+				Description: "The user and password are deleted. Everyone who can use a tunnel to this backend then gets in without them."}
+			if tag != config.BuiltinSocksTag {
+				question.Description = "dnstm forgets the user and password and leaves them out of shared URLs. The proxy itself does not change."
+			}
+			return question
+		},
 	})
 
 	// Register backend.remove action

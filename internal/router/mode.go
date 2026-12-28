@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/network"
 	"github.com/net2share/dnstm/internal/notice"
 	"github.com/net2share/dnstm/internal/transport"
@@ -42,21 +43,26 @@ func (r *Router) SwitchMode(newMode string) error {
 	}
 }
 
-// switchToSingleMode transitions from multi to single mode.
-func (r *Router) switchToSingleMode() error {
-	active := r.config.Route.Active
-	if r.config.GetTunnelByTag(active) == nil {
-		active = ""
-		for _, t := range r.config.Tunnels {
-			if t.IsEnabled() {
-				active = t.Tag
-				break
-			}
-		}
-		if active == "" && len(r.config.Tunnels) > 0 {
-			active = r.config.Tunnels[0].Tag
+// SingleModeTunnel returns the tag of the tunnel that a switch to single mode
+// makes the active one, or "" without tunnels.
+func SingleModeTunnel(cfg *config.Config) string {
+	if cfg.GetTunnelByTag(cfg.Route.Active) != nil {
+		return cfg.Route.Active
+	}
+	for _, t := range cfg.Tunnels {
+		if t.IsEnabled() {
+			return t.Tag
 		}
 	}
+	if len(cfg.Tunnels) > 0 {
+		return cfg.Tunnels[0].Tag
+	}
+	return ""
+}
+
+// switchToSingleMode transitions from multi to single mode.
+func (r *Router) switchToSingleMode() error {
+	active := SingleModeTunnel(r.config)
 
 	var unit *pendingUnit
 	if active != "" {

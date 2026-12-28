@@ -119,6 +119,9 @@ type Action struct {
 	Inputs []InputField
 	// Confirm defines confirmation requirements.
 	Confirm *ConfirmConfig
+	// MenuConfirm returns what the menu asks before the action, or nil. On
+	// the command line, the command itself already says what is wanted.
+	MenuConfirm func(ctx *Context) *ConfirmConfig
 	// Handler is the business logic function.
 	Handler Handler
 	// RequiresRoot indicates if root privileges are required.
