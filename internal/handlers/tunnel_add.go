@@ -16,6 +16,7 @@ import (
 	"github.com/net2share/dnstm/internal/keys"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/transport"
+	"github.com/net2share/dnstm/internal/ui"
 	"github.com/net2share/go-corelib/tui"
 )
 
@@ -45,46 +46,56 @@ func HandleTunnelAdd(ctx *actions.Context) error {
 }
 
 func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
+	tunnelCfg, err := askTunnel(ctx, cfg)
+	if err != nil || tunnelCfg == nil {
+		return err
+	}
+	return createTunnel(ctx, tunnelCfg, cfg)
+}
+
+// askTunnel asks for the settings of a new tunnel. It returns nil if the user
+// cancelled.
+func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, error) {
 	// Select transport type
 	var transportMenu []tui.MenuOption
 	for _, o := range actions.TransportOptions() {
 		transportMenu = append(transportMenu, tui.MenuOption{Label: o.Label, Value: o.Value})
 	}
-	transportType, err := tui.RunMenu(tui.MenuConfig{
+	transportType, err := ui.RunMenu(tui.MenuConfig{
 		Title:   "Transport Type",
 		Options: transportMenu,
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if transportType == "" {
-		return nil
+		return nil, nil
 	}
 
 	// Select backend
 	backendOptions := buildBackendOptions(cfg, config.TransportType(transportType))
 	if len(backendOptions) == 0 {
-		return actions.NewActionError(
+		return nil, actions.NewActionError(
 			"no compatible backends available",
 			"Add a backend first with 'dnstm backend add'",
 		)
 	}
 
-	backendTag, err := tui.RunMenu(tui.MenuConfig{
+	backendTag, err := ui.RunMenu(tui.MenuConfig{
 		Title:   "Backend",
 		Options: backendOptions,
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if backendTag == "" {
-		return nil
+		return nil, nil
 	}
 
 	// Validate backend exists
 	backend := cfg.GetBackendByTag(backendTag)
 	if backend == nil {
-		return actions.BackendNotFoundError(backendTag)
+		return nil, actions.BackendNotFoundError(backendTag)
 	}
 
 	// Get or generate tag
@@ -104,10 +115,10 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 		var ok bool
 		tag, ok, err = promptUntilValid("Tunnel Tag", "", router.GenerateUniqueTunnelTag(cfg.Tunnels), checkTag)
 		if err != nil || !ok {
-			return err
+			return nil, err
 		}
 	} else if err := checkTag(tag); err != nil {
-		return fmt.Errorf("invalid tag: %w", err)
+		return nil, fmt.Errorf("invalid tag: %w", err)
 	}
 	tag = router.NormalizeTag(tag)
 
@@ -119,7 +130,7 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 		return cfg.CheckNewDomain(v)
 	})
 	if err != nil || !ok {
-		return err
+		return nil, err
 	}
 
 	// Get MTU for DNSTT/VayDNS
@@ -127,7 +138,7 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 	if config.TransportType(transportType) == config.TransportDNSTT || config.TransportType(transportType) == config.TransportVayDNS {
 		mtuStr, ok, err := promptUntilValid("MTU", "DNS packet MTU (512-1400)", strconv.Itoa(config.DefaultMTU), intBetween("MTU", 512, 1400))
 		if err != nil || !ok {
-			return err
+			return nil, err
 		}
 		mtu, _ = strconv.Atoi(mtuStr)
 	}
@@ -142,7 +153,7 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 			Description: "Enable only if clients use dnstt-client and don't have vaydns-client. Uses 8-byte client IDs. May not work on some highly restricted UDP resolvers.",
 		})
 		if err != nil || !ok {
-			return err
+			return nil, err
 		}
 		vaydnsDnsttCompat = confirm
 
@@ -150,7 +161,7 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 		if !vaydnsDnsttCompat {
 			cidStr, ok, err := promptUntilValid("Client ID Size", "Client ID size in bytes (1-8). Clients must use the same", strconv.Itoa(config.NewVayDNSClientIDSize), intBetween("Client ID size", 1, 8))
 			if err != nil || !ok {
-				return err
+				return nil, err
 			}
 			vaydnsClientIDSize, _ = strconv.Atoi(cidStr)
 		}
@@ -162,7 +173,7 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 		}
 		vaydnsIdleTimeout, ok, err = promptUntilValid("Idle Timeout", "Session idle timeout (e.g. 60s, 2m)", defaultIdle, config.CheckInterval)
 		if err != nil || !ok {
-			return err
+			return nil, err
 		}
 
 		// keepalive
@@ -181,13 +192,13 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 			return nil
 		})
 		if err != nil || !ok {
-			return err
+			return nil, err
 		}
 
 		// queue-size
 		qsStr, ok, err := promptUntilValid("Queue Size", "Packet queue size for transport (32-65535)", "512", intBetween("Queue size", 32, 65535))
 		if err != nil || !ok {
-			return err
+			return nil, err
 		}
 		vaydnsQueueSize, _ = strconv.Atoi(qsStr)
 
@@ -202,22 +213,22 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 				{Label: "A", Value: "a"},
 				{Label: "AAAA", Value: "aaaa"},
 			}
-			rtValue, rtErr := tui.RunMenu(tui.MenuConfig{
+			rtValue, rtErr := ui.RunMenu(tui.MenuConfig{
 				Title:   "DNS Record Type",
 				Options: rtOptions,
 			})
 			if rtErr != nil {
-				return rtErr
+				return nil, rtErr
 			}
 			if rtValue == "" {
-				return nil
+				return nil, nil
 			}
 			vaydnsRecordType = rtValue
 
 			if lo := config.MinMTURecordTypeA; vaydnsRecordType == "a" && mtu < lo {
 				mtuStr, ok, err := promptUntilValid("MTU", fmt.Sprintf("Type A needs an MTU of at least %d (%d-1400)", lo, lo), strconv.Itoa(config.DefaultMTU), intBetween("MTU", lo, 1400))
 				if err != nil || !ok {
-					return err
+					return nil, err
 				}
 				mtu, _ = strconv.Atoi(mtuStr)
 			}
@@ -225,7 +236,7 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 
 		vaydnsAdv, ok, err = promptVayDNSAdvanced(vaydnsQueueSize)
 		if err != nil || !ok {
-			return err
+			return nil, err
 		}
 	}
 
@@ -257,50 +268,53 @@ func addTunnelInteractive(ctx *actions.Context, cfg *config.Config) error {
 		}
 	}
 
-	// Allocate port
-	port := cfg.AllocateNextPort()
-	tunnelCfg.Port = port
-
-	// Create the tunnel
-	return createTunnel(ctx, tunnelCfg, cfg)
+	return tunnelCfg, nil
 }
 
 func addTunnelNonInteractive(ctx *actions.Context, cfg *config.Config) error {
+	tunnelCfg, err := tunnelFromFlags(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	return createTunnel(ctx, tunnelCfg, cfg)
+}
+
+// tunnelFromFlags returns the new tunnel that the command line describes.
+func tunnelFromFlags(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, error) {
 	transportStr := ctx.GetString("transport")
 	backendTag := ctx.GetString("backend")
 	domain := ctx.GetString("domain")
-	port := ctx.GetInt("port")
 	mtu := ctx.GetInt("mtu")
 
 	if transportStr == "" || backendTag == "" || domain == "" {
-		return fmt.Errorf("--transport, --backend, and --domain flags are required\n\nUsage: dnstm tunnel add --transport TYPE -b BACKEND -d DOMAIN [-t TAG]")
+		return nil, fmt.Errorf("--transport, --backend, and --domain flags are required\n\nUsage: dnstm tunnel add --transport TYPE -b BACKEND -d DOMAIN [-t TAG]")
 	}
 	backendTag, err := cfg.ResolveBackendTag(backendTag)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	transportType := config.TransportType(transportStr)
 
 	// Validate transport type
 	if transportType != config.TransportSlipstream && transportType != config.TransportDNSTT && transportType != config.TransportVayDNS {
-		return fmt.Errorf("invalid transport type: %s (must be slipstream, dnstt, or vaydns)", transportType)
+		return nil, fmt.Errorf("invalid transport type: %s (must be slipstream, dnstt, or vaydns)", transportType)
 	}
 	if err := checkTransportFlags(ctx, transportType); err != nil {
-		return err
+		return nil, err
 	}
 	if err := transport.Available(transportType); err != nil {
-		return err
+		return nil, err
 	}
 
 	// Validate backend exists and is compatible
 	backend := cfg.GetBackendByTag(backendTag)
 	if backend == nil {
-		return actions.BackendNotFoundError(backendTag)
+		return nil, actions.BackendNotFoundError(backendTag)
 	}
 
 	if err := config.CheckTransportBackend(transportType, backend.Type); err != nil {
-		return actions.NewActionError("incompatible transport and backend", err.Error())
+		return nil, actions.NewActionError("incompatible transport and backend", err.Error())
 	}
 
 	// Get tag from --tag/-t flag, or auto-generate
@@ -311,11 +325,11 @@ func addTunnelNonInteractive(ctx *actions.Context, cfg *config.Config) error {
 
 	tag = router.NormalizeTag(tag)
 	if err := router.ValidateTag(tag); err != nil {
-		return fmt.Errorf("invalid tag: %w", err)
+		return nil, fmt.Errorf("invalid tag: %w", err)
 	}
 
 	if taken := cfg.TunnelTagTaken(tag); taken != "" {
-		return actions.TunnelExistsError(taken)
+		return nil, actions.TunnelExistsError(taken)
 	}
 
 	// Build config
@@ -324,6 +338,7 @@ func addTunnelNonInteractive(ctx *actions.Context, cfg *config.Config) error {
 		Transport: transportType,
 		Backend:   backendTag,
 		Domain:    domain,
+		Port:      ctx.GetInt("port"),
 	}
 
 	// Transport-specific configuration
@@ -339,18 +354,12 @@ func addTunnelNonInteractive(ctx *actions.Context, cfg *config.Config) error {
 		}
 		v, err := vaydnsFromFlags(ctx, mtu)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		tunnelCfg.VayDNS = v
 	}
 
-	// Allocate port
-	if port == 0 {
-		port = cfg.AllocateNextPort()
-	}
-	tunnelCfg.Port = port
-
-	return createTunnel(ctx, tunnelCfg, cfg)
+	return tunnelCfg, nil
 }
 
 // vaydnsFromFlags returns the VayDNS settings of a new tunnel.
@@ -446,7 +455,7 @@ func confirmModeSwitch(cfg *config.Config, newTunnel *config.TunnelConfig) (yes,
 	}
 
 	if !confirm {
-		_ = tui.ShowMessage(tui.AppMessage{Type: "info", Message: "Staying in single mode. New tunnel will be added but only one can be active."})
+		_ = ui.ShowMessage(tui.AppMessage{Type: "info", Message: "Staying in single mode. New tunnel will be added but only one can be active."})
 		return false, true, nil
 	}
 
@@ -482,6 +491,9 @@ func switchToMultiForAdd(ctx *actions.Context, cfg *config.Config) error {
 }
 
 func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *config.Config) error {
+	if tunnelCfg.Port == 0 {
+		tunnelCfg.Port = cfg.AllocateNextPort()
+	}
 	tunnelCfg.Domain = config.NormalizeDomain(tunnelCfg.Domain)
 	if tunnelCfg.VayDNS != nil {
 		tunnelCfg.VayDNS.Fallback = strings.TrimSpace(tunnelCfg.VayDNS.Fallback)
@@ -776,7 +788,7 @@ func promptUntilValid(title, description, def string, check func(string) error) 
 		if problem != nil {
 			desc = strings.TrimSpace(desc + "\n" + tui.WarnStyle.Render("⚠ "+problem.Error()))
 		}
-		value, ok, err = tui.RunInput(tui.InputConfig{Title: title, Description: desc, Value: def})
+		value, ok, err = ui.RunInput(tui.InputConfig{Title: title, Description: desc, Value: def})
 		if err != nil || !ok {
 			return "", false, err
 		}
@@ -839,7 +851,7 @@ func promptVayDNSAdvanced(queueSize int) (adv vaydnsAdvanced, ok bool, err error
 	}
 
 	// The first option of each is vaydns-server's default, saved as empty.
-	overflow, err := tui.RunMenu(tui.MenuConfig{
+	overflow, err := ui.RunMenu(tui.MenuConfig{
 		Title: "Queue Overflow",
 		Options: []tui.MenuOption{
 			{Label: "Drop packets when the queue is full (default)", Value: "default"},
@@ -853,7 +865,7 @@ func promptVayDNSAdvanced(queueSize int) (adv vaydnsAdvanced, ok bool, err error
 		adv.queueOverflow = overflow
 	}
 
-	level, err := tui.RunMenu(tui.MenuConfig{
+	level, err := ui.RunMenu(tui.MenuConfig{
 		Title: "Log Level",
 		Options: []tui.MenuOption{
 			{Label: "Info (default)", Value: "default"},
@@ -895,7 +907,7 @@ func confirmOrCancel(cfg tui.ConfirmConfig) (yes, ok bool, err error) {
 	if !cfg.Default {
 		selected = 1
 	}
-	v, err := tui.RunMenu(tui.MenuConfig{
+	v, err := ui.RunMenu(tui.MenuConfig{
 		Title:       cfg.Title,
 		Description: cfg.Description,
 		Options: []tui.MenuOption{

@@ -1,0 +1,179 @@
+package menu
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"strings"
+	"testing"
+
+	"github.com/net2share/dnstm/internal/actions"
+	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/transport"
+	"github.com/net2share/dnstm/internal/ui/uitest"
+)
+
+var (
+	accept   = uitest.Accept
+	cancel   = uitest.Cancel
+	choose   = uitest.Choose
+	enter    = uitest.Type
+	password = uitest.Password
+)
+
+func testContext(tag string) *actions.Context {
+	return &actions.Context{IsInteractive: true, Values: map[string]any{"tag": tag}, Config: &config.Config{
+		Backends: []config.BackendConfig{
+			{Tag: config.BuiltinSocksTag, Type: config.BackendSOCKS, Address: "127.0.0.1:1080"},
+			{Tag: "ssh", Type: config.BackendSSH, Address: "127.0.0.1:22"},
+			{Tag: "web", Type: config.BackendCustom, Address: "127.0.0.1:80"},
+			{Tag: "free", Type: config.BackendCustom, Address: "127.0.0.1:81"},
+		},
+		Tunnels: []config.TunnelConfig{
+			{Tag: "over-ssh", Transport: config.TransportDNSTT, Backend: "ssh", Domain: "a.example.com"},
+			{Tag: "over-web", Transport: config.TransportSlipstream, Backend: "web", Domain: "b.example.com"},
+		},
+	}}
+}
+
+// What each form asks for, and what the action gets.
+func TestForms(t *testing.T) {
+	for name, tt := range map[string]struct {
+		action, tag string
+		steps       []uitest.Step
+		want        map[string]any
+	}{
+		"shadowsocks backend": {actions.ActionBackendAdd, "",
+			[]uitest.Step{choose("Backend Type", "Shadowsocks"), enter("Tag", "ss"), password("Password", "secret"), choose("Encryption Method", "AES-128-GCM")},
+			map[string]any{"type": "shadowsocks", "tag": "ss", "password": "secret", "method": "aes-128-gcm"}},
+		"shadowsocks backend with defaults": {actions.ActionBackendAdd, "",
+			[]uitest.Step{choose("Backend Type", "Shadowsocks"), enter("Tag", "ss"), password("Password", ""), choose("Encryption Method", "Skip")},
+			map[string]any{"type": "shadowsocks", "tag": "ss", "password": ""}},
+		"custom backend": {actions.ActionBackendAdd, "",
+			[]uitest.Step{choose("Backend Type", "Custom"), enter("Tag", "web2"), enter("Address", ""), enter("Address", "127.0.0.1:8080").Shows("Address is required")},
+			map[string]any{"type": "custom", "tag": "web2", "address": "127.0.0.1:8080"}},
+		"socks login": {actions.ActionBackendAuth, "socks",
+			[]uitest.Step{enter("Username", "me"), password("Password", "secret")},
+			map[string]any{"tag": "socks", "user": "me", "password": "secret"}},
+		"share over ssh": {actions.ActionTunnelShare, "over-ssh",
+			[]uitest.Step{enter("SSH User", "me"), password("Password", ""), enter("SSH Private Key", "/root/key")},
+			map[string]any{"tag": "over-ssh", "user": "me", "password": "", "key": "/root/key"}},
+		"share": {actions.ActionTunnelShare, "over-web", nil, map[string]any{"tag": "over-web"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := transport.BackendAvailable(config.BackendShadowsocks); err != nil && tt.want["type"] == "shadowsocks" {
+				t.Skip(err)
+			}
+			ctx := testContext(tt.tag)
+			uitest.Answer(t, tt.steps...)
+			if err := collectInputs(ctx, actions.Get(tt.action)); err != nil {
+				t.Fatal(err)
+			}
+			if !maps.Equal(ctx.Values, tt.want) {
+				t.Errorf("got %v, want %v", ctx.Values, tt.want)
+			}
+		})
+	}
+}
+
+// Esc at any question cancels the whole form.
+func TestFormsCancel(t *testing.T) {
+	const add, auth, share = actions.ActionBackendAdd, actions.ActionBackendAuth, actions.ActionTunnelShare
+	ss := choose("Backend Type", "Shadowsocks")
+	custom := choose("Backend Type", "Custom")
+	for _, tt := range []struct {
+		action, tag string
+		steps       []uitest.Step
+	}{
+		{add, "", []uitest.Step{cancel("Backend Type")}},
+		{add, "", []uitest.Step{custom, cancel("Tag")}},
+		{add, "", []uitest.Step{custom, accept("Tag"), cancel("Address")}},
+		{add, "ss", []uitest.Step{ss, accept("Tag"), cancel("Password")}},
+		{add, "ss", []uitest.Step{ss, accept("Tag"), accept("Password"), cancel("Encryption Method")}},
+		{auth, "socks", []uitest.Step{cancel("Username")}},
+		{auth, "socks", []uitest.Step{enter("Username", "me"), cancel("Password")}},
+		{share, "over-ssh", []uitest.Step{cancel("SSH User")}},
+		{share, "over-ssh", []uitest.Step{enter("SSH User", "me"), cancel("Password")}},
+		{share, "over-ssh", []uitest.Step{enter("SSH User", "me"), accept("Password"), cancel("SSH Private Key")}},
+	} {
+		t.Run(fmt.Sprintf("%s after %d", tt.action, len(tt.steps)-1), func(t *testing.T) {
+			if err := transport.BackendAvailable(config.BackendShadowsocks); err != nil && tt.tag == "ss" {
+				t.Skip(err)
+			}
+			uitest.Answer(t, tt.steps...)
+			if err := collectInputs(testContext(tt.tag), actions.Get(tt.action)); err != errCancelled {
+				t.Errorf("got %v", err)
+			}
+		})
+	}
+}
+
+// An action runs only after its form and its confirmation.
+func TestActionRunsOnlyWhenConfirmed(t *testing.T) {
+	const id = "test.form"
+	ran := 0
+	actions.Register(&actions.Action{ID: id,
+		Args:    &actions.ArgsSpec{Name: "tag", Required: true},
+		Inputs:  []actions.InputField{{Name: "name", Label: "Name", Type: actions.InputTypeText}},
+		Confirm: &actions.ConfirmConfig{Message: "Sure?", DefaultNo: true},
+		Handler: func(ctx *actions.Context) error {
+			if ran++; ctx.GetString("tag") != "a" || ctx.GetString("name") != "b" {
+				t.Errorf("got %v", ctx.Values)
+			}
+			return nil
+		}})
+	direct := func() error { return RunAction(id) }
+	withTag := func() error { return runActionWithArgs(id, []string{"a"}) }
+	for name, tt := range map[string]struct {
+		run   func() error
+		steps []uitest.Step
+		want  error
+	}{
+		"yes":                {direct, []uitest.Step{enter("tag", "a"), enter("Name", "b"), choose("Sure?", "Yes")}, nil},
+		"no":                 {direct, []uitest.Step{enter("tag", "a"), enter("Name", "b"), choose("Sure?", "No")}, errCancelled},
+		"esc in the tag":     {direct, []uitest.Step{cancel("tag")}, errCancelled},
+		"esc in the form":    {direct, []uitest.Step{enter("tag", "a"), cancel("Name")}, errCancelled},
+		"tag, yes":           {withTag, []uitest.Step{enter("Name", "b"), choose("Sure 'a'?", "Yes")}, nil},
+		"tag, no":            {withTag, []uitest.Step{enter("Name", "b"), choose("Sure 'a'?", "No")}, errCancelled},
+		"tag, esc in a form": {withTag, []uitest.Step{cancel("Name")}, errCancelled},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ran = 0
+			uitest.Answer(t, tt.steps...)
+			if err := tt.run(); err != tt.want || (ran == 1) != (tt.want == nil) {
+				t.Errorf("got %v, ran %d times", err, ran)
+			}
+		})
+	}
+}
+
+func TestConfirmations(t *testing.T) {
+	const tunnel, backend, uninstall = actions.ActionTunnelRemove, actions.ActionBackendRemove, actions.ActionUninstall
+	for name, tt := range map[string]struct {
+		action, tag string
+		steps       []uitest.Step
+		want        string // "" if the action may run
+	}{
+		"yes":                 {tunnel, "over-web", []uitest.Step{choose("Remove tunnel 'over-web'?", "Yes")}, ""},
+		"no":                  {tunnel, "over-web", []uitest.Step{choose("Remove tunnel 'over-web'?", "No")}, errCancelled.Error()},
+		"esc":                 {tunnel, "over-web", []uitest.Step{cancel("Remove tunnel 'over-web'?")}, errCancelled.Error()},
+		"enter removes none":  {tunnel, "over-web", []uitest.Step{accept("Remove tunnel 'over-web'?")}, errCancelled.Error()},
+		"backend not in use":  {backend, "free", []uitest.Step{choose("Remove backend 'free'?", "Yes")}, ""},
+		"enter keeps backend": {backend, "free", []uitest.Step{accept("Remove backend 'free'?")}, errCancelled.Error()},
+		"backend in use":      {backend, "web", nil, "in use"},
+		"built-in backend":    {backend, "socks", nil, "built-in"},
+		"enter keeps it all":  {uninstall, "", []uitest.Step{accept(actions.Get(uninstall).Confirm.Message)}, errCancelled.Error()},
+		"no confirmation set": {actions.ActionTunnelStop, "over-web", nil, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			uitest.Answer(t, tt.steps...)
+			err := handleConfirmation(testContext(tt.tag), actions.Get(tt.action), tt.tag)
+			if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+				t.Errorf("got %v, want %q", err, tt.want)
+			}
+			if tt.want == errCancelled.Error() && !errors.Is(err, errCancelled) {
+				t.Errorf("got %v, want it cancelled", err)
+			}
+		})
+	}
+}

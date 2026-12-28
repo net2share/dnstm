@@ -16,6 +16,7 @@ dnstm uses a three-tier testing approach:
 
 - `*_test.go` - Test files live alongside the code they test
 - `internal/testutil/` - Shared test utilities
+- `internal/ui/uitest/` - Answers the menu's dialogs in tests
 - `internal/golden/` - Compares output with files in `testdata/` (see [Server formats](#server-formats))
 - `tests/integration/` - Integration tests: config round-trips (they do not run CLI commands or systemd)
 - `tests/e2e/` - End-to-end tests with real binaries

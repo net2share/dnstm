@@ -9,6 +9,7 @@ import (
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/transport"
+	"github.com/net2share/dnstm/internal/ui"
 	"github.com/net2share/go-corelib/osdetect"
 	"github.com/net2share/go-corelib/tui"
 )
@@ -112,7 +113,7 @@ func endProgress(ctx *actions.Context) {
 func reportNoChange(ctx *actions.Context, msg string) {
 	if ctx.IsInteractive {
 		releaseLock()
-		_ = tui.ShowMessage(tui.AppMessage{Type: "info", Message: msg})
+		_ = ui.ShowMessage(tui.AppMessage{Type: "info", Message: msg})
 		return
 	}
 	ctx.Output.Info(msg)
