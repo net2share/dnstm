@@ -163,7 +163,9 @@ func init() {
 			Resolve:     (*config.Config).ResolveTunnelTag,
 		},
 		Confirm: &ConfirmConfig{
-			Message:   "Remove tunnel?",
+			Message: "Remove tunnel?",
+			Description: "This also deletes the key or certificate in the tunnel's folder. " +
+				"Clients that check it cannot use a new tunnel.",
 			DefaultNo: true,
 			ForceFlag: "force",
 			Check: func(ctx *Context) error {

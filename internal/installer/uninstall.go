@@ -119,12 +119,25 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 	output.Info("Note: The dnstm binary is still available for reinstallation.")
 	output.Info("      To fully remove: rm /usr/local/bin/dnstm")
 
+	if sshTunnelsSetUp() {
+		output.Info("The SSH setup made with SSH Users is still there, with any tunnel users. To remove it, install dnstm again and use SSH Users.")
+	}
+
 	if isInteractive {
 		output.EndProgress()
 	} else {
 		output.Println()
 	}
 	return nil
+}
+
+// sshTunnelFiles are the sshd settings that sshtun-user writes.
+var sshTunnelFiles = "/etc/ssh/sshd_config.d/99-tunnel-*.conf"
+
+// sshTunnelsSetUp reports whether sshtun-user has set up this server.
+func sshTunnelsSetUp() bool {
+	files, _ := filepath.Glob(sshTunnelFiles)
+	return len(files) > 0
 }
 
 // removeConfig removes dir. With keepRecords, what says which binaries and
