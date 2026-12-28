@@ -9,6 +9,7 @@ import (
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/transport"
+	"github.com/net2share/dnstm/internal/ui"
 	"github.com/net2share/go-corelib/tui"
 	"golang.org/x/term"
 )
@@ -47,7 +48,7 @@ func HandleSSHUsers(ctx *actions.Context) error {
 			_ = term.Restore(stdin, state)
 		}
 		if err != nil {
-			tui.WaitForEnter() // before the menu covers what it printed
+			ui.WaitForEnter() // before the menu covers what it printed
 			return fmt.Errorf("sshtun-user: %w", err)
 		}
 		return nil

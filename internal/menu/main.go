@@ -321,7 +321,7 @@ func runTunnelMenu() error {
 		case strings.HasPrefix(choice, "tunnel:"):
 			tag := strings.TrimPrefix(choice, "tunnel:")
 			if err := runTunnelManageMenu(tag); err != errCancelled {
-				tui.WaitForEnter()
+				ui.WaitForEnter()
 			}
 		}
 	}
@@ -410,7 +410,7 @@ func runTunnelManageMenu(tag string) error {
 			}
 			// Skip WaitForEnter for actions that use TUI info/progress view
 			if !isInfoViewAction(actionID) {
-				tui.WaitForEnter()
+				ui.WaitForEnter()
 			}
 		}
 	}
@@ -501,12 +501,12 @@ func runBackendMenu() error {
 					_ = ui.ShowMessage(tui.AppMessage{Type: "error", Message: err.Error()})
 				}
 			} else if !isInfoViewAction(actions.ActionBackendAdd) {
-				tui.WaitForEnter()
+				ui.WaitForEnter()
 			}
 		case strings.HasPrefix(choice, "backend:"):
 			tag := strings.TrimPrefix(choice, "backend:")
 			if err := runBackendManageMenu(tag); err != errCancelled {
-				tui.WaitForEnter()
+				ui.WaitForEnter()
 			}
 		}
 	}
@@ -561,7 +561,7 @@ func runBackendManageMenu(tag string) error {
 		if choice == "auth" {
 			switch err := runBackendAuthMenu(tag, backend); {
 			case err == nil:
-				tui.WaitForEnter()
+				ui.WaitForEnter()
 			case err != errCancelled:
 				_ = ui.ShowMessage(tui.AppMessage{Type: "error", Message: err.Error()})
 			}
@@ -582,7 +582,7 @@ func runBackendManageMenu(tag string) error {
 			}
 			// Skip WaitForEnter for actions that use TUI info/progress view
 			if !isInfoViewAction(actionID) {
-				tui.WaitForEnter()
+				ui.WaitForEnter()
 			}
 		}
 	}

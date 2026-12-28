@@ -15,6 +15,8 @@ import (
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/fsutil"
 	"github.com/net2share/dnstm/internal/system"
+	"github.com/net2share/dnstm/internal/ui"
+	"github.com/net2share/go-corelib/tui"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -104,21 +106,7 @@ func HandleTunnelShare(ctx *actions.Context) error {
 	}
 
 	if ctx.IsInteractive {
-		// Print directly to terminal (not TUI) so the URL is easily selectable
-		fmt.Println()
-		fmt.Printf("Share: %s\n\n", tag)
-		fmt.Println(encoded)
-		fmt.Println()
-		fmt.Println("The same, in the readable form (shows the domain and settings in plain text):")
-		fmt.Println()
-		fmt.Println(readable)
-		fmt.Println()
-		fmt.Printf("Transport: %s\n", config.GetTransportTypeDisplayName(tunnelCfg.Transport))
-		fmt.Printf("Backend:   %s\n", config.GetBackendTypeDisplayName(backend.Type))
-		fmt.Printf("Domain:    %s\n", tunnelCfg.Domain)
-		fmt.Println()
-		fmt.Print("Press Enter to continue...")
-		fmt.Scanln()
+		showShare(tag, encoded, readable, tunnelCfg, backend)
 		return nil
 	}
 
@@ -128,6 +116,25 @@ func HandleTunnelShare(ctx *actions.Context) error {
 		ctx.Output.Println(encoded)
 	}
 	return nil
+}
+
+// showShare prints the URLs on the normal screen, not the menu's: they can be
+// longer than the window, and only there can the user scroll and select them.
+func showShare(tag, encoded, readable string, t *config.TunnelConfig, backend *config.BackendConfig) {
+	tui.EndSession()
+	defer tui.BeginSession()
+	fmt.Printf("\nShare: %s\n", tag)
+	fmt.Printf("Transport: %s\n", config.GetTransportTypeDisplayName(t.Transport))
+	fmt.Printf("Backend:   %s\n", config.GetBackendTypeDisplayName(backend.Type))
+	fmt.Printf("Domain:    %s\n", t.Domain)
+	fmt.Printf("\nReadable form:\n\n%s\n", readable)
+	fmt.Printf("\nThe same, encoded:\n\n%s\n", encoded)
+	fmt.Println("\nAnyone who has one of these URLs can use the tunnel.")
+	if backend.Type == config.BackendSSH || backend.Type == config.BackendShadowsocks || backend.HasSocksAuth() {
+		fmt.Println("Both contain the password or key.")
+	}
+	fmt.Println("They stay in this terminal's history.")
+	ui.WaitForEnter()
 }
 
 var (
