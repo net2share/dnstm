@@ -5,15 +5,23 @@ import (
 	"strings"
 
 	"github.com/net2share/dnstm/internal/actions"
+	"github.com/net2share/dnstm/internal/ui"
 	"github.com/net2share/go-corelib/tui"
 )
 
 // TUIOutput implements OutputWriter using the tui package.
 type TUIOutput struct {
-	progressView *tui.ProgressView
+	progressView progressPage
 	// lines is what the open progress view shows, to print when it has to
 	// close without waiting for the user.
 	lines []progressLine
+}
+
+// progressPage is a tui.ProgressView, or a test's.
+type progressPage interface {
+	AddLine(kind tui.ProgressLineType, msg string)
+	Done()
+	Dismiss()
 }
 
 type progressLine struct {
@@ -153,9 +161,13 @@ func (t *TUIOutput) ShowInfo(cfg actions.InfoConfig) error {
 	return tui.ShowInfo(tuiCfg)
 }
 
-// add shows a line in the progress view.
+// add shows a line in the progress view. Messages name the menu's entries.
+// Plain text stays as it is: it may be a log.
 func (t *TUIOutput) add(lineType tui.ProgressLineType, msg string) {
-	t.lines = append(t.lines, progressLine{lineType, msg})
+	t.lines = append(t.lines, progressLine{lineType, msg}) // for the terminal, after the menu
+	if lineType != tui.ProgressLineText {
+		msg = ui.MenuText(msg)
+	}
 	t.progressView.AddLine(lineType, msg)
 }
 

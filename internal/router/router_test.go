@@ -202,3 +202,14 @@ func TestGeneratedNamesAreValidTags(t *testing.T) {
 		}
 	}
 }
+
+func TestNoActiveTunnel(t *testing.T) {
+	cfg := &config.Config{}
+	if err := noActiveTunnel(cfg); !strings.Contains(err.Error(), "tunnel add") {
+		t.Errorf("no tunnels: %v", err)
+	}
+	cfg.Tunnels = []config.TunnelConfig{{Tag: "a"}}
+	if err := noActiveTunnel(cfg); !strings.Contains(err.Error(), "router switch") {
+		t.Errorf("one tunnel: %v", err)
+	}
+}

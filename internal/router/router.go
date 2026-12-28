@@ -60,13 +60,20 @@ func (r *Router) preflight() error {
 	if r.config.IsSingleMode() {
 		active := r.config.Route.Active
 		if active == "" {
-			return fmt.Errorf("no active tunnel configured; use 'dnstm tunnel add' first")
+			return noActiveTunnel(r.config)
 		}
 		if r.GetTunnel(active) == nil {
 			return fmt.Errorf("active tunnel '%s' not found", active)
 		}
 	}
 	return nil
+}
+
+func noActiveTunnel(cfg *config.Config) error {
+	if len(cfg.Tunnels) > 0 {
+		return errors.New("no tunnel is active; choose one with 'dnstm router switch -t <tag>'")
+	}
+	return errors.New("there are no tunnels yet; add one with 'dnstm tunnel add'")
 }
 
 // startSingleMode starts the active tunnel which binds directly to EXTERNAL_IP:53.

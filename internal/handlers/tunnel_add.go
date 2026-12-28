@@ -692,7 +692,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 			err = startRouterAndCheck(ctx, cfg, tunnel)
 		}
 		if err != nil {
-			return failProgress(ctx, fmt.Errorf("tunnel '%[1]s' was created, but not everything is running: %[2]w\nFix the cause, then run 'dnstm tunnel start -t %[1]s'; 'dnstm tunnel share -t %[1]s' shows its client settings", tunnelCfg.Tag, err))
+			return failProgress(ctx, fmt.Errorf("tunnel '%[1]s' was created, but not everything is running: %[2]w\nFix the cause, then run '%[3]s'; 'dnstm tunnel share -t %[1]s' shows its client settings", tunnelCfg.Tag, err, startAgain(ctx, tunnelCfg.Tag)))
 		}
 		ctx.Output.Status("Tunnel started")
 		ctx.Output.Success(fmt.Sprintf("Tunnel '%s' created and started!", tunnelCfg.Tag))
@@ -919,6 +919,16 @@ func intBetween(what string, lo, hi int) func(string) error {
 		}
 		return nil
 	}
+}
+
+// startAgain names the command that starts a new tunnel and the DNS router
+// after a failure. In the menu that is the router's: the page of a tunnel that
+// runs has no Start.
+func startAgain(ctx *actions.Context, tag string) string {
+	if ctx.IsInteractive {
+		return "dnstm router start"
+	}
+	return "dnstm tunnel start -t " + tag
 }
 
 // confirmOrCancel asks a yes/no question, like tui.RunConfirm, but tells

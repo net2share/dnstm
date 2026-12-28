@@ -12,9 +12,17 @@ var (
 	RunMenu      = tui.RunMenu
 	RunInput     = tui.RunInput
 	RunConfirm   = tui.RunConfirm
-	ShowMessage  = tui.ShowMessage
+	ShowMessage  = showMessage
 	WaitForEnter = tui.WaitForEnter
 )
+
+// message is a seam for tests.
+var message = tui.ShowMessage
+
+func showMessage(m tui.AppMessage) error {
+	m.Message = MenuText(m.Message)
+	return message(m)
+}
 
 // Ask asks for a value until check accepts it. An empty answer takes the
 // preset one, cfg.Value. After a wrong answer the field keeps what was typed,
