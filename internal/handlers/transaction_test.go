@@ -13,6 +13,7 @@ import (
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/router"
+	"github.com/net2share/dnstm/internal/service"
 )
 
 type fakeSnapshot struct {
@@ -29,6 +30,7 @@ func (f *fakeSnapshot) runningUnits() []string { return f.running }
 func fakeSystem(t *testing.T, snap *fakeSnapshot, active map[string]bool, onDisk *config.Config) {
 	t.Helper()
 	prevSnap, prevActive, prevLoad, prevDelay := takeStateSnapshot, isServiceActive, loadConfig, healthCheckDelay
+	fakeStates(t, func(name string) service.State { return service.State{Active: active[name]} })
 	takeStateSnapshot = func() (stateSnapshot, error) { return snap, nil }
 	isServiceActive = func(name string) bool { return active[name] }
 	loadConfig = func() (*config.Config, error) { c := *onDisk; return &c, nil }
@@ -36,6 +38,60 @@ func fakeSystem(t *testing.T, snap *fakeSnapshot, active map[string]bool, onDisk
 	t.Cleanup(func() {
 		takeStateSnapshot, isServiceActive, loadConfig, healthCheckDelay = prevSnap, prevActive, prevLoad, prevDelay
 	})
+}
+
+// fakeStates replaces what systemd says about the services.
+func fakeStates(t *testing.T, state func(name string) service.State) {
+	prevStates, prevSecond := serviceStates, secondCheckDelay
+	t.Cleanup(func() { serviceStates, secondCheckDelay = prevStates, prevSecond })
+	secondCheckDelay = time.Millisecond
+	serviceStates = func(names []string) map[string]service.State {
+		states := map[string]service.State{}
+		for _, name := range names {
+			states[name] = state(name)
+		}
+		return states
+	}
+}
+
+func TestCheckRunning(t *testing.T) {
+	if secondCheckDelay <= service.RestartDelay {
+		t.Error("the second look comes before systemd has tried again")
+	}
+	up, down := service.State{Active: true, Run: "1"}, service.State{}
+	retried, again := service.State{Active: true, Restarted: true, Run: "2"}, service.State{Active: true, Restarted: true, Run: "3"}
+	for name, tt := range map[string]struct {
+		looks []service.State // what each look at the service "x" sees
+		ok    bool
+	}{
+		"runs":                      {[]service.State{up}, true},
+		"stopped":                   {[]service.State{down}, false},
+		"crashes, seen in a retry":  {[]service.State{retried, down}, false},
+		"crashes in the same run":   {[]service.State{retried, {Restarted: true, Run: "2"}}, false},
+		"crashes, seen in retries":  {[]service.State{retried, again}, false},
+		"restarted long ago":        {[]service.State{{Active: true, Restarted: true, Age: time.Hour}}, true},
+		"started late, then stayed": {[]service.State{retried, retried}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func(d time.Duration) { healthCheckDelay = d }(healthCheckDelay)
+			healthCheckDelay = 0
+			looks := 0
+			fakeStates(t, func(name string) service.State {
+				if name != "x" {
+					return up
+				}
+				looks++
+				return tt.looks[looks-1]
+			})
+			err := checkRunning([]string{"y", "x"})
+			if (err == nil) != tt.ok || looks != len(tt.looks) {
+				t.Errorf("got %v after %d looks", err, looks)
+			}
+			if err != nil && !strings.Contains(err.Error(), "running: x (") {
+				t.Errorf("the message names the wrong service: %v", err)
+			}
+		})
+	}
 }
 
 func TestChangeServices(t *testing.T) {

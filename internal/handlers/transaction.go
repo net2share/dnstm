@@ -23,6 +23,10 @@ import (
 // service has forked, so a crash on bind shows up only afterwards.
 var healthCheckDelay = 3 * time.Second
 
+// secondCheckDelay is how much longer a service that systemd restarted is
+// watched: longer than it takes to crash, wait and start again.
+var secondCheckDelay = service.RestartDelay + healthCheckDelay
+
 // heldSignals are held while dnstm changes services. An SSH session
 // carried by a tunnel being switched may drop midway (SIGHUP), and stopping
 // halfway would leave nothing on port 53.
@@ -32,6 +36,7 @@ var heldSignals = []os.Signal{syscall.SIGHUP, syscall.SIGPIPE, os.Interrupt, sys
 var (
 	takeStateSnapshot = func() (stateSnapshot, error) { return takeSnapshot() }
 	isServiceActive   = service.IsServiceActive
+	serviceStates     = service.States
 	loadConfig        = config.Load
 )
 
@@ -86,16 +91,31 @@ func changeServices(ctx *actions.Context, change func() error, mustRun func() []
 }
 
 // checkRunning waits healthCheckDelay and reports the services that are not
-// running by then.
+// running by then. One that keeps crashing counts as running each time
+// systemd tries it again. So one that was restarted just now is watched for
+// longer, and must stay in the same run: it may only have waited for the SOCKS
+// proxy.
 func checkRunning(names []string) error {
 	if len(names) == 0 {
 		return nil
 	}
 	time.Sleep(healthCheckDelay)
-	var down []string
+	states := serviceStates(names)
+	var down, restarted []string
 	for _, name := range names {
-		if !isServiceActive(name) {
+		if !states[name].Active {
 			down = append(down, name)
+		} else if states[name].Restarted && states[name].Age < secondCheckDelay {
+			restarted = append(restarted, name)
+		}
+	}
+	if len(down) == 0 && len(restarted) > 0 {
+		time.Sleep(secondCheckDelay)
+		later := serviceStates(restarted)
+		for _, name := range restarted {
+			if !later[name].Active || later[name].Run != states[name].Run {
+				down = append(down, name)
+			}
 		}
 	}
 	if len(down) > 0 {
