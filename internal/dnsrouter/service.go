@@ -83,11 +83,6 @@ func (s *Service) Disable() error {
 	return service.DisableService(ServiceName)
 }
 
-// GetLogs returns recent logs from the service.
-func (s *Service) GetLogs(lines int) (string, error) {
-	return service.GetServiceLogs(ServiceName, lines)
-}
-
 // IsActive checks if the DNS router service is active.
 func (s *Service) IsActive() bool {
 	return service.IsServiceActive(ServiceName)

@@ -77,7 +77,7 @@ func init() {
 		Parent:            ActionRouter,
 		Use:               "logs",
 		Short:             "Show router logs",
-		Long:              "Show recent logs from DNS router",
+		Long:              "Show recent logs of the DNS router. It does not run in single mode: there, show those of the active tunnel.",
 		MenuLabel:         "Logs",
 		RequiresRoot:      true,
 		RequiresInstalled: false,

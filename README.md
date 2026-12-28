@@ -268,7 +268,7 @@ sudo dnstm router status          # View router and tunnel status
 sudo dnstm tunnel list            # List all tunnels
 sudo dnstm tunnel share -t <tag>  # Generate shareable client config URL
 sudo dnstm tunnel logs -t <tag>   # View tunnel logs
-sudo dnstm router logs            # View router logs (multi-mode)
+sudo dnstm router logs            # View logs of the router, or of the active tunnel (single-mode)
 sudo dnstm update                 # List available updates
 sudo dnstm update --force         # Install them
 sudo dnstm uninstall --force      # Remove all components

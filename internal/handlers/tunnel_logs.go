@@ -6,6 +6,7 @@ import (
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/router"
+	"github.com/net2share/dnstm/internal/service"
 )
 
 func init() {
@@ -28,19 +29,23 @@ func HandleTunnelLogs(ctx *actions.Context) error {
 		return err
 	}
 
-	tunnel := router.NewTunnel(tunnelCfg)
+	return showServiceLogs(ctx, tag, router.GetServiceName(tunnelCfg.Tag))
+}
 
+// serviceLogs is a seam for tests.
+var serviceLogs = service.GetServiceLogs
+
+// showServiceLogs shows the last lines of a service's log.
+func showServiceLogs(ctx *actions.Context, title, serviceName string) error {
 	lines := ctx.GetInt("lines")
 	if lines == 0 {
 		lines = 50 // default
 	}
-
-	logs, err := tunnel.GetLogs(lines)
+	logs, err := serviceLogs(serviceName, lines)
 	if err != nil {
 		return fmt.Errorf("failed to get logs: %w", err)
 	}
-
-	showLogs(ctx, "Logs: "+tag, logs)
+	showLogs(ctx, "Logs: "+title, logs)
 	return nil
 }
 
