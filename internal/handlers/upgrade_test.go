@@ -200,3 +200,51 @@ func TestClientIDSize2(t *testing.T) {
 		}
 	}
 }
+
+func TestDropClientIDSize2(t *testing.T) {
+	dir := t.TempDir()
+	path := func(unit string) string { return filepath.Join(dir, unit) }
+	const with, without = "ExecStart=\"/b/s\" \"-clientid-size\" \"2\"\n", "ExecStart=\"/b/s\"\n"
+	vay := func(tag string, v *config.VayDNSConfig) config.TunnelConfig {
+		return config.TunnelConfig{Tag: tag, Transport: config.TransportVayDNS, VayDNS: v}
+	}
+	cfg := &config.Config{Tunnels: []config.TunnelConfig{
+		vay("broken", &config.VayDNSConfig{}),
+		vay("two", &config.VayDNSConfig{ClientIDSize: 2}),
+		vay("none", &config.VayDNSConfig{}),
+		vay("done", &config.VayDNSConfig{}),
+		vay("gone", &config.VayDNSConfig{}),
+		vay("four", &config.VayDNSConfig{ClientIDSize: 4}),
+		vay("compat", &config.VayDNSConfig{DnsttCompat: true}),
+		{Tag: "dnstt", Transport: config.TransportDNSTT},
+	}}
+	for _, tag := range []string{"two", "none", "four", "compat", "dnstt"} {
+		if err := os.WriteFile(path("dnstm-"+tag), []byte(with), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(path("dnstm-done"), []byte(without), 0644); err != nil {
+		t.Fatal(err)
+	}
+	// A unit in a directory that is a file cannot be read, not even by root.
+	units, err := dropClientIDSize2(cfg, func(unit string) string {
+		if unit == "dnstm-broken" {
+			return path("dnstm-two/x")
+		}
+		return path(unit)
+	})
+	if err == nil || !strings.Contains(err.Error(), "tunnel broken") {
+		t.Errorf("error = %v", err)
+	}
+	if got, want := strings.Join(units, " "), "dnstm-broken dnstm-two dnstm-none dnstm-done dnstm-gone"; got != want {
+		t.Errorf("units %s, want %s", got, want)
+	}
+	for tag, want := range map[string]string{"two": without, "none": without, "done": without, "four": with, "compat": with, "dnstt": with} {
+		if got, _ := os.ReadFile(path("dnstm-" + tag)); string(got) != want {
+			t.Errorf("%s: %q", tag, got)
+		}
+	}
+	if _, err := os.Stat(path("dnstm-gone")); err == nil {
+		t.Error("made a unit for a tunnel without one")
+	}
+}

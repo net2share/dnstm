@@ -517,7 +517,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	if err := validateWithTunnel(cfg, tunnelCfg); err != nil {
 		return err
 	}
-	if err := tunnelCfg.CheckUsable(); err != nil {
+	if err := cfg.CheckTunnelUsable(tunnelCfg); err != nil {
 		return fmt.Errorf("invalid tunnel: %w", err)
 	}
 
@@ -835,7 +835,7 @@ func promptVayDNSAdvanced(domain string, dnsttCompat bool, queueSize int) (adv v
 
 	if !dnsttCompat {
 		size, ok, err := promptUntilValid("Client ID Size",
-			"Size in bytes (1-8) that every client must use; leave empty to let clients use 2 or 4", "",
+			"Size in bytes (1-8) that every client must use. Empty or 2: clients can use 2 or 4", "",
 			func(v string) error {
 				if v == "" {
 					return nil

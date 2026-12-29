@@ -26,14 +26,29 @@ func (c *Config) CheckUsable() error {
 		return fmt.Errorf("proxy.port must be between 0 and 65535")
 	}
 	for i := range c.Tunnels {
-		if err := c.Tunnels[i].CheckUsable(); err != nil {
+		if err := c.CheckTunnelUsable(&c.Tunnels[i]); err != nil {
 			return fmt.Errorf("tunnel '%s': %w", c.Tunnels[i].Tag, err)
 		}
 	}
 	return nil
 }
 
-// CheckUsable is Config.CheckUsable for one tunnel.
+// CheckTunnelUsable is CheckUsable for one tunnel, which need not be in c.
+func (c *Config) CheckTunnelUsable(t *TunnelConfig) error {
+	if err := t.CheckUsable(); err != nil {
+		return err
+	}
+	// In multi mode, tunnels listen on 127.0.0.1 and their port. vaydns-server
+	// from v0.3.0 on does not start with that as its fallback.
+	if c.IsMultiMode() && t.Transport == TransportVayDNS && t.VayDNS != nil {
+		if host, port, err := net.SplitHostPort(t.VayDNS.Fallback); err == nil && port == strconv.Itoa(t.Port) && (host == "127.0.0.1" || host == "localhost") {
+			return fmt.Errorf("vaydns.fallback %s is the port of the tunnel itself: change one of them", t.VayDNS.Fallback)
+		}
+	}
+	return nil
+}
+
+// CheckUsable checks what does not depend on the rest of the config.
 func (t *TunnelConfig) CheckUsable() error {
 	if len(t.Tag) > maxTagLen {
 		return fmt.Errorf("tag is longer than %d characters", maxTagLen)
@@ -59,10 +74,6 @@ func (t *TunnelConfig) CheckUsable() error {
 	}
 	if t.VayDNS.KCPWindowSize == 0 && t.VayDNS.QueueSize/2 > maxKCPWindow {
 		return fmt.Errorf("vaydns.queue_size %d needs a vaydns.kcp_window_size of at most %d: the default is half the queue", t.VayDNS.QueueSize, maxKCPWindow)
-	}
-	// vaydns-server does not start with one from v0.3.0 on.
-	if host, port, err := net.SplitHostPort(t.VayDNS.Fallback); err == nil && port == strconv.Itoa(t.Port) && (host == "127.0.0.1" || host == "localhost") {
-		return fmt.Errorf("vaydns.fallback %s is the tunnel itself", t.VayDNS.Fallback)
 	}
 	if err := CheckInterval(t.VayDNS.ResolvedVayDNSIdleTimeout()); err != nil {
 		return fmt.Errorf("invalid vaydns.idle_timeout: %w", err)

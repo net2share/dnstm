@@ -58,36 +58,43 @@ func acceptBothClientIDSizes(out UpgradeOutput) error {
 	if err != nil {
 		return err
 	}
+	units, err := dropClientIDSize2(cfg, service.GetServicePath)
+	if len(units) == 0 {
+		return err
+	}
+	// Also if no unit has changed now: an earlier try may have failed here.
+	if e := service.DaemonReload(); e != nil {
+		return errors.Join(err, e)
+	}
+	// The update of vaydns-server that follows restarts them. Without one, as
+	// after a step that failed, it is up to this one.
+	manifest, e := updater.LoadManifest()
+	if e == nil && updater.IsNewer(manifest.GetVersion(string(binary.BinaryVayDNSServer)), binary.DefaultBinaries[binary.BinaryVayDNSServer].PinnedVersion) {
+		return err
+	}
+	restarted, e := updater.RestartRunning(units, out.Status)
+	if e := errors.Join(e, checkRunning(restarted)); e != nil {
+		out.Info(e.Error())
+	}
+	return err
+}
+
+// dropClientIDSize2 edits the units, and returns those of all tunnels that
+// accept both sizes. One that fails does not keep the others from theirs.
+func dropClientIDSize2(cfg *config.Config, path func(unit string) string) (units []string, err error) {
 	var errs []error
-	var changed []string
 	for i := range cfg.Tunnels {
 		t := &cfg.Tunnels[i]
 		if t.Transport != config.TransportVayDNS || !t.VayDNS.AcceptsBothClientIDSizes() {
 			continue
 		}
 		unit := router.GetServiceName(t.Tag)
-		ok, err := service.EditUnit(service.GetServicePath(unit), func(s string) string { return clientIDSize2.ReplaceAllString(s, "$1$2") })
-		if err != nil { // the others still get theirs
+		units = append(units, unit)
+		if err := service.EditUnit(path(unit), func(s string) string { return clientIDSize2.ReplaceAllString(s, "$1$2") }); err != nil {
 			errs = append(errs, fmt.Errorf("tunnel %s: %w", t.Tag, err))
-		} else if ok {
-			changed = append(changed, unit)
 		}
 	}
-	if len(changed) == 0 {
-		return errors.Join(errs...)
-	}
-	errs = append(errs, service.DaemonReload())
-	// The update of vaydns-server that follows restarts them. Without one, as
-	// after a step that failed, it is up to this one.
-	manifest, err := updater.LoadManifest()
-	if err == nil && updater.IsNewer(manifest.GetVersion(string(binary.BinaryVayDNSServer)), binary.DefaultBinaries[binary.BinaryVayDNSServer].PinnedVersion) {
-		return errors.Join(errs...)
-	}
-	restarted, err := updater.RestartRunning(changed, out.Status)
-	if err := errors.Join(err, checkRunning(restarted)); err != nil {
-		out.Info(err.Error())
-	}
-	return errors.Join(errs...)
+	return units, errors.Join(errs...)
 }
 
 var allowPort53 = network.AllowPort53 // replaced in tests

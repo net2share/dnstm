@@ -19,17 +19,16 @@ func TestEditUnit(t *testing.T) {
 	drop := func(s string) string { return strings.ReplaceAll(s, " two", "") }
 	for _, c := range []struct {
 		name, path string
-		changed    bool
 		want       string
 	}{
-		{"missing", filepath.Join(dir, "none.service"), false, "one two\n"},
-		{"link", link, false, "one two\n"},
-		{"first time", path, true, "one\n"},
-		{"again", path, false, "one\n"},
+		{"missing", filepath.Join(dir, "none.service"), "one two\n"},
+		{"link", link, "one two\n"},
+		{"first time", path, "one\n"},
+		{"again", path, "one\n"},
 	} {
-		changed, err := EditUnit(c.path, drop)
-		if got, _ := os.ReadFile(path); err != nil || changed != c.changed || string(got) != c.want {
-			t.Errorf("%s: %v, %v, the unit is %q; want %v and %q", c.name, changed, err, got, c.changed, c.want)
+		err := EditUnit(c.path, drop)
+		if got, _ := os.ReadFile(path); err != nil || string(got) != c.want {
+			t.Errorf("%s: %v, the unit is %q; want %q", c.name, err, got, c.want)
 		}
 	}
 	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0644 {

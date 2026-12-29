@@ -14,7 +14,7 @@ VayDNS tunnels:
 - **Update the clients too**, after the server. `vaydns-client` up to v0.2.9 still connects, except with the record types `a` and `aaaa`. But if a network keeps dropping the same packet, it can stand still for about two minutes, while v0.3.0 goes on within seconds.
 - **Client ID size:** new tunnels and those from before v0.8.1 accept 2 and 4 bytes, so their clients need no `-clientid-size`, and links leave it out. Clients that are set up already keep working. Tunnels added with v0.8.1 or v0.8.2 keep 4 bytes: `vaydns-client` before v0.3.0 needs `-clientid-size 4` for them, which `tunnel share` includes. `dnstm update --self` alone does not update vaydns-server: until then, tunnels without a size accept only 2 bytes.
 - **Record types `a` and `aaaa`:** clients need `vaydns-client` v0.3.0 or later.
-- **Settings that vaydns-server now refuses:** a tunnel of type `a` with an MTU below 730, or with itself as `vaydns.fallback`, no longer starts. The update names such tunnels. Change them with `config export` and `config load`.
+- **Settings that vaydns-server now refuses:** a tunnel of type `a` with an MTU below 730, or with its own address as `vaydns.fallback`, no longer starts. The update names those that were running. A stopped one fails later, when you start it or switch to it or to multi mode. Change them with `config export` and `config load`.
 
 dnstm now also answers DNS queries over TCP, in single mode only with a VayDNS tunnel, because some resolvers need that to find the server again after a short interruption. The upgrade opens TCP port 53 in the server's firewall, also if v0.8.1 left it closed or you closed it. If your hosting provider has a firewall of its own, allow TCP port 53 there too. Tunnels work without it.
 
@@ -66,6 +66,7 @@ sudo dnstm update            # Should find nothing more to install
 - **Tunnel tags:** tunnels named `socks`, `dnsrouter`, `router`, `default`, `all` or `none` become `<tag>-tunnel`. Clients keep working; scripts need the new tag.
 - **Single mode:** only the active tunnel keeps running.
 - **Shadowsocks:** existing backends still let clients reach the server's own services. To stop that, turn on [`block_private`](CONFIGURATION.md#shadowsocks-backend).
+- **VayDNS tunnels:** what clients need is [above](#from-v080-or-later).
 - **SSH users:** if sshtun-user configured sshd, its fail2ban jail now works and bans an address after 5 failed logins in 10 minutes.
 
 `tunnel share` now prints URLs in the format of [dnst-url-spec](https://github.com/net2share/dnst-url-spec) v1.0. Clients that import them need a version that reads it; tunnels already set up on clients are not affected.

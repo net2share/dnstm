@@ -53,8 +53,13 @@ func TestCheckUsableFallback(t *testing.T) {
 		"example.com:5333": true,
 	} {
 		tun := TunnelConfig{Tag: "t", Transport: TransportVayDNS, Domain: "t.example.com", Port: 5333, VayDNS: &VayDNSConfig{Fallback: fallback}}
-		if err := tun.CheckUsable(); (err == nil) != ok {
+		cfg := &Config{Route: RouteConfig{Mode: "multi"}, Listen: ListenConfig{Address: "0.0.0.0:53"}, Tunnels: []TunnelConfig{tun}}
+		if err := cfg.CheckUsable(); (err == nil) != ok {
 			t.Errorf("%q: %v", fallback, err)
+		}
+		cfg.Route.Mode = "single" // the tunnel listens on the server's address and port 53
+		if err := cfg.CheckUsable(); err != nil {
+			t.Errorf("%q in single mode: %v", fallback, err)
 		}
 	}
 }
