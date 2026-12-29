@@ -59,10 +59,15 @@ func acceptBothClientIDSizes(out UpgradeOutput) error {
 		return err
 	}
 	units, err := dropClientIDSize2(cfg, service.GetServicePath)
+	// Those that systemd has not read since: from now, or from an earlier try
+	// that failed below. The others must not restart each time this runs again.
+	units = slices.DeleteFunc(units, func(unit string) bool {
+		need, e := service.Property(unit, "NeedDaemonReload")
+		return e == nil && need == "no"
+	})
 	if len(units) == 0 {
 		return err
 	}
-	// Also if no unit has changed now: an earlier try may have failed here.
 	if e := service.DaemonReload(); e != nil {
 		return errors.Join(err, e)
 	}

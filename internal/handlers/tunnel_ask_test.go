@@ -201,6 +201,22 @@ func TestMenuModeSwitchCancelsAdd(t *testing.T) {
 	}
 }
 
+// In multi mode, vaydns-server would not start with itself as the fallback.
+func TestAddRefusesFallbackToItself(t *testing.T) {
+	for _, mode := range []string{"multi", "single"} {
+		cfg := menuConfig()
+		cfg.Route.Mode = mode
+		if mode == "single" {
+			uitest.Answer(t, accept("Switch to multi mode?"))
+		}
+		tunnel := &config.TunnelConfig{Tag: "new", Transport: config.TransportVayDNS, Backend: "socks", Domain: "n.example.com", Port: 5400, VayDNS: &config.VayDNSConfig{Fallback: "127.0.0.1:5400"}}
+		err := createTunnel(&actions.Context{IsInteractive: true}, tunnel, cfg)
+		if err == nil || !strings.Contains(err.Error(), "vaydns.fallback") || cfg.Route.Mode != mode || len(cfg.Tunnels) != 1 {
+			t.Errorf("%s: %v, %+v", mode, err, cfg)
+		}
+	}
+}
+
 func TestPortFlag(t *testing.T) {
 	got, err := tunnelFromFlags(&actions.Context{Values: map[string]any{"transport": "vaydns", "backend": "socks", "domain": "n.example.com", "port": 5400}}, menuConfig())
 	if err != nil || got.Port != 5400 {

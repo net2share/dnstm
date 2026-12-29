@@ -531,6 +531,13 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 				return err
 			}
 			switchToMulti = yes
+			if yes {
+				multi := *cfg
+				multi.Route.Mode = "multi"
+				if err := multi.CheckTunnelUsable(tunnelCfg); err != nil {
+					return fmt.Errorf("invalid tunnel: %w", err)
+				}
+			}
 		} else if cfg.Route.Active != "" {
 			// Non-interactive mode: just inform the user
 			existingTunnel := cfg.Route.Active
