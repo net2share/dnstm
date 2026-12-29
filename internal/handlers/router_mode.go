@@ -94,7 +94,7 @@ func switchMode(ctx *actions.Context, cfg *config.Config, newMode string) error 
 	ctx.Output.Info(fmt.Sprintf("Switching from %s to %s...", oldModeName, newModeName))
 
 	if err := switchModeServices(ctx, cfg, newMode); err != nil {
-		return failProgress(ctx, fmt.Errorf("failed to switch mode: %w", err))
+		return failProgress(ctx, err)
 	}
 
 	ctx.Output.Success(fmt.Sprintf("Switched to %s!", newModeName))
@@ -127,7 +127,7 @@ func switchModeServices(ctx *actions.Context, cfg *config.Config, newMode string
 	if err != nil {
 		return fmt.Errorf("failed to create router: %w", err)
 	}
-	return changeServices(ctx,
+	return changeRoute(ctx, cfg, "failed to switch mode", "switched to "+GetModeDisplayName(newMode),
 		func() error { return r.SwitchMode(newMode) },
 		func() []string { return servicesToRun(cfg) },
 	)

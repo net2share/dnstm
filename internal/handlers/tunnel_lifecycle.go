@@ -92,7 +92,7 @@ func HandleTunnelStart(ctx *actions.Context) error {
 	// The tunnel runs now. A service that started but exits (a port in use,
 	// a bad key) keeps being restarted by systemd, and a router that did not
 	// start is retried by the next start; report it, and leave it to retry.
-	if err := startRouterAndCheck(ctx, cfg, tunnel); err != nil {
+	if err := startRestAndCheck(ctx, cfg, tunnel, true); err != nil {
 		return failProgress(ctx, fmt.Errorf("tunnel '%s' was %s, but not everything is running: %w", tag, done, err))
 	}
 	ctx.Output.Success(fmt.Sprintf("Tunnel '%s' %s", tag, done))
@@ -207,9 +207,8 @@ func HandleTunnelRestart(ctx *actions.Context) error {
 	if err := startTunnel(cfg, tunnel); err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to restart tunnel: %w", err))
 	}
-	ctx.Output.Info("Checking that it stays running...")
-	if err := checkTunnels(cfg, []string{tunnel.ServiceName}); err != nil {
-		return failProgress(ctx, fmt.Errorf("failed to restart tunnel: %w", err))
+	if err := startRestAndCheck(ctx, cfg, tunnel, false); err != nil {
+		return failProgress(ctx, fmt.Errorf("tunnel '%s' was restarted, but not everything is running: %w", tag, err))
 	}
 
 	ctx.Output.Success(fmt.Sprintf("Tunnel '%s' restarted", tag))
@@ -245,22 +244,32 @@ func startTunnel(cfg *config.Config, tunnel *router.Tunnel) error {
 	return err
 }
 
-// startRouterAndCheck follows a successful startTunnel. In multi mode a tunnel is
-// reached only through the DNS router, so it (re)starts the router, which
-// also picks up the current routes; it is down after 'dnstm install --mode
-// multi'. Then it checks that the tunnel, and the router, stay running.
-func startRouterAndCheck(ctx *actions.Context, cfg *config.Config, tunnel *router.Tunnel) error {
-	check := []string{tunnel.ServiceName}
+// startDNSRouter is a seam for tests.
+var startDNSRouter = router.StartDNSRouter
+
+// startRestAndCheck follows a successful startTunnel: it starts what the
+// tunnel's traffic needs besides. That is the SOCKS proxy, if it serves the
+// tunnel's backend, and in multi mode the DNS router, which is down after
+// 'dnstm install --mode multi'. Without new routes, a running router is not
+// restarted, and one that is disabled stays off: an admin may run a DNS server
+// of their own. Then it checks that all of them stay running.
+func startRestAndCheck(ctx *actions.Context, cfg *config.Config, tunnel *router.Tunnel, newRoutes bool) error {
+	check, proxyErr := startNeededProxy(ctx, cfg, []string{tunnel.ServiceName})
 	var routerErr error
 	if cfg.IsMultiMode() {
-		if err := router.StartDNSRouter(); err != nil {
+		active := isServiceActive(dnsrouter.ServiceName)
+		if !newRoutes && !active && !isServiceEnabled(dnsrouter.ServiceName) {
+			ctx.Output.Info("The DNS router is off, and stays off. To start it: 'dnstm router start'")
+		} else if !newRoutes && active {
+			check = append(check, dnsrouter.ServiceName)
+		} else if err := startDNSRouter(); err != nil {
 			routerErr = fmt.Errorf("failed to start the DNS router: %w", err)
 		} else {
 			check = append(check, dnsrouter.ServiceName)
 		}
 	}
 	ctx.Output.Info("Checking that it stays running...")
-	return errors.Join(routerErr, checkTunnels(cfg, check))
+	return errors.Join(proxyErr, routerErr, checkTunnels(cfg, check))
 }
 
 // restartDNSRouterIfActive restarts the DNS router service if it's running.

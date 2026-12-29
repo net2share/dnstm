@@ -36,6 +36,7 @@ var heldSignals = []os.Signal{syscall.SIGHUP, syscall.SIGPIPE, os.Interrupt, sys
 var (
 	takeStateSnapshot = func() (stateSnapshot, error) { return takeSnapshot() }
 	isServiceActive   = service.IsServiceActive
+	isServiceEnabled  = service.IsServiceEnabled
 	serviceStates     = service.States
 	loadConfig        = config.Load
 )
@@ -96,12 +97,24 @@ func changeServices(ctx *actions.Context, change func() error, mustRun func() []
 // longer, and must stay in the same run: it may only have waited for the SOCKS
 // proxy.
 func checkRunning(names []string) error {
+	return downError(notRunning(names))
+}
+
+func downError(down []string) error {
+	if len(down) == 0 {
+		return nil
+	}
+	return fmt.Errorf("services did not stay running: %s (see journalctl -u %s)", strings.Join(down, ", "), down[0])
+}
+
+// notRunning returns the services that checkRunning reports.
+func notRunning(names []string) (down []string) {
 	if len(names) == 0 {
 		return nil
 	}
 	time.Sleep(healthCheckDelay)
 	states := serviceStates(names)
-	var down, restarted []string
+	var restarted []string
 	for _, name := range names {
 		if !states[name].Active {
 			down = append(down, name)
@@ -118,10 +131,7 @@ func checkRunning(names []string) error {
 			}
 		}
 	}
-	if len(down) > 0 {
-		return fmt.Errorf("services did not stay running: %s (see journalctl -u %s)", strings.Join(down, ", "), down[0])
-	}
-	return nil
+	return down
 }
 
 // stopTunnel is a seam for tests.
@@ -148,8 +158,14 @@ func checkTunnels(cfg *config.Config, names []string) error {
 	if len(proxied) > 0 && !slices.Contains(names, proxy.ServiceName) {
 		names = append(slices.Clone(names), proxy.ServiceName)
 	}
-	err := checkRunning(names)
-	if len(proxied) == 0 || isServiceActive(proxy.ServiceName) {
+	down := notRunning(names)
+	// A proxy that keeps crashing, as while another program holds its port,
+	// may be active right now.
+	if len(proxied) > 0 && len(down) > 0 && !slices.Contains(down, proxy.ServiceName) {
+		down = append(down, notRunning([]string{proxy.ServiceName})...)
+	}
+	err := downError(down)
+	if len(proxied) == 0 || !slices.Contains(down, proxy.ServiceName) && isServiceActive(proxy.ServiceName) {
 		return err
 	}
 	errs := []error{err}

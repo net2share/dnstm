@@ -674,7 +674,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 		// Start the tunnel (and the DNS router in multi mode)
 		err := startTunnel(cfg, tunnel)
 		if err == nil {
-			err = startRouterAndCheck(ctx, cfg, tunnel)
+			err = startRestAndCheck(ctx, cfg, tunnel, true)
 		}
 		if err != nil {
 			return failProgress(ctx, fmt.Errorf("tunnel '%[1]s' was created, but not everything is running: %[2]w\nFix the cause, then run '%[3]s'; 'dnstm tunnel share -t %[1]s' shows its client settings", tunnelCfg.Tag, err, startAgain(ctx, tunnelCfg.Tag)))

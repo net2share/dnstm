@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,5 +44,23 @@ func TestCheckTunnels(t *testing.T) {
 	}
 	if err := checkTunnels(cfg, []string{"dnstm-b"}); err == nil || !slices.Equal(stopped, []string{"b"}) {
 		t.Errorf("proxy down: %v, stopped %v", err, stopped)
+	}
+
+	// A proxy that keeps crashing is active at times, also when the tunnel
+	// is not.
+	proxyUp = true
+	for name, tunnelUp := range map[string]bool{"tunnel up": true, "tunnel down": false} {
+		stopped = nil
+		run := 0
+		fakeStates(t, func(name string) service.State {
+			if name != "dnstm-socks" {
+				return service.State{Active: tunnelUp}
+			}
+			run++
+			return service.State{Active: true, Restarted: true, Run: strconv.Itoa(run)}
+		})
+		if err := checkTunnels(cfg, []string{"dnstm-b"}); err == nil || !strings.Contains(err.Error(), "dnstm-socks") || !slices.Equal(stopped, []string{"b"}) {
+			t.Errorf("proxy crashes, %s: %v, stopped %v", name, err, stopped)
+		}
 	}
 }
