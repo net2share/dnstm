@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.8.2](https://github.com/net2share/dnstm/compare/v0.8.1...v0.8.2) (2026-12-29)
+
+
+### Features
+
+* answer DNS queries over TCP ([#176](https://github.com/net2share/dnstm/issues/176)) ([fbb2800](https://github.com/net2share/dnstm/commit/fbb28003091d1536db1c7054cbb40cc7dd583e31))
+
+
+### Bug Fixes
+
+* ask in the menu before stopping the router ([#188](https://github.com/net2share/dnstm/issues/188)) ([8a24168](https://github.com/net2share/dnstm/commit/8a24168f12a20061f35b42b4b54c3dc5c85b41dc))
+* ask in the menu before switching modes or turning off the login ([#180](https://github.com/net2share/dnstm/issues/180)) ([be030e0](https://github.com/net2share/dnstm/commit/be030e079f877ffe44ca9a4cb4ea0ecae5cadb02))
+* call a tunnel that keeps crashing "Failing", not "Stopped" ([#190](https://github.com/net2share/dnstm/issues/190)) ([90a1c09](https://github.com/net2share/dnstm/commit/90a1c09be16dc721a0dea8910755210113c8d233))
+* check each answer in the menu's forms and keep what was typed ([#183](https://github.com/net2share/dnstm/issues/183)) ([38b6334](https://github.com/net2share/dnstm/commit/38b63343f80ba48033e7de30dd822fa7c46ee73a))
+* do not report a tunnel that keeps crashing as started ([#185](https://github.com/net2share/dnstm/issues/185)) ([bd22bbf](https://github.com/net2share/dnstm/commit/bd22bbfb6a544832801cccfab7b2d07e9daa8ff0))
+* keep your place in the menu and activate a tunnel from its page ([#186](https://github.com/net2share/dnstm/issues/186)) ([c8d2448](https://github.com/net2share/dnstm/commit/c8d2448d47694a7047e1c38e39f2f4b413ef9d6e))
+* let the menu finish an unfinished install ([#182](https://github.com/net2share/dnstm/issues/182)) ([1c815af](https://github.com/net2share/dnstm/commit/1c815af224021f99faa6bb5c822b0a40151700d2))
+* name menu entries instead of commands in the menu ([#193](https://github.com/net2share/dnstm/issues/193)) ([76a793e](https://github.com/net2share/dnstm/commit/76a793e586336c59afd126169a8e57bf84a7de10))
+* say in the menu what an update restarts and what failed ([#184](https://github.com/net2share/dnstm/issues/184)) ([16e3977](https://github.com/net2share/dnstm/commit/16e397790fb658e5f72c2746128f8e8e470fa1eb))
+* say what removing a tunnel and uninstalling delete ([#192](https://github.com/net2share/dnstm/issues/192)) ([16ba25e](https://github.com/net2share/dnstm/commit/16ba25e5fb8d6d55b824863e286a0399c35aa5a9))
+* show progress while the menu changes the SOCKS login ([#187](https://github.com/net2share/dnstm/issues/187)) ([6101aa0](https://github.com/net2share/dnstm/commit/6101aa0fab3047010005bc58b7cb3966d4d971bc))
+* show the active tunnel's log as the router's in single mode ([#191](https://github.com/net2share/dnstm/issues/191)) ([41ff42c](https://github.com/net2share/dnstm/commit/41ff42c6b1890e2932035bd55526dc77b0a509e8))
+* show the whole share URL in the menu ([#181](https://github.com/net2share/dnstm/issues/181)) ([2cb985f](https://github.com/net2share/dnstm/commit/2cb985f9474903478bb514a5aac47971946e9664))
+* start a stopped SOCKS proxy and show when it is down ([#189](https://github.com/net2share/dnstm/issues/189)) ([8a8fe54](https://github.com/net2share/dnstm/commit/8a8fe54c7d46f662ab48fe3b60d5d538be35533a))
+* use sshtun-user v0.3.13 and fit the menu on small terminals ([#194](https://github.com/net2share/dnstm/issues/194)) ([21f7131](https://github.com/net2share/dnstm/commit/21f7131bbce790368b68ef3d0393c0f45a921f33))
+* **vaydns:** refuse settings with which vaydns-server does not start ([#178](https://github.com/net2share/dnstm/issues/178)) ([463a5da](https://github.com/net2share/dnstm/commit/463a5dad6d8050484df1c9f38ee8eea3431c8f01))
+
 ## [0.8.1](https://github.com/net2share/dnstm/compare/v0.8.0...v0.8.1) (2026-12-25)
 
 
