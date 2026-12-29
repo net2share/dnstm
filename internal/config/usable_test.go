@@ -43,6 +43,22 @@ func TestCheckUsable(t *testing.T) {
 	}
 }
 
+func TestCheckUsableFallback(t *testing.T) {
+	for fallback, ok := range map[string]bool{
+		"":                 true,
+		"127.0.0.1:5333":   false,
+		"localhost:5333":   false,
+		"127.0.0.1:5334":   true,
+		"192.0.2.1:5333":   true,
+		"example.com:5333": true,
+	} {
+		tun := TunnelConfig{Tag: "t", Transport: TransportVayDNS, Domain: "t.example.com", Port: 5333, VayDNS: &VayDNSConfig{Fallback: fallback}}
+		if err := tun.CheckUsable(); (err == nil) != ok {
+			t.Errorf("%q: %v", fallback, err)
+		}
+	}
+}
+
 // The limits are where real vaydns v0.2.8 clients stop working.
 func TestCheckUsableVayDNSLimits(t *testing.T) {
 	const short = "t.example.com"

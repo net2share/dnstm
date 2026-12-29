@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -58,6 +59,10 @@ func (t *TunnelConfig) CheckUsable() error {
 	}
 	if t.VayDNS.KCPWindowSize == 0 && t.VayDNS.QueueSize/2 > maxKCPWindow {
 		return fmt.Errorf("vaydns.queue_size %d needs a vaydns.kcp_window_size of at most %d: the default is half the queue", t.VayDNS.QueueSize, maxKCPWindow)
+	}
+	// vaydns-server does not start with one from v0.3.0 on.
+	if host, port, err := net.SplitHostPort(t.VayDNS.Fallback); err == nil && port == strconv.Itoa(t.Port) && (host == "127.0.0.1" || host == "localhost") {
+		return fmt.Errorf("vaydns.fallback %s is the tunnel itself", t.VayDNS.Fallback)
 	}
 	if err := CheckInterval(t.VayDNS.ResolvedVayDNSIdleTimeout()); err != nil {
 		return fmt.Errorf("invalid vaydns.idle_timeout: %w", err)
