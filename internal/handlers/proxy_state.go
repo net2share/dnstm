@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/net2share/dnstm/internal/actions"
@@ -63,6 +64,27 @@ func startNeededProxy(ctx *actions.Context, cfg *config.Config, names []string) 
 	}
 	ctx.Output.Info("Starting the SOCKS proxy...")
 	return needed, startProxy()
+}
+
+// changeRoute changes the mode or the active tunnel with changeServices. Then
+// it starts the SOCKS proxy if a tunnel that runs now needs it. failed and
+// done begin the error if the change, or only the proxy, failed.
+func changeRoute(ctx *actions.Context, cfg *config.Config, failed, done string, change func() error, mustRun func() []string) error {
+	defer holdChange()()
+	if err := changeServices(ctx, change, mustRun); err != nil {
+		return fmt.Errorf("%s: %w", failed, err)
+	}
+	if s := serviceStates([]string{proxy.ServiceName})[proxy.ServiceName]; s.Active && !s.Failing {
+		return nil
+	}
+	check, err := startNeededProxy(ctx, cfg, servicesToRun(cfg))
+	if err == nil && slices.Contains(check, proxy.ServiceName) {
+		err = checkRunning([]string{proxy.ServiceName})
+	}
+	if err != nil {
+		return fmt.Errorf("%s, but the SOCKS proxy is not running: %w", done, err)
+	}
+	return nil
 }
 
 // ProxyDown reports whether a tunnel runs that carries no traffic because the

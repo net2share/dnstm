@@ -3,10 +3,13 @@ package handlers
 import (
 	"errors"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
 )
 
@@ -100,6 +103,95 @@ func TestStartNeededProxy(t *testing.T) {
 			}
 			if !slices.Equal(names, want) {
 				t.Errorf("to check: %v, want %v", names, want)
+			}
+		})
+	}
+}
+
+// Starting or restarting a tunnel also starts what its traffic needs.
+func TestStartRestAndCheck(t *testing.T) {
+	prevRouter, prevDelay, prevEnabled := startDNSRouter, healthCheckDelay, isServiceEnabled
+	t.Cleanup(func() { startDNSRouter, healthCheckDelay, isServiceEnabled = prevRouter, prevDelay, prevEnabled })
+	healthCheckDelay = 0
+	routerStarts := 0
+	startDNSRouter = func() error { routerStarts++; return errors.New("router failed") }
+	for name, tt := range map[string]struct {
+		backend, mode        string
+		proxyUp, routerUp    bool
+		routerOff            bool // disabled in systemd
+		newRoutes            bool
+		wantProxy, wantRoute int
+	}{
+		"all up":                    {"socks", "multi", true, true, false, false, 0, 0},
+		"new routes":                {"socks", "multi", true, true, false, true, 0, 1},
+		"router down":               {"socks", "multi", true, false, false, false, 0, 1},
+		"router off":                {"socks", "multi", true, false, true, false, 0, 0},
+		"router off, new routes":    {"socks", "multi", true, false, true, true, 0, 1},
+		"proxy down":                {"socks", "multi", false, true, false, false, 1, 0},
+		"proxy down, not needed":    {"ssh", "multi", false, true, false, false, 0, 0},
+		"single mode has no router": {"socks", "single", true, false, false, true, 0, 0},
+		"single mode, proxy down":   {"socks", "single", false, false, false, false, 1, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tunnel := "dnstm-on-" + tt.backend
+			active := []string{tunnel}
+			if tt.routerUp {
+				active = append(active, "dnstm-dnsrouter")
+			}
+			starts := fakeProxy(t, true, tt.proxyUp, false, active...)
+			routerStarts = 0
+			isServiceEnabled = func(name string) bool { return name == "dnstm-dnsrouter" && !tt.routerOff }
+			cfg := proxyConfig(tt.backend)
+			cfg.Route.Mode = tt.mode
+			err := startRestAndCheck(&actions.Context{Output: NewTUIOutput()}, cfg, router.NewTunnel(&cfg.Tunnels[0]), tt.newRoutes)
+			if *starts != tt.wantProxy || routerStarts != tt.wantRoute || (err != nil) != (tt.wantProxy+tt.wantRoute > 0) {
+				t.Errorf("proxy started %d times, router %d, error %v", *starts, routerStarts, err)
+			}
+			if err != nil && (tt.wantProxy > 0) != strings.Contains(err.Error(), "dnstm-socks") {
+				t.Errorf("the proxy was not checked: %v", err)
+			}
+		})
+	}
+}
+
+// After a change of the mode or the active tunnel, the proxy that it needs runs.
+func TestChangeRoute(t *testing.T) {
+	failed := errors.New("no such tunnel")
+	for name, tt := range map[string]struct {
+		backend, wantErr string
+		change           error
+		running, other   bool
+		starts           int
+	}{
+		"runs":            {backend: "socks", running: true},
+		"down":            {backend: "socks", starts: 1, wantErr: "switched, but the SOCKS proxy is not running: start failed"},
+		"not needed":      {backend: "ssh"},
+		"another program": {backend: "socks", other: true},
+		"change failed":   {backend: "socks", change: failed, wantErr: "failed: no such tunnel (previous state restored)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := proxyConfig(tt.backend)
+			cfg.Route.Mode, cfg.Route.Active = "single", "on-"+tt.backend
+			fakeSystem(t, &fakeSnapshot{}, nil, cfg)
+			starts := fakeProxy(t, true, tt.running, tt.other)
+			ctx := &actions.Context{Output: NewTUIOutput()}
+			change := func() error {
+				return changeRoute(ctx, cfg, "failed", "switched", func() error { return tt.change }, func() []string { return nil })
+			}
+			err := change()
+			if *starts != tt.starts || (err == nil) != (tt.wantErr == "") || err != nil && err.Error() != tt.wantErr {
+				t.Errorf("%d starts, error %v, want %q", *starts, err, tt.wantErr)
+			}
+			// One that is active now, but keeps crashing.
+			if name == "runs" {
+				run := 0
+				fakeStates(t, func(string) service.State {
+					run++
+					return service.State{Active: true, Restarted: true, Failing: true, Run: strconv.Itoa(run)}
+				})
+				if err := change(); err == nil || !strings.Contains(err.Error(), "switched, but") {
+					t.Errorf("a crashing proxy: %v", err)
+				}
 			}
 		})
 	}

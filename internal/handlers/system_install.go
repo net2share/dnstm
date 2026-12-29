@@ -198,7 +198,7 @@ func HandleInstall(ctx *actions.Context) error {
 	if switchTo != "" {
 		ctx.Output.Info(fmt.Sprintf("Switching to %s...", GetModeDisplayName(switchTo)))
 		if err := switchModeServices(ctx, cfg, switchTo); err != nil {
-			return failProgress(ctx, fmt.Errorf("reinstalled, but the mode switch failed: %w", err))
+			return failProgress(ctx, fmt.Errorf("reinstalled, but %w", err))
 		}
 		ctx.Output.Status(fmt.Sprintf("Switched to %s", GetModeDisplayName(switchTo)))
 	} else if redownload { // a switch restarts them itself

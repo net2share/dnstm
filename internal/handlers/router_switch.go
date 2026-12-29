@@ -68,12 +68,12 @@ func HandleRouterSwitch(ctx *actions.Context) error {
 
 	ctx.Output.Info(fmt.Sprintf("Switching to '%s'...", tunnelTag))
 
-	err = changeServices(ctx,
+	err = changeRoute(ctx, cfg, "failed to switch tunnel", fmt.Sprintf("switched to '%s'", tunnelTag),
 		func() error { return r.SwitchActiveTunnel(tunnelTag) },
 		func() []string { return withProxy(cfg, []string{router.GetServiceName(tunnelTag)}) },
 	)
 	if err != nil {
-		return failProgress(ctx, fmt.Errorf("failed to switch tunnel: %w", err))
+		return failProgress(ctx, err)
 	}
 
 	// Show success
