@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -25,14 +26,29 @@ func (c *Config) CheckUsable() error {
 		return fmt.Errorf("proxy.port must be between 0 and 65535")
 	}
 	for i := range c.Tunnels {
-		if err := c.Tunnels[i].CheckUsable(); err != nil {
+		if err := c.CheckTunnelUsable(&c.Tunnels[i]); err != nil {
 			return fmt.Errorf("tunnel '%s': %w", c.Tunnels[i].Tag, err)
 		}
 	}
 	return nil
 }
 
-// CheckUsable is Config.CheckUsable for one tunnel.
+// CheckTunnelUsable is CheckUsable for one tunnel, which need not be in c.
+func (c *Config) CheckTunnelUsable(t *TunnelConfig) error {
+	if err := t.CheckUsable(); err != nil {
+		return err
+	}
+	// In multi mode, tunnels listen on 127.0.0.1 and their port. vaydns-server
+	// from v0.3.0 on does not start with that as its fallback.
+	if c.IsMultiMode() && t.Transport == TransportVayDNS && t.VayDNS != nil {
+		if host, port, err := net.SplitHostPort(t.VayDNS.Fallback); err == nil && port == strconv.Itoa(t.Port) && (host == "127.0.0.1" || host == "localhost") {
+			return fmt.Errorf("vaydns.fallback %s is the port of the tunnel itself: change one of them", t.VayDNS.Fallback)
+		}
+	}
+	return nil
+}
+
+// CheckUsable checks what does not depend on the rest of the config.
 func (t *TunnelConfig) CheckUsable() error {
 	if len(t.Tag) > maxTagLen {
 		return fmt.Errorf("tag is longer than %d characters", maxTagLen)
@@ -89,8 +105,11 @@ func (t *TunnelConfig) checkVayDNSRoom() error {
 	const minData = 25
 	room := (253 - len(strings.TrimSuffix(t.Domain, ".")) - 1) * 63 / 64 * 5 / 8
 	id, framing := t.VayDNS.VayDNSClientIDSizeForFlag(), 1
-	if t.VayDNS.DnsttCompat {
+	switch {
+	case t.VayDNS.DnsttCompat:
 		id, framing = 8, 5
+	case t.VayDNS.AcceptsBothClientIDSizes():
+		id = oldVayDNSClientIDSize
 	}
 	most := room - framing - minData
 	switch {

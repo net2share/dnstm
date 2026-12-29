@@ -130,7 +130,7 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 		if err := cfg.CheckNewDomain(v); err != nil {
 			return err
 		}
-		return usableDomain(config.TransportType(transportType), v, config.VayDNSConfig{ClientIDSize: 1})
+		return usableDomain(config.TransportType(transportType), v, config.VayDNSConfig{})
 	})
 	if err != nil || !ok {
 		return nil, err
@@ -148,7 +148,7 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 	}
 
 	var vaydnsDnsttCompat bool
-	var vaydnsClientIDSize, vaydnsQueueSize int
+	var vaydnsQueueSize int
 	var vaydnsIdleTimeout, vaydnsKeepAlive, vaydnsRecordType string
 	var vaydnsAdv vaydnsAdvanced
 	if config.TransportType(transportType) == config.TransportVayDNS {
@@ -165,24 +165,6 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 			if !confirm || usableDomain(config.TransportVayDNS, domain, config.VayDNSConfig{DnsttCompat: true}) == nil {
 				break
 			}
-		}
-
-		// clientid_size: only if not dnstt-compat (compat forces 8-byte)
-		if !vaydnsDnsttCompat {
-			cidStr, ok, err := promptUntilValid("Client ID Size", "Client ID size in bytes (1-8). Clients must use the same", strconv.Itoa(config.NewVayDNSClientIDSize), func(v string) error {
-				if err := intBetween("Client ID size", 1, 8)(v); err != nil {
-					return err
-				}
-				size, _ := strconv.Atoi(v)
-				if usableDomain(config.TransportVayDNS, domain, config.VayDNSConfig{ClientIDSize: size}) != nil {
-					return errors.New("too large for a domain this long: enter a smaller size")
-				}
-				return nil
-			})
-			if err != nil || !ok {
-				return nil, err
-			}
-			vaydnsClientIDSize, _ = strconv.Atoi(cidStr)
 		}
 
 		// idle_timeout
@@ -242,7 +224,7 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 				if err != nil || vaydnsRecordType == "" {
 					return nil, err
 				}
-				unusable := usableDomain(config.TransportVayDNS, domain, config.VayDNSConfig{ClientIDSize: 1, RecordType: vaydnsRecordType})
+				unusable := usableDomain(config.TransportVayDNS, domain, config.VayDNSConfig{RecordType: vaydnsRecordType})
 				if unusable == nil {
 					break
 				}
@@ -258,7 +240,7 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 			}
 		}
 
-		vaydnsAdv, ok, err = promptVayDNSAdvanced(vaydnsQueueSize)
+		vaydnsAdv, ok, err = promptVayDNSAdvanced(domain, vaydnsDnsttCompat, vaydnsQueueSize)
 		if err != nil || !ok {
 			return nil, err
 		}
@@ -280,7 +262,7 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 		tunnelCfg.VayDNS = &config.VayDNSConfig{
 			MTU:           mtu,
 			DnsttCompat:   vaydnsDnsttCompat,
-			ClientIDSize:  vaydnsClientIDSize,
+			ClientIDSize:  vaydnsAdv.clientIDSize,
 			IdleTimeout:   vaydnsIdleTimeout,
 			KeepAlive:     vaydnsKeepAlive,
 			QueueSize:     vaydnsQueueSize,
@@ -415,10 +397,6 @@ func vaydnsFromFlags(ctx *actions.Context, mtu int) (*config.VayDNSConfig, error
 		return nil, fmt.Errorf("--record-type must be txt when --dnstt-compat is enabled")
 	}
 
-	if cid == 0 && !dnsttCompat {
-		cid = config.NewVayDNSClientIDSize
-	}
-
 	return &config.VayDNSConfig{
 		MTU:           mtu,
 		DnsttCompat:   dnsttCompat,
@@ -539,7 +517,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	if err := validateWithTunnel(cfg, tunnelCfg); err != nil {
 		return err
 	}
-	if err := tunnelCfg.CheckUsable(); err != nil {
+	if err := cfg.CheckTunnelUsable(tunnelCfg); err != nil {
 		return fmt.Errorf("invalid tunnel: %w", err)
 	}
 
@@ -553,6 +531,13 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 				return err
 			}
 			switchToMulti = yes
+			if yes {
+				multi := *cfg
+				multi.Route.Mode = "multi"
+				if err := multi.CheckTunnelUsable(tunnelCfg); err != nil {
+					return fmt.Errorf("invalid tunnel: %w", err)
+				}
+			}
 		} else if cfg.Route.Active != "" {
 			// Non-interactive mode: just inform the user
 			existingTunnel := cfg.Route.Active
@@ -725,7 +710,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 		if v.DnsttCompat {
 			ctx.Output.Status("Mode: dnstt-compat (8-byte client IDs)")
 		} else {
-			ctx.Output.Status(fmt.Sprintf("Client ID Size: %d bytes", v.VayDNSClientIDSizeForFlag()))
+			ctx.Output.Status("Client ID Size: " + v.ClientIDSizeText())
 		}
 		rt := v.RecordType
 		if rt == "" {
@@ -832,6 +817,7 @@ func usableDomain(transport config.TransportType, domain string, v config.VayDNS
 // vaydnsAdvanced holds the VayDNS settings the menu asks for only on
 // request. Empty or zero means vaydns-server's default.
 type vaydnsAdvanced struct {
+	clientIDSize  int
 	fallback      string
 	kcpWindowSize int
 	queueOverflow string
@@ -841,13 +827,41 @@ type vaydnsAdvanced struct {
 // promptVayDNSAdvanced asks whether to set VayDNS's advanced options, the
 // ones most servers leave at their defaults, and if so asks for each. ok is
 // false if the user cancelled.
-func promptVayDNSAdvanced(queueSize int) (adv vaydnsAdvanced, ok bool, err error) {
+func promptVayDNSAdvanced(domain string, dnsttCompat bool, queueSize int) (adv vaydnsAdvanced, ok bool, err error) {
+	options := "Client ID size, fallback address"
+	if dnsttCompat { // the size is always 8 then
+		options = "Fallback address"
+	}
 	yes, ok, err := confirmOrCancel(tui.ConfirmConfig{
 		Title:       "Advanced options?",
-		Description: "Fallback address, KCP window size, queue overflow mode and log level. The defaults suit most servers.",
+		Description: options + ", KCP window size, queue overflow mode and log level. The defaults suit most servers.",
 	})
 	if err != nil || !ok || !yes {
 		return adv, ok, err
+	}
+
+	if !dnsttCompat {
+		size, ok, err := promptUntilValid("Client ID Size",
+			"Size in bytes (1-8) that every client must use. Empty or 2: clients can use 2 or 4", "",
+			func(v string) error {
+				if v == "" {
+					return nil
+				}
+				if err := intBetween("Client ID size", 1, 8)(v); err != nil {
+					return err
+				}
+				n, _ := strconv.Atoi(v)
+				if usableDomain(config.TransportVayDNS, domain, config.VayDNSConfig{ClientIDSize: n}) != nil {
+					return errors.New("too large for a domain this long: enter a smaller size or none")
+				}
+				return nil
+			})
+		if err != nil || !ok {
+			return adv, false, err
+		}
+		if size != "" {
+			adv.clientIDSize, _ = strconv.Atoi(size)
+		}
 	}
 
 	adv.fallback, ok, err = promptUntilValid("Fallback Address",

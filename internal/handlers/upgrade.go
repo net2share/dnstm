@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -42,6 +43,63 @@ var upgradeSteps = []upgradeStep{
 	{"record the binaries older versions installed", recordOlderBinaries},
 	{"rewrite the units of Shadowsocks tunnels", rewriteShadowsocksUnits},
 	{"open port 53 for TCP", openPort53TCP},
+	{"let older VayDNS tunnels accept both client ID sizes", acceptBothClientIDSizes},
+}
+
+// clientIDSize2 is the option as units have it since v0.8.0, and before that
+// without quotes.
+var clientIDSize2 = regexp.MustCompile(`(?m)^(ExecStart=.*) "?-clientid-size"? "?2"?( |$)`)
+
+// acceptBothClientIDSizes takes the size out of the units of VayDNS tunnels
+// that have one of 2, so that clients can use 4 bytes too. vaydns-server up
+// to v0.2.9 takes 2 bytes without it, as before.
+func acceptBothClientIDSizes(out UpgradeOutput) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	units, err := dropClientIDSize2(cfg, service.GetServicePath)
+	// Those that systemd has not read since: from now, or from an earlier try
+	// that failed below. The others must not restart each time this runs again.
+	units = slices.DeleteFunc(units, func(unit string) bool {
+		need, e := service.Property(unit, "NeedDaemonReload")
+		return e == nil && need == "no"
+	})
+	if len(units) == 0 {
+		return err
+	}
+	if e := service.DaemonReload(); e != nil {
+		return errors.Join(err, e)
+	}
+	// The update of vaydns-server that follows restarts them. Without one, as
+	// after a step that failed, it is up to this one.
+	manifest, e := updater.LoadManifest()
+	if e == nil && updater.IsNewer(manifest.GetVersion(string(binary.BinaryVayDNSServer)), binary.DefaultBinaries[binary.BinaryVayDNSServer].PinnedVersion) {
+		return err
+	}
+	restarted, e := updater.RestartRunning(units, out.Status)
+	if e := errors.Join(e, checkRunning(restarted)); e != nil {
+		out.Info(e.Error())
+	}
+	return err
+}
+
+// dropClientIDSize2 edits the units, and returns those of all tunnels that
+// accept both sizes. One that fails does not keep the others from theirs.
+func dropClientIDSize2(cfg *config.Config, path func(unit string) string) (units []string, err error) {
+	var errs []error
+	for i := range cfg.Tunnels {
+		t := &cfg.Tunnels[i]
+		if t.Transport != config.TransportVayDNS || !t.VayDNS.AcceptsBothClientIDSizes() {
+			continue
+		}
+		unit := router.GetServiceName(t.Tag)
+		units = append(units, unit)
+		if err := service.EditUnit(path(unit), func(s string) string { return clientIDSize2.ReplaceAllString(s, "$1$2") }); err != nil {
+			errs = append(errs, fmt.Errorf("tunnel %s: %w", t.Tag, err))
+		}
+	}
+	return units, errors.Join(errs...)
 }
 
 var allowPort53 = network.AllowPort53 // replaced in tests

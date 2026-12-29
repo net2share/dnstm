@@ -181,7 +181,7 @@ Status:    %s
 		if v.DnsttCompat {
 			info += "Compat:    dnstt\n"
 		} else {
-			info += fmt.Sprintf("ClientID:  %d bytes\n", v.VayDNSClientIDSizeForFlag())
+			info += fmt.Sprintf("ClientID:  %s\n", v.ClientIDSizeText())
 		}
 		rt := v.RecordType
 		if rt == "" {

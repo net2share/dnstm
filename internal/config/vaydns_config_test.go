@@ -52,8 +52,10 @@ func TestVayDNSConfig_VayDNSClientIDSizeForFlag(t *testing.T) {
 		v    *VayDNSConfig
 		want int
 	}{
-		{"nil", nil, 2},
-		{"native default", &VayDNSConfig{}, 2},
+		{"nil", nil, 0},
+		{"native default", &VayDNSConfig{}, 0},
+		{"2 bytes allow 4 too", &VayDNSConfig{ClientIDSize: 2}, 0},
+		{"other size", &VayDNSConfig{ClientIDSize: 3}, 3},
 		{"native explicit", &VayDNSConfig{ClientIDSize: 4}, 4},
 		{"compat omits flag", &VayDNSConfig{DnsttCompat: true}, 0},
 		{"compat ignores clientid", &VayDNSConfig{DnsttCompat: true, ClientIDSize: 4}, 0},

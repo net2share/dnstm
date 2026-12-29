@@ -87,6 +87,8 @@ ns.example.com.  IN  A   YOUR_SERVER_IP
 t.example.com.   IN  NS  ns.example.com.
 ```
 
+Choose a short, neutral name for the tunnel, like `t` here: some networks block names that hint at a tunnel or a VPN.
+
 ### Concepts
 
 - **Backend**: Where traffic goes after decapsulation (socks, ssh, shadowsocks, custom)
@@ -218,7 +220,6 @@ Example `config.json` (certs/keys auto-generated when paths are omitted):
         "mtu": 1232,
         "idle_timeout": "10s",
         "keep_alive": "2s",
-        "clientid_size": 4,
         "queue_size": 512,
         "record_type": "txt"
       }

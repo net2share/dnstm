@@ -107,7 +107,7 @@ dnstm tunnel add -t my-tunnel \
 | `--port`, `-p`      | Local port the tunnel listens on in multi mode (assigned if omitted) |
 | `--mtu`             | DNSTT and VayDNS: MTU (512-1400, default: 1232; at least 730 with `--record-type a`) |
 | `--dnstt-compat`    | VayDNS: enable dnstt-compatible wire format                        |
-| `--clientid-size`   | VayDNS: client ID size in bytes (default: 4; see below)            |
+| `--clientid-size`   | VayDNS: client ID size in bytes (default: 2 or 4; see below)       |
 | `--idle-timeout`    | VayDNS: idle timeout duration (default: 10s, 2m with dnstt-compat) |
 | `--keepalive`       | VayDNS: keepalive interval (default: 2s, 10s with dnstt-compat)    |
 | `--fallback`        | VayDNS: UDP fallback endpoint for non-DNS packets                  |
@@ -119,9 +119,13 @@ dnstm tunnel add -t my-tunnel \
 
 An option of another transport, such as `--queue-size` with `--transport dnstt`, is an error.
 
-The longest client ID depends on the domain, since both share a DNS name: 120 bytes for `t.example.com`, less for a longer domain. dnstm refuses one that no client can use. The same goes for a KCP window over 65535, also when it comes from the default of half the queue. Clients need the same `-clientid-size`, whose default in vaydns-client is 2, and with vaydns-client's default `-max-qname-len` of 101 only about 27 bytes fit. With that default, 4 bytes fit a domain of up to 51 characters and 2 bytes one of up to 54; clients of a longer one need a higher `-max-qname-len`.
+The longest client ID depends on the domain, since both share a DNS name: 120 bytes for `t.example.com`, less for a longer domain. dnstm refuses one that no client can use. The same goes for a KCP window over 65535, also when it comes from the default of half the queue.
 
-In the menu, Tunnels → Add asks for the VayDNS settings. It asks for `--fallback`, `--kcp-window-size`, `--queue-overflow` and `--log-level` only if you answer Yes to "Advanced options?" (default No); otherwise they keep vaydns-server's defaults.
+Without `--clientid-size`, clients can use 2 or 4 bytes, and need no `-clientid-size`: vaydns-client uses 4 if that fits the domain, and before v0.3.0 always 2. The same goes for `--clientid-size 2`. With another size, every client needs the same `-clientid-size`. For a tunnel with hundreds of clients, `--clientid-size 4` is better: two clients with the same ID interrupt each other, which happens now and then with 2 bytes.
+
+With vaydns-client's default `-max-qname-len` of 101, only about 27 bytes fit, and the domain can have up to 51 characters with 4 bytes and 54 with 2. Clients of a longer one need a higher `-max-qname-len`, and many resolvers drop such long names.
+
+In the menu, Tunnels → Add asks for the VayDNS settings. It asks for `--clientid-size`, `--fallback`, `--kcp-window-size`, `--queue-overflow` and `--log-level` only if you answer Yes to "Advanced options?" (default No); otherwise they keep vaydns-server's defaults.
 
 ### Tunnel Share Flags
 
@@ -427,8 +431,7 @@ sudo dnstm tunnel add -t vaydns-custom \
   --domain t4.example.com \
   --idle-timeout 30s \
   --keepalive 5s \
-  --record-type cname \
-  --clientid-size 4
+  --record-type cname
 ```
 
 ### Switch Between Tunnels
