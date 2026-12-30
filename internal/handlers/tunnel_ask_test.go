@@ -320,6 +320,20 @@ func TestMenuDomainLimits(t *testing.T) {
 	}
 }
 
+// The cursor is on the backend that the question recommends, wherever it stands.
+func TestMenuRecommendsSocks(t *testing.T) {
+	ssh := config.BackendConfig{Tag: "ssh", Type: config.BackendSSH, Address: "127.0.0.1:22"}
+	with, without := menuConfig(), menuConfig()
+	with.Backends = append([]config.BackendConfig{ssh}, with.Backends...)
+	without.Backends = []config.BackendConfig{ssh}
+	for want, cfg := range map[string]*config.Config{config.BuiltinSocksTag: with, "ssh": without} {
+		uitest.Answer(t, choose("Transport Type", "VayDNS"), accept("Backend").Has(want), cancel("Tunnel Tag"))
+		if _, err := askTunnel(&actions.Context{Values: map[string]any{}}, cfg); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 // The first questions help somebody who has never set up a tunnel.
 func TestMenuExplainsFirstQuestions(t *testing.T) {
 	uitest.Answer(t, choose("Transport Type", "VayDNS").Shows("If unsure, choose VayDNS"), choose("Backend", "socks").Shows("If unsure, choose socks"),

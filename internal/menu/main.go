@@ -577,29 +577,10 @@ func runBackendManageMenu(tag string) error {
 
 		typeName := config.GetBackendTypeDisplayName(backend.Type)
 
-		options := []tui.MenuOption{
-			{Label: "Status", Value: "status"},
-		}
-
-		// Show Authentication option for SOCKS backends
-		if backend.Type == config.BackendSOCKS {
-			authLabel := "Authentication: Disabled"
-			if backend.HasSocksAuth() {
-				authLabel = fmt.Sprintf("Authentication: %s", backend.Socks.User)
-			}
-			options = append(options, tui.MenuOption{Label: authLabel, Value: "auth"})
-		}
-
-		// Only show Remove for non-built-in backends
-		if !backend.IsBuiltIn() {
-			options = append(options, tui.MenuOption{Label: "Remove", Value: "remove"})
-		}
-
-		options = append(options, tui.MenuOption{Label: "Back", Value: "back"})
-
+		description, options := backendPage(cfg, backend)
 		choice, err := ui.RunMenu(tui.MenuConfig{
 			Title:       fmt.Sprintf("%s (%s)", tag, typeName),
-			Description: getBackendDescription(backend),
+			Description: description,
 			Options:     options,
 			Selected:    indexOf(options, cursor),
 		})
@@ -639,15 +620,29 @@ func runBackendManageMenu(tag string) error {
 	}
 }
 
-// getBackendDescription returns a description for a backend.
-func getBackendDescription(b *config.BackendConfig) string {
+// backendPage returns the text and the entries of a backend's page.
+func backendPage(cfg *config.Config, b *config.BackendConfig) (description string, options []tui.MenuOption) {
+	description = b.Address
 	if b.Type == config.BackendShadowsocks {
-		return "SIP003 plugin mode"
+		description = "SIP003 plugin mode"
 	}
-	if b.Address != "" {
-		return b.Address
+	options = []tui.MenuOption{{Label: "Status", Value: "status"}}
+	if b.Type == config.BackendSOCKS {
+		login := "Authentication: Disabled"
+		if b.HasSocksAuth() {
+			login = "Authentication: " + b.Socks.User
+		}
+		options = append(options, tui.MenuOption{Label: login, Value: "auth"})
 	}
-	return ""
+	using := cfg.GetTunnelsUsingBackend(b.Tag)
+	switch {
+	case b.IsBuiltIn():
+	case b.Type == config.BackendReverse && len(using) > 0:
+		description += fmt.Sprintf("\nBelongs to the reverse tunnel '%s', and is removed with it.", using[0].Tag)
+	default:
+		options = append(options, tui.MenuOption{Label: "Remove", Value: "remove"})
+	}
+	return description, append(options, tui.MenuOption{Label: "Back", Value: "back"})
 }
 
 // runBackendAuthMenu shows the authentication sub-menu for a SOCKS backend.
