@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -334,6 +335,43 @@ func TestDropsResponsesAndOtherOpcodes(t *testing.T) {
 	defer b.mu.Unlock()
 	if len(b.ids) != 1 {
 		t.Errorf("backend saw %d packets, want only the query", len(b.ids))
+	}
+}
+
+// The kernel's usual buffer is too small for the bursts of many clients that
+// download at once.
+func TestReadBuffers(t *testing.T) {
+	size := func(conn *net.UDPConn) (n int) {
+		raw, err := conn.SyscallConn()
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw.Control(func(fd uintptr) { n, err = syscall.GetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_RCVBUF) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	usual, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer usual.Close()
+	if probe, err := net.ListenUDP("udp", nil); err != nil || probe.SetReadBuffer(readBuffer) != nil || size(probe) <= size(usual) {
+		t.Skip("this system does not give more than its usual buffer")
+	}
+	r := NewRouter("127.0.0.1:0", []Route{{Domain: "t.example.com", Backend: usual.LocalAddr().String()}}, "")
+	if err := r.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	if got := size(r.conn); got <= size(usual) {
+		t.Errorf("for queries: %d bytes, usual are %d", got, size(usual))
+	}
+	for _, b := range r.backends {
+		if got := size(b.conn); got <= size(usual) {
+			t.Errorf("for answers: %d bytes, usual are %d", got, size(usual))
+		}
 	}
 }
 

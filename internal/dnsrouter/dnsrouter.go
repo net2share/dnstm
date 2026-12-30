@@ -28,6 +28,12 @@ const (
 	// maxPending is the most queries awaiting a response per backend: one per
 	// transaction ID.
 	maxPending = 1 << 16
+
+	// readBuffer is what each UDP socket asks for. When many clients download
+	// at once, the answers come in bursts, and what does not fit is lost. Linux
+	// gives twice this, but at most twice net.core.rmem_max. More would make
+	// every answer late in a flood.
+	readBuffer = 512 << 10
 )
 
 // Route defines a domain suffix to backend mapping.
@@ -165,6 +171,7 @@ func (r *Router) Start() error {
 		return fmt.Errorf("failed to listen: %w", err)
 	}
 	r.conn = conn
+	conn.SetReadBuffer(readBuffer) // if that is refused, it works as before
 	// The same port, also if it was chosen above. Tunnels work without TCP,
 	// so another program that holds the port is no reason to stop.
 	tcp, err := net.Listen("tcp", net.JoinHostPort(host(r.listenAddr), strconv.Itoa(conn.LocalAddr().(*net.UDPAddr).Port)))
@@ -240,6 +247,7 @@ func dialBackend(addr string) (*backend, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to backend %s: %w", addr, err)
 	}
+	conn.SetReadBuffer(readBuffer)
 	return newBackend(addr, conn), nil
 }
 
