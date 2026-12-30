@@ -109,17 +109,24 @@ func (r *Router) switchToSingleMode() error {
 	return nil
 }
 
-// switchToMultiMode transitions from single to multi mode.
-func (r *Router) switchToMultiMode() error {
-	// Each tunnel must have a unique domain in multi mode; DNS names
-	// ignore case.
+// CheckMultiMode refuses a switch to multi mode if two tunnels have the same
+// domain. DNS names ignore case.
+func CheckMultiMode(cfg *config.Config) error {
 	domains := make(map[string]string)
-	for _, t := range r.config.Tunnels {
+	for _, t := range cfg.Tunnels {
 		key := strings.ToLower(t.Domain)
 		if existing, ok := domains[key]; ok {
-			return notApplied(fmt.Errorf("cannot switch to multi-mode: tunnels '%s' and '%s' share the same domain '%s'", existing, t.Tag, t.Domain))
+			return fmt.Errorf("cannot switch to multi-mode: tunnels '%s' and '%s' share the same domain '%s'", existing, t.Tag, t.Domain)
 		}
 		domains[key] = t.Tag
+	}
+	return nil
+}
+
+// switchToMultiMode transitions from single to multi mode.
+func (r *Router) switchToMultiMode() error {
+	if err := CheckMultiMode(r.config); err != nil {
+		return notApplied(err)
 	}
 
 	units := make([]*pendingUnit, 0, len(r.config.Tunnels))

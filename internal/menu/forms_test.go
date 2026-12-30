@@ -230,6 +230,21 @@ func TestModeQuestion(t *testing.T) {
 	}
 }
 
+// A switch to multi mode that cannot work is refused before the question.
+func TestModeSharedDomain(t *testing.T) {
+	ctx := testContext("")
+	ctx.Config.Route = config.RouteConfig{Mode: "single", Active: "over-web"}
+	ctx.Config.Tunnels[0].Domain = "B.example.com"
+	uitest.Answer(t, choose("Operating Mode", "Multi"))
+	action := actions.Get(actions.ActionRouterMode)
+	if err := collectInputs(ctx, action); err != nil {
+		t.Fatal(err)
+	}
+	if err := handleConfirmation(ctx, action, ""); err == nil || !strings.Contains(err.Error(), "'over-ssh' and 'over-web' share the same domain") {
+		t.Errorf("got %v", err)
+	}
+}
+
 // Turning off the login asks first, and No leaves it on.
 func TestLoginOffQuestion(t *testing.T) {
 	action := actions.Get(actions.ActionBackendAuth)
