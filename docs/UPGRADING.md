@@ -20,7 +20,7 @@ VayDNS tunnels:
 
 dnstm now also answers DNS queries over TCP, in single mode only with a VayDNS tunnel, because some resolvers need that to find the server again after a short interruption. The upgrade opens TCP port 53 in the server's firewall, also if v0.8.1 left it closed or you closed it. If your hosting provider has a firewall of its own, allow TCP port 53 there too. Tunnels work without it.
 
-In multi mode, the server now answers queries for unknown domains, and for those of stopped tunnels, with "refused". Before, it ignored them, and some resolvers then did not ask again for minutes when the tunnel was back. So somebody who scans for DNS servers can find yours more easily.
+In multi mode, the server now answers queries for unknown domains, and for tunnels that are stopped or down, with "refused". Before, it ignored them, and some resolvers then did not ask again for minutes when the tunnel was back. So somebody who scans for DNS servers can find yours more easily.
 
 ### Back to an older version
 

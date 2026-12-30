@@ -108,6 +108,10 @@ type backend struct {
 
 	tcpAfter atomic.Int64 // try TCP again then, since the router's epoch
 
+	closedSince atomic.Int64 // when a query first came back since the tunnel last answered, since the router's epoch; 0 if none did
+	returnedMu  sync.Mutex
+	returned    []byte // holds a query that came back
+
 	mu         sync.Mutex
 	slots      []pendingQuery // indexed by the transaction ID the router assigned
 	free       []uint16       // FIFO ring of free IDs
@@ -257,6 +261,7 @@ func dialBackend(addr string) (*backend, error) {
 		return nil, fmt.Errorf("failed to connect to backend %s: %w", addr, err)
 	}
 	conn.SetReadBuffer(readBuffer)
+	keepReturned(conn)
 	return newBackend(addr, conn), nil
 }
 
@@ -344,7 +349,13 @@ func (r *Router) ask(b *backend, packet []byte, pq pendingQuery) {
 		r.logs.Printf("full "+b.addr, "[dnsrouter] %s: %d queries pending; dropping the oldest", b.addr, maxPending)
 	}
 	binary.BigEndian.PutUint16(packet, id)
-	if _, err := b.conn.Write(packet); err != nil {
+	_, err := b.conn.Write(packet)
+	for tries := 0; err != nil && tries < 3 && !r.stopping(); tries++ {
+		// It is about an earlier query, and this one was not sent.
+		r.refuseReturned(b)
+		_, err = b.conn.Write(packet)
+	}
+	if err != nil {
 		b.take(id, pq.question)
 		if r.stopping() {
 			return
@@ -377,6 +388,7 @@ func (r *Router) readResponses(b *backend) {
 				return
 			}
 			// ECONNREFUSED while the tunnel is down or restarting.
+			r.refuseReturned(b)
 			r.logs.Printf("recv "+b.addr, "[dnsrouter] Backend %s: %v", b.addr, err)
 			continue
 		}
@@ -389,6 +401,7 @@ func (r *Router) readResponses(b *backend) {
 		if !ok {
 			continue // expired, unknown, or a late answer to a reused ID
 		}
+		b.closedSince.Store(0)
 		binary.BigEndian.PutUint16(buf, pq.id)
 		if pq.stream != nil {
 			r.answer(pq.stream, append(binary.BigEndian.AppendUint16(make([]byte, 0, 2+n), uint16(n)), buf[:n]...))
