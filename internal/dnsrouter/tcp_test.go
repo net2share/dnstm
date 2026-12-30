@@ -219,41 +219,70 @@ func TestTCPTunnelRestart(t *testing.T) {
 }
 
 // One stranger can open many connections and ask for every tunnel on each. Then
-// the router does not connect to the tunnels without end, and still answers.
+// the router closes theirs, and not those of other resolvers.
 func TestUpstreamLimit(t *testing.T) {
 	udp, tcp := startBoth(t)
-	r := NewRouter("127.0.0.1:0", []Route{{Domain: "t.example.com", Backend: udp.addr(), TCP: true}}, "")
-	r.maxUpstreams = 2
-	if err := r.Start(); err != nil {
-		t.Fatal(err)
+	r := startRouter(t, []Route{{Domain: "t.example.com", Backend: udp.addr(), TCP: true}}, func(r *Router) { r.maxUpstreams = 4 })
+	b := r.backends[udp.addr()]
+	add := func(from string) *stream {
+		s := addTestStream(t, r, from, 1, 1)
+		if !r.passOn(s, b, framed(query(1, "a.t.example.com"))) {
+			t.Fatal("the tunnel was not asked over TCP")
+		}
+		return s
 	}
-	t.Cleanup(func() { r.Stop() })
-	var c []net.Conn
-	for i, want := range []string{"tcp", "tcp", "udp", "udp"} {
-		c = append(c, tcpClient(t, r))
-		if got := askTCP(t, c[i], query(1, "a.t.example.com")); !strings.HasSuffix(string(got), want) {
-			t.Errorf("connection %d: got %q, want an answer over %s", i, got, want)
+	open := func(s *stream) bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return !s.closed
+	}
+	other := add("192.0.2.2/32")
+	var stranger []*stream
+	for range 20 {
+		stranger = append(stranger, add("192.0.2.1/32"))
+		waitFor(t, "at most 4 connections to the tunnel", func() bool { return r.upstreams.Load() <= 4 })
+	}
+	late := add("192.0.2.3/32")
+	waitFor(t, "at most 4 connections to the tunnel", func() bool { return r.upstreams.Load() <= 4 })
+	if !open(other) || !open(late) {
+		t.Error("a resolver with one connection lost it")
+	}
+	left := 0
+	for _, s := range stranger {
+		if open(s) {
+			left++
 		}
 	}
-	if n := tcp.conns.Load(); n != 2 || r.upstreams.Load() != 2 {
-		t.Errorf("the tunnel saw %d connections, counted are %d, want 2", n, r.upstreams.Load())
+	if left != 2 {
+		t.Errorf("the stranger has %d connections, want 2", left)
 	}
-	// Those that end make room, also if a tunnel does not accept any.
-	c[0].Close()
-	waitFor(t, "room", func() bool { return r.upstreams.Load() == 1 })
-	if got := askTCP(t, c[2], query(1, "a.t.example.com")); !strings.HasSuffix(string(got), "tcp") {
-		t.Errorf("got %q, want an answer over tcp", got)
+	for _, s := range append(stranger, other, late) {
+		r.dropStream(s)
 	}
+	waitFor(t, "the end of all", func() bool { return r.upstreams.Load() == 0 && tcp.open.Load() == 0 })
+}
+
+// The count of connections to tunnels stays right also if a resolver's
+// connection ends while the tunnel is being connected, or if that fails.
+func TestUpstreamCount(t *testing.T) {
+	udp, tcp := startBoth(t)
+	r := startRouter(t, []Route{{Domain: "t.example.com", Backend: udp.addr(), TCP: true}})
+	b := r.backends[udp.addr()]
+	q := framed(query(1, "a.t.example.com"))
+	for i := range 200 {
+		s := addTestStream(t, r, "192.0.2.1/32", 1, 1)
+		if i%2 == 0 {
+			r.dropStream(s)
+		} else {
+			go r.dropStream(s)
+		}
+		r.passOn(s, b, q)
+	}
+	waitFor(t, "the end of all", func() bool { return r.upstreams.Load() == 0 && tcp.open.Load() == 0 })
 	tcp.ln.Close()
-	c[1].Close()
-	waitFor(t, "room", func() bool { return r.upstreams.Load() == 1 })
-	for range 3 {
-		if got := askTCP(t, c[3], query(1, "a.t.example.com")); !strings.HasSuffix(string(got), "udp") {
-			t.Errorf("got %q, want an answer over udp", got)
-		}
+	if r.passOn(addTestStream(t, r, "192.0.2.1/32", 1, 1), b, q) || r.upstreams.Load() != 0 {
+		t.Errorf("a tunnel without TCP: %d counted", r.upstreams.Load())
 	}
-	c[2].Close()
-	waitFor(t, "the end of all", func() bool { return r.upstreams.Load() == 0 })
 }
 
 func upstreams(r *Router) (n int) {
@@ -456,7 +485,7 @@ func TestStopClosesStreams(t *testing.T) {
 func addTestStream(t *testing.T, r *Router, from string, accepted, lastQuery time.Duration) *stream {
 	t.Helper()
 	conn, _ := net.Pipe()
-	s := &stream{conn: conn, from: netip.MustParsePrefix(from), accepted: accepted, answers: make(chan []byte, 1), done: make(chan struct{})}
+	s := &stream{conn: conn, from: netip.MustParsePrefix(from), accepted: accepted, answers: make(chan []byte, 1), done: make(chan struct{}), upstreams: make(map[*backend]net.Conn)}
 	s.lastQuery.Store(int64(lastQuery))
 	if !r.addStream(s) {
 		t.Fatal("not added")
