@@ -190,7 +190,7 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 			{Label: "A", Value: "a"},
 			{Label: "AAAA", Value: "aaaa"},
 		}
-		about := "The type that share links give to clients. With A, AAAA and NS, the server answers only this one, otherwise all"
+		about := "The type that share links give to clients. With A, the server answers only this one, otherwise all"
 		for {
 			vaydnsRecordType, err = ui.RunMenu(tui.MenuConfig{
 				Title:       "DNS Record Type",

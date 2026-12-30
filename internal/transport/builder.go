@@ -380,10 +380,11 @@ func planVayDNS(tunnel *config.TunnelConfig, backend *config.BackendConfig, targ
 	}
 	switch rt := tunnel.VayDNS.RecordType; rt {
 	case "", "txt":
-	case "a", "aaaa", "ns":
+	case "a":
 		// The flag is deprecated and goes away with VayDNS 0.5, but without
-		// it, clients with a and ns take a second longer to connect, and a
-		// does not work behind every resolver.
+		// it, clients take a second longer to connect, and those behind a
+		// strict Unbound need another option. ns is slower without it too, but
+		// works behind BIND only then.
 		args = append(args, "-record-type", rt)
 	default:
 		// Since v0.4.0, the server answers every type without the flag. An

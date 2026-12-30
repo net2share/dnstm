@@ -125,7 +125,7 @@ Each tunnel stores its cryptographic material in `/etc/dnstm/tunnels/<tag>/`:
 
 - `server.key`, `server.pub` (same format as DNSTT)
 - Public key for client verification
-- Supports dnstt-compatible wire format for backward compatibility
+- Supports dnstt-compatible wire format for backward compatibility (deprecated, goes away with VayDNS 0.5)
 
 ## Directory Structure
 

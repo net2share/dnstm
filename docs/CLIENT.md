@@ -246,7 +246,7 @@ curl -x socks5h://127.0.0.1:1080 https://httpbin.org/ip
 
 With the record types `a` and `aaaa`, clients need `vaydns-client` v0.3.0 or later.
 
-A client can use another record type than its tunnel, for example if a network blocks one, unless the tunnel has `a`, `aaaa` or `ns`, or is in dnstt-compat mode: then the server answers only one type. For clients with `a`, the tunnel's MTU must be at least 730.
+A client can use another record type than its tunnel, for example if a network blocks one. For clients with `a`, the tunnel's MTU must be at least 730. The server answers only the type of the tunnel if that is `a`, in dnstt-compat mode, and for tunnels with another type than `txt` from before v0.9.0, until the next `config load` or change of the mode.
 
 `dnstm tunnel share -t <tag> --readable` prints a tunnel's values as URL parameters. For an SSH backend it also needs the user and a password or key.
 
@@ -275,7 +275,7 @@ scp root@server:/etc/dnstm/tunnels/<tag>/server.pub ./
 vaydns-client -udp 8.8.8.8:53 -pubkey-file server.pub -domain DOMAIN -listen 127.0.0.1:1080
 ```
 
-When connecting to a VayDNS tunnel with dnstt-compat mode enabled, you can use either `vaydns-client` with `-dnstt-compat` or the standard `dnstt-client`:
+When connecting to a VayDNS tunnel with dnstt-compat mode enabled, which is [deprecated](CONFIGURATION.md#deprecated-vaydns-settings), you can use either `vaydns-client` with `-dnstt-compat` or the standard `dnstt-client`:
 
 ```bash
 # Using vaydns-client in compat mode

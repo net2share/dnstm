@@ -115,7 +115,7 @@ dnstm tunnel add -t my-tunnel \
 | `--kcp-window-size` | VayDNS: KCP window size (max 65535, default: queue_size/2)         |
 | `--queue-overflow`  | VayDNS: queue overflow strategy (`drop` or `block`)                |
 | `--log-level`       | VayDNS: server log level (debug, info, warning, error)             |
-| `--record-type`     | VayDNS: DNS record type that share links give to clients (txt, cname, a, aaaa, mx, ns, srv). With `a`, `aaaa` and `ns`, the server answers only this one, otherwise all |
+| `--record-type`     | VayDNS: DNS record type that share links give to clients (txt, cname, a, aaaa, mx, ns, srv). With `a`, the server answers only this one, otherwise all |
 
 An option of another transport, such as `--queue-size` with `--transport dnstt`, is an error.
 

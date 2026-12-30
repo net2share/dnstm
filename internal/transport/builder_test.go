@@ -229,8 +229,9 @@ func TestPlanVayDNSRecordType(t *testing.T) {
 		{"0.4.0", "cname", false},
 		{"0.10.0", "srv", false},
 		{"0.4.0", "a", true},
-		{"0.4.0", "aaaa", true},
-		{"0.4.0", "ns", true},
+		{"0.4.0", "aaaa", false},
+		{"0.4.0", "ns", false},
+		{"0.3.0", "ns", true},
 		{"dev", "cname", true},
 	} {
 		if err := os.WriteFile(path, []byte("#!/bin/sh\n[ \"$1\" = -v ] && echo "+tt.version+"\n"), 0755); err != nil {

@@ -439,7 +439,7 @@ func init() {
 				Name:        "record-type",
 				Label:       "VayDNS record type (txt, cname, a, aaaa, mx, ns, srv)",
 				Type:        InputTypeText,
-				Description: "VayDNS: DNS record type that share links give to clients (txt, cname, a, aaaa, mx, ns, srv). With a, aaaa and ns, the server answers only this one, otherwise all. Default: txt. Cannot use non-txt with --dnstt-compat",
+				Description: "VayDNS: DNS record type that share links give to clients (txt, cname, a, aaaa, mx, ns, srv). With a, the server answers only this one, otherwise all. Default: txt. Cannot use non-txt with --dnstt-compat",
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.IsInteractive && config.TransportType(ctx.GetString("transport")) == config.TransportVayDNS
 				},
