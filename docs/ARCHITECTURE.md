@@ -88,7 +88,7 @@ In single mode, the active tunnel binds the port itself, so it is up to that tun
 
 ### Tunnel Services (`dnstm-<tag>`)
 
-Individual systemd services for each configured tunnel. In multi mode each listens on 127.0.0.1 at its own port (assigned from 5310 up); in single mode only the active tunnel runs, on port 53 of the external address. A running tunnel is enabled, so it comes back at boot; a stopped one is disabled.
+Individual systemd services for each configured tunnel. In multi mode each listens on 127.0.0.1 at its own port (assigned from 5310 up); in single mode only the active tunnel runs, on port 53 of the external address. A running tunnel is enabled, so it comes back at boot; a stopped one is disabled. If you replace a unit with a link to a file of your own, stopping and starting the tunnel keeps the link. `config load`, a change of the mode and `router switch` write dnstm's own unit in its place; your file stays as it is.
 
 ### SOCKS Proxy (`dnstm-socks`)
 

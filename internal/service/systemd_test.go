@@ -27,18 +27,126 @@ func TestWriteUnit(t *testing.T) {
 		}
 	}
 	// A masked unit stays masked.
+	relative, err := filepath.Rel(dir, os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
 	masked := filepath.Join(dir, "b.service")
-	if err := os.Symlink(os.DevNull, masked); err != nil {
+	for _, mask := range []string{relative, os.DevNull} {
+		os.Remove(masked)
+		if err := os.Symlink(mask, masked); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeUnit(masked, []byte("x")); err != nil {
+			t.Fatal(err)
+		}
+		if target, err := os.Readlink(masked); err != nil || target != mask {
+			t.Errorf("the mask %s is gone: %q, %v", mask, target, err)
+		}
+	}
+	// The admin's own file stays as it is.
+	own, linked := filepath.Join(t.TempDir(), "own.service"), filepath.Join(dir, "c.service")
+	if err := os.WriteFile(own, []byte("own"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeUnit(masked, []byte("x")); err != nil {
+	if err := os.Symlink(own, linked); err != nil {
 		t.Fatal(err)
 	}
-	if target, err := os.Readlink(masked); err != nil || target != os.DevNull {
-		t.Errorf("the mask is gone: %q, %v", target, err)
+	if err := writeUnit(linked, []byte("x")); err != nil {
+		t.Fatal(err)
 	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 2 {
+	if got, _ := os.ReadFile(own); string(got) != "own" {
+		t.Errorf("the admin's file has %q", got)
+	}
+	if got, _ := os.ReadFile(linked); string(got) != "x" {
+		t.Errorf("the unit has %q", got)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 3 {
 		t.Errorf("left behind: %v", entries)
+	}
+}
+
+// fakeSystemctl logs its calls and, like systemctl, deletes a unit that is a
+// link when it disables it, unless the unit is masked.
+func fakeSystemctl(t *testing.T, enabledState string) (calls func() string) {
+	t.Helper()
+	bin, dir := t.TempDir(), t.TempDir()
+	log := filepath.Join(bin, "calls")
+	script := `#!/bin/sh
+echo "$*" >> '` + log + `'
+unit="` + dir + `/$2.service"
+case "$1" in
+disable) [ -L "$unit" ] && [ ! -c "$unit" ] && mv "$unit" '` + bin + `/deleted';;
+is-enabled) echo ` + enabledState + `;;
+esac
+exit 0
+`
+	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	prev := UnitDir
+	t.Cleanup(func() { UnitDir = prev })
+	UnitDir = dir
+	return func() string {
+		data, _ := os.ReadFile(log)
+		return strings.ReplaceAll(strings.TrimSpace(string(data)), "\n", ", ")
+	}
+}
+
+// Disabling a service keeps a link that the admin put in place of its unit.
+func TestDisableServiceKeepsLinks(t *testing.T) {
+	elsewhere := filepath.Join(t.TempDir(), "own.service")
+	if err := os.WriteFile(elsewhere, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	for name, tt := range map[string]struct{ link, calls string }{
+		"a file":  {"", "disable dnstm-a"},
+		"a link":  {elsewhere, "disable dnstm-a, daemon-reload"},
+		"masked":  {os.DevNull, "disable dnstm-a"},
+		"missing": {"none", "disable dnstm-a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := fakeSystemctl(t, "enabled")
+			path := GetServicePath("dnstm-a")
+			var err error
+			switch tt.link {
+			case "none":
+			case "":
+				err = os.WriteFile(path, nil, 0644)
+			default:
+				err = os.Symlink(tt.link, path)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := DisableService("dnstm-a"); err != nil || calls() != tt.calls {
+				t.Errorf("%v, called %q, want %q", err, calls(), tt.calls)
+			}
+			if target, err := os.Readlink(path); tt.link != "none" && target != tt.link {
+				t.Errorf("the link is now %q, %v, want %q", target, err, tt.link)
+			}
+		})
+	}
+}
+
+// systemctl calls a link to a file with another name an alias, whether it
+// starts at boot or not.
+func TestAliasEnabled(t *testing.T) {
+	fakeSystemctl(t, "alias")
+	const failed = "Names=dnstm-a.service\nActiveState=failed\nUnitFileState=alias"
+	if IsServiceEnabled("dnstm-a") || parseStates(failed, 0)["dnstm-a"].Failing {
+		t.Error("enabled without a link in multi-user.target.wants")
+	}
+	wants := filepath.Join(UnitDir, "multi-user.target.wants")
+	if err := os.Mkdir(wants, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/srv/own.service", filepath.Join(wants, "dnstm-a.service")); err != nil {
+		t.Fatal(err)
+	}
+	if !IsServiceEnabled("dnstm-a") || !parseStates(failed, 0)["dnstm-a"].Failing {
+		t.Error("not enabled with a link in multi-user.target.wants")
 	}
 }
 
