@@ -24,7 +24,8 @@ import (
 const Spare = 16
 
 var (
-	errNoAnswer = errors.New("no answer from the other server")
+	// ErrNoAnswer is also the state before the first answer could come.
+	ErrNoAnswer = errors.New("no answer from the other server")
 	errRefused  = errors.New("the other server refuses this one: the secret is wrong")
 )
 
@@ -189,7 +190,7 @@ func (o *Opener) keep(ctx, stop context.Context, dial func(context.Context) (net
 	newSession()
 	opening, idle, used := 0, 0, 0
 	broken := false        // whether a stream has failed since one was accepted
-	problem := errNoAnswer // nil while the tunnel works
+	problem := ErrNoAnswer // nil while the tunnel works
 	changed(problem)
 	pause := time.Duration(0)
 	var resume, leave <-chan time.Time
@@ -253,7 +254,7 @@ func (o *Opener) keep(ctx, stop context.Context, dial func(context.Context) (net
 					return stop.Err()
 				}
 			case broken && problem == nil && idle+used == 0:
-				problem = errNoAnswer
+				problem = ErrNoAnswer
 				changed(problem)
 				newSession() // ends the streams that are still being opened
 			}
@@ -268,7 +269,7 @@ func (o *Opener) keep(ctx, stop context.Context, dial func(context.Context) (net
 				last = waiting
 			}
 			if !waiting.IsZero() && time.Since(last) >= patience {
-				return errNoAnswer
+				return ErrNoAnswer
 			}
 		case <-stopped:
 			if problem != nil {
@@ -371,11 +372,11 @@ func (o *Opener) hello(s *stream, first bool) error {
 	}
 	hello := append([]byte{version, kind}, o.Secret...)
 	if _, err := s.Write(binary.BigEndian.AppendUint64(hello, o.number)); err != nil {
-		return errNoAnswer
+		return ErrNoAnswer
 	}
 	switch answer, err := s.readByte(); {
 	case err != nil:
-		return errNoAnswer
+		return ErrNoAnswer
 	case answer != version:
 		return errRefused
 	}

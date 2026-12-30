@@ -90,6 +90,10 @@ func TestValidateReverse(t *testing.T) {
 			c.Tunnels[0].VayDNS = &VayDNSConfig{DnsttCompat: true}
 		}, "dnstt_compat cannot be set"},
 
+		{"too many keepalives inside", func(c *Config, _ *BackendConfig, _ *ExitConfig) {
+			c.Tunnels[0].VayDNS = &VayDNSConfig{KeepAlive: "100ms"}
+		}, "vaydns.keep_alive must be at least 500ms"},
+
 		{"no tag", func(_ *Config, _ *BackendConfig, e *ExitConfig) { e.Tag = "" }, "exits[0]: tag is required"},
 		{"bad tag", func(_ *Config, _ *BackendConfig, e *ExitConfig) { e.Tag = "a/b" }, "tag must start with a letter"},
 		{"same tag", func(c *Config, _ *BackendConfig, e *ExitConfig) { c.Exits = append(c.Exits, *e) }, "duplicate exit tag"},

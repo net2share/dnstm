@@ -258,7 +258,8 @@ func TestServe(t *testing.T) {
 	waitState(t, "way-out", func(s *State) bool { return len(s.Servers) == 0 })
 	// The log has every change of the state.
 	stopOutside = serve(t, cfg, "home")
-	waitState(t, "way-out", func(s *State) bool { return len(s.Servers) == 1 })
+	in = waitState(t, "way-out", func(s *State) bool { return len(s.Servers) == 1 })
+	waitState(t, "home", func(s *State) bool { return s.Problem == "" && s.Number == in.Servers[0].Number })
 	stopOutside()
 	waitState(t, "way-out", func(s *State) bool { return len(s.Servers) == 0 })
 	for text, want := range map[string]int{"servers connected: 1, in use: ": 2, "no server is connected": 2, "the tunnel works, through 192.0.2.1": 2} {
@@ -270,6 +271,24 @@ func TestServe(t *testing.T) {
 	if c, err := net.Dial("tcp", b.Reverse.Proxy); err == nil {
 		c.Close()
 		t.Error("the proxy still listens")
+	}
+}
+
+// A change of the server in use is one of the state, so it is always logged.
+func TestLogs(t *testing.T) {
+	var logged syncBuffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+	logf := newLogf()
+	for i := range 3 {
+		logf(reverse.LogMain, "main %d.", i)
+		logf(change, "change %d.", i)
+		logf("other", "other %d.", i)
+	}
+	for text, want := range map[string]int{"[reverse] main ": 3, "[reverse] change ": 3, "[reverse] other ": 1} {
+		if n := strings.Count(logged.String(), text); n != want {
+			t.Errorf("%q is %d times in the log, want %d", text, n, want)
+		}
 	}
 }
 

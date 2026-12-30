@@ -81,7 +81,7 @@ func (l *Logger) printLatest() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.latest != "" {
-		l.print(fmt.Sprintf("%s (after %d changes in short time)", l.latest, l.changes))
+		l.print(fmt.Sprintf("%s (after %d changes in a short time)", l.latest, l.changes))
 		l.latest = ""
 	}
 }

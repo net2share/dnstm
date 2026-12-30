@@ -174,7 +174,7 @@ func ask(t *testing.T, c net.Conn, host string) byte {
 
 func TestKeepsSpareStreams(t *testing.T) {
 	testOpener(t, func(t *testing.T, o *openerTest) {
-		o.want(errNoAnswer, 1)
+		o.want(ErrNoAnswer, 1)
 		s := o.up()
 		o.want(nil, 1)
 		for range 2 {
@@ -352,7 +352,7 @@ func TestTriesAgainWithOneStream(t *testing.T) {
 		}
 		o.want(nil, 2)
 		s[0].Close()
-		o.want(errNoAnswer, 1)
+		o.want(ErrNoAnswer, 1)
 		if !closed(o.next(1, helloMore)[0]) {
 			t.Error("a stream of the old session is still open")
 		}
@@ -362,7 +362,7 @@ func TestTriesAgainWithOneStream(t *testing.T) {
 			time.Sleep(time.Millisecond)
 			o.next(1, helloFirst)[0].Close()
 		}
-		o.want(errNoAnswer, 0)
+		o.want(ErrNoAnswer, 0)
 		time.Sleep(retryMax) // not longer
 		s = o.up()
 		o.want(nil, 1)
@@ -376,12 +376,12 @@ func TestGivesUp(t *testing.T) {
 	testOpener(t, func(t *testing.T, o *openerTest) {
 		time.Sleep(patience - 2*time.Second)
 		o.next(1, helloFirst)
-		o.want(errNoAnswer, 1)
+		o.want(ErrNoAnswer, 1)
 		if len(o.ended) > 0 {
 			t.Error("too early")
 		}
 		time.Sleep(3 * time.Second)
-		o.isOver(errNoAnswer)
+		o.isOver(ErrNoAnswer)
 	})
 	// The tunnel stands still, although all streams look alive.
 	testOpener(t, func(t *testing.T, o *openerTest) {
@@ -400,7 +400,7 @@ func TestGivesUp(t *testing.T) {
 			t.Error("too early")
 		}
 		time.Sleep(3 * time.Second)
-		o.isOver(errNoAnswer)
+		o.isOver(ErrNoAnswer)
 	})
 	// Another resolver cannot help against a wrong secret.
 	testOpener(t, func(t *testing.T, o *openerTest) {

@@ -14,9 +14,9 @@ import (
 )
 
 // FakeServer puts temporary files in place of the config, the units and the
-// lock, the user of this test in place of dnstm's, and a script in place of the programs that dnstm calls. It answers as
-// systemctl does while the services in active run, and fails to start or stop
-// those in broken. Services in the environment variable DNSTM_TEST_ENABLED are
+// lock, the user of this test in place of dnstm's, and a script in place of the
+// programs that dnstm calls. It answers as systemctl does while the services in
+// active run, and fails to start or stop those in broken. Services in the environment variable DNSTM_TEST_ENABLED are
 // enabled. calls returns what it was asked to change.
 func FakeServer(t *testing.T, active, broken []string) (calls func() []string) {
 	t.Helper()

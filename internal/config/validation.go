@@ -178,6 +178,12 @@ func (c *Config) validateTunnels() error {
 		if err := CheckTransportBackend(t.Transport, backend.Type); err != nil {
 			return fmt.Errorf("tunnel '%s': %w", t.Tag, err)
 		}
+		if backend.Type == BackendReverse && t.VayDNS != nil {
+			// Its link has the same value, which 'reverse join' would refuse.
+			if k, err := time.ParseDuration(t.VayDNS.ResolvedVayDNSKeepAlive()); err == nil && k < minExitKeepAlive {
+				return fmt.Errorf("tunnel '%s': vaydns.keep_alive must be at least %s with a reverse backend", t.Tag, minExitKeepAlive)
+			}
+		}
 		if backend.Type == BackendReverse && t.VayDNS != nil && t.VayDNS.DnsttCompat {
 			return fmt.Errorf("tunnel '%s': vaydns.dnstt_compat cannot be set with a reverse backend", t.Tag)
 		}

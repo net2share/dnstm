@@ -2,6 +2,7 @@ package reversesvc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -19,15 +20,7 @@ func Serve(ctx context.Context, cfg *config.Config, tag string) error {
 	if err := cfg.CheckReverse(tag); err != nil {
 		return err
 	}
-	logs := &ratelog.Logger{}
-	logf := func(kind, format string, args ...any) {
-		format = "[reverse] " + format
-		if kind == change || kind == reverse.LogMain {
-			logs.Change(format, args...)
-		} else {
-			logs.Printf(kind, format, args...)
-		}
-	}
+	logf := newLogf()
 	save := func(s *State) {
 		if err := s.write(tag); err != nil {
 			logf("state", "cannot save the state for 'reverse status': %v", err)
@@ -40,6 +33,20 @@ func Serve(ctx context.Context, cfg *config.Config, tag string) error {
 }
 
 type logFunc = func(kind, format string, args ...any)
+
+// newLogf returns a function that limits most messages, but not those about
+// changes of the state.
+func newLogf() logFunc {
+	logs := &ratelog.Logger{}
+	return func(kind, format string, args ...any) {
+		format = "[reverse] " + format
+		if kind == change || kind == reverse.LogMain {
+			logs.Change(format, args...)
+		} else {
+			logs.Printf(kind, format, args...)
+		}
+	}
+}
 
 // change is the kind of message for a change of what 'reverse status' shows.
 const change = "change"
@@ -93,16 +100,26 @@ func serveOutside(ctx context.Context, e *config.ExitConfig, logf logFunc, save 
 	}
 	o.Logf = logf
 	state := &State{Since: time.Now(), Problem: "starting"}
+	last := ""
+	say := func(text string) {
+		if text != last {
+			logf(change, "%s", text)
+		}
+		last = text
+	}
 	o.Changed = func(resolver string, problem error) {
 		text := ""
 		state.First = problem != nil && state.Resolver == ""
 		if problem != nil {
 			text = problem.Error()
-			if !state.First {
-				logf(change, "through %s: %s", resolver, text)
-			}
-		} else {
-			logf(change, "the tunnel works, through %s", resolver)
+		}
+		switch {
+		case problem == nil:
+			say("the tunnel works, through " + resolver)
+		case resolver != state.Resolver && errors.Is(problem, reverse.ErrNoAnswer):
+			say("trying " + resolver)
+		default:
+			say("through " + resolver + ": " + text)
 		}
 		if (text == "") != (state.Problem == "") {
 			state.Since = time.Now()

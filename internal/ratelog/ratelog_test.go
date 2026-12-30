@@ -44,7 +44,7 @@ func TestChange(t *testing.T) {
 		}
 		time.Sleep(DefaultInterval)
 		synctest.Wait()
-		if lines := since(); !slices.Equal(lines, []string{"many 999 (after 1020 changes in short time)"}) {
+		if lines := since(); !slices.Equal(lines, []string{"many 999 (after 1020 changes in a short time)"}) {
 			t.Errorf("the last: %q", lines)
 		}
 		l.Change("later")
