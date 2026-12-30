@@ -139,9 +139,6 @@ sudo dnstm tunnel add -t slip-ss --transport slipstream --backend my-ss --domain
 # Add vaydns + socks tunnel
 sudo dnstm tunnel add -t vaydns-socks --transport vaydns --backend socks --domain t4.example.com
 
-# Add vaydns tunnel with dnstt-compatible wire format
-sudo dnstm tunnel add -t vaydns-compat --transport vaydns --backend socks --domain t5.example.com --dnstt-compat
-
 # Add slipstream + custom backend (e.g., MTProto proxy)
 sudo dnstm backend add -t mtproto --type custom --address 127.0.0.1:8443
 sudo dnstm tunnel add -t slip-mtproto --transport slipstream --backend mtproto --domain t6.example.com
@@ -223,17 +220,6 @@ Example `config.json` (certs/keys auto-generated when paths are omitted):
         "keep_alive": "2s",
         "queue_size": 512,
         "record_type": "txt"
-      }
-    },
-    {
-      "tag": "vaydns-compat",
-      "transport": "vaydns",
-      "backend": "ssh",
-      "domain": "t5.example.com",
-      "port": 5314,
-      "vaydns": {
-        "dnstt_compat": true,
-        "mtu": 1232
       }
     },
     {

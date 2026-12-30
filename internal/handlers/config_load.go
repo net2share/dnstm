@@ -103,6 +103,7 @@ func HandleConfigLoad(ctx *actions.Context) error {
 		return err
 	}
 	ctx.Output.Status("Configuration validated")
+	warnDeprecated(ctx, newCfg)
 
 	if len(newCfg.Exits) > 0 {
 		if err := installVayDNSClient(ctx); err != nil {

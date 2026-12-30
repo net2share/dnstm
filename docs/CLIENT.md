@@ -246,6 +246,8 @@ curl -x socks5h://127.0.0.1:1080 https://httpbin.org/ip
 
 With the record types `a` and `aaaa`, clients need `vaydns-client` v0.3.0 or later.
 
+A client can use another record type than its tunnel, for example if a network blocks one, unless the tunnel has `a`, `aaaa` or `ns`, or is in dnstt-compat mode: then the server answers only one type. For clients with `a`, the tunnel's MTU must be at least 730.
+
 `dnstm tunnel share -t <tag> --readable` prints a tunnel's values as URL parameters. For an SSH backend it also needs the user and a password or key.
 
 ## VayDNS SOCKS

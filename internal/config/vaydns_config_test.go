@@ -69,6 +69,26 @@ func TestVayDNSConfig_VayDNSClientIDSizeForFlag(t *testing.T) {
 	}
 }
 
+// The settings that go away are named, and only those that have an effect: a
+// size of 2, which older versions of dnstm saved, has none.
+func TestVayDNSConfigDeprecated(t *testing.T) {
+	for name, tt := range map[string]struct {
+		v    *VayDNSConfig
+		want string
+	}{
+		"nil":     {nil, ""},
+		"default": {&VayDNSConfig{MTU: 1232, RecordType: "cname"}, ""},
+		"size 2":  {&VayDNSConfig{ClientIDSize: 2}, ""},
+		"size 4":  {&VayDNSConfig{ClientIDSize: 4}, "clientid_size"},
+		"compat":  {&VayDNSConfig{DnsttCompat: true}, "dnstt_compat"},
+	} {
+		got := tt.v.Deprecated()
+		if tt.want == "" && len(got) != 0 || tt.want != "" && (len(got) != 1 || !strings.Contains(got[0], "("+tt.want+")")) {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
 func TestValidate_VayDNSSessionTiming(t *testing.T) {
 	base := Config{
 		Backends: []BackendConfig{

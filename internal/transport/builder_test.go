@@ -2,6 +2,8 @@ package transport
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -21,7 +23,8 @@ func TestSIP003Options(t *testing.T) {
 	}
 }
 
-// fakeBin resolves every server binary to /usr/local/bin.
+// fakeBin resolves every server binary to /usr/local/bin. Not for VayDNS
+// tunnels with a record type: their plan runs vaydns-server.
 func fakeBin(bt binary.BinaryType) (string, error) { return "/usr/local/bin/" + string(bt), nil }
 
 // The expected command lines are those of units dnstm generated in the e2e
@@ -50,7 +53,7 @@ func TestPlanTunnel(t *testing.T) {
 			{Tag: "vcompat", Transport: config.TransportVayDNS, Backend: "socks", Domain: "v9.e2e.test", Port: 5322, VayDNS: &config.VayDNSConfig{PrivateKey: d("vcompat", "server.key"), DnsttCompat: true}},
 			{Tag: "vall", Transport: config.TransportVayDNS, Backend: "socks", Domain: "va.e2e.test", Port: 5323, VayDNS: &config.VayDNSConfig{
 				PrivateKey: d("vall", "server.key"), Fallback: "127.0.0.1:5353", ClientIDSize: 4, QueueSize: 1024,
-				KCPWindowSize: 256, QueueOverflow: "block", LogLevel: "debug", RecordType: "cname"}},
+				KCPWindowSize: 256, QueueOverflow: "block", LogLevel: "debug"}},
 			{Tag: "bare1", Transport: config.TransportDNSTT, Backend: "bare", Domain: "b1.e2e.test", Port: 5324, DNSTT: &config.DNSTTConfig{PrivateKey: d("bare1", "server.key")}},
 		},
 	}
@@ -91,7 +94,7 @@ func TestPlanTunnel(t *testing.T) {
 			`/usr/local/bin/vaydns-server -udp 127.0.0.1:5322 -privkey-file /etc/dnstm/tunnels/vcompat/server.key -mtu 1232 -domain v9.e2e.test -upstream 127.0.0.1:20962 -idle-timeout 2m -keepalive 10s -dnstt-compat`,
 			[]string{d("vcompat", "server.key")}},
 		{"vall", nil,
-			`/usr/local/bin/vaydns-server -udp 127.0.0.1:5323 -privkey-file /etc/dnstm/tunnels/vall/server.key -mtu 1232 -domain va.e2e.test -upstream 127.0.0.1:20962 -idle-timeout 10s -keepalive 2s -fallback 127.0.0.1:5353 -clientid-size 4 -queue-size 1024 -kcp-window-size 256 -queue-overflow block -log-level debug -record-type cname`,
+			`/usr/local/bin/vaydns-server -udp 127.0.0.1:5323 -privkey-file /etc/dnstm/tunnels/vall/server.key -mtu 1232 -domain va.e2e.test -upstream 127.0.0.1:20962 -idle-timeout 10s -keepalive 2s -fallback 127.0.0.1:5353 -clientid-size 4 -queue-size 1024 -kcp-window-size 256 -queue-overflow block -log-level debug`,
 			[]string{d("vall", "server.key")}},
 		{"bare1", nil, // a backend with no address gets its type's default
 			`/usr/local/bin/dnstt-server -udp 127.0.0.1:5324 -privkey-file /etc/dnstm/tunnels/bare1/server.key -mtu 1232 b1.e2e.test 127.0.0.1:22`,
@@ -208,6 +211,39 @@ func TestPlanTunnel_Errors(t *testing.T) {
 		_, err := planTunnel(&c.tunnel, c.backend, nil, c.bin)
 		if err == nil || err.Error() != c.want {
 			t.Errorf("%s: error %v, want %q", c.name, err, c.want)
+		}
+	}
+}
+
+func TestPlanVayDNSRecordType(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vaydns-server")
+	bin := func(binary.BinaryType) (string, error) { return path, nil }
+	backend := &config.BackendConfig{Tag: "socks", Type: config.BackendSOCKS, Address: "127.0.0.1:1080"}
+	for _, tt := range []struct {
+		version, recordType string
+		want                bool
+	}{
+		{"0.3.0", "cname", true},
+		{"0.3.0", "txt", false},
+		{"0.3.0", "", false},
+		{"0.4.0", "cname", false},
+		{"0.10.0", "srv", false},
+		{"0.4.0", "a", true},
+		{"0.4.0", "aaaa", true},
+		{"0.4.0", "ns", true},
+		{"dev", "cname", true},
+	} {
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n[ \"$1\" = -v ] && echo "+tt.version+"\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		tunnel := &config.TunnelConfig{Tag: "v", Transport: config.TransportVayDNS, Backend: "socks", Domain: "v.example.com",
+			VayDNS: &config.VayDNSConfig{PrivateKey: "/k", RecordType: tt.recordType}}
+		r, err := planTunnel(tunnel, backend, nil, bin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.HasSuffix(strings.Join(r.Command, " "), " -record-type "+tt.recordType); got != tt.want {
+			t.Errorf("%s, %q: %v", tt.version, tt.recordType, r.Command)
 		}
 	}
 }

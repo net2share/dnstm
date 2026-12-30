@@ -373,13 +373,24 @@ func planVayDNS(tunnel *config.TunnelConfig, backend *config.BackendConfig, targ
 	if tunnel.VayDNS.LogLevel != "" && tunnel.VayDNS.LogLevel != "info" {
 		args = append(args, "-log-level", tunnel.VayDNS.LogLevel)
 	}
-	if tunnel.VayDNS.RecordType != "" && tunnel.VayDNS.RecordType != "txt" {
-		args = append(args, "-record-type", tunnel.VayDNS.RecordType)
-	}
 
 	vaydns, err := bin(binary.BinaryVayDNSServer)
 	if err != nil {
 		return nil, err
+	}
+	switch rt := tunnel.VayDNS.RecordType; rt {
+	case "", "txt":
+	case "a", "aaaa", "ns":
+		// The flag is deprecated and goes away with VayDNS 0.5, but without
+		// it, clients with a and ns take a second longer to connect, and a
+		// does not work behind every resolver.
+		args = append(args, "-record-type", rt)
+	default:
+		// Since v0.4.0, the server answers every type without the flag. An
+		// older one, left by an update of dnstm alone, answers only txt.
+		if !isAtLeast(vaydns, "v0.4.0") {
+			args = append(args, "-record-type", rt)
+		}
 	}
 	result.Command = append([]string{vaydns}, args...)
 	return result, nil

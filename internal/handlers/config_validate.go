@@ -53,6 +53,7 @@ func HandleConfigValidate(ctx *actions.Context) error {
 	}
 
 	ctx.Output.Status("Configuration: Valid")
+	warnDeprecated(ctx, cfg)
 
 	ctx.Output.Println()
 	ctx.Output.Success("Configuration file is valid!")
@@ -103,6 +104,15 @@ func HandleConfigValidate(ctx *actions.Context) error {
 	ctx.Output.Println()
 
 	return nil
+}
+
+// warnDeprecated names the settings in a config file that go away.
+func warnDeprecated(ctx *actions.Context, cfg *config.Config) {
+	for _, t := range cfg.Tunnels {
+		for _, d := range t.VayDNS.Deprecated() {
+			ctx.Output.Warning(fmt.Sprintf("Tunnel '%s': %s", t.Tag, d))
+		}
+	}
 }
 
 // readConfigFile reads and parses a config file given to config load or

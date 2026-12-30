@@ -358,7 +358,7 @@ func init() {
 				Name:        "dnstt-compat",
 				Label:       "DNSTT wire compatibility (VayDNS)",
 				Type:        InputTypeBool,
-				Description: "VayDNS: enable for clients using dnstt-client instead of vaydns-client",
+				Description: "VayDNS: deprecated, goes away with VayDNS 0.5: accept clients using dnstt-client. Use --transport dnstt instead",
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.IsInteractive && config.TransportType(ctx.GetString("transport")) == config.TransportVayDNS
 				},
@@ -367,7 +367,7 @@ func init() {
 				Name:        "clientid-size",
 				Label:       "VayDNS client ID size (bytes)",
 				Type:        InputTypeNumber,
-				Description: "VayDNS: client ID size in bytes that every client must use (default: 2 or 4, as the client likes; the same with 2). Cannot be used with --dnstt-compat",
+				Description: "VayDNS: deprecated, VayDNS 0.5 will ignore it: client ID size in bytes that every client must use (default: 2 or 4, as the client likes; the same with 2). Cannot be used with --dnstt-compat",
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.IsInteractive && config.TransportType(ctx.GetString("transport")) == config.TransportVayDNS
 				},
@@ -439,7 +439,7 @@ func init() {
 				Name:        "record-type",
 				Label:       "VayDNS record type (txt, cname, a, aaaa, mx, ns, srv)",
 				Type:        InputTypeText,
-				Description: "VayDNS: DNS record type (txt, cname, a, aaaa, mx, ns, srv). Default: txt. Cannot use non-txt with --dnstt-compat",
+				Description: "VayDNS: DNS record type that share links give to clients (txt, cname, a, aaaa, mx, ns, srv). With a, aaaa and ns, the server answers only this one, otherwise all. Default: txt. Cannot use non-txt with --dnstt-compat",
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.IsInteractive && config.TransportType(ctx.GetString("transport")) == config.TransportVayDNS
 				},
