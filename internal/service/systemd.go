@@ -95,11 +95,12 @@ func CreateGenericService(cfg *ServiceConfig) error {
 }
 
 // writeUnit replaces the unit file at path at once: an empty one, left by a
-// write cut short, would count as masked. A symlink is written through, not
-// replaced, so a unit the admin masked (a link to /dev/null) stays masked.
+// write cut short, would count as masked. A unit that the admin masked (a link
+// to /dev/null) stays masked. Another link is replaced, and never written
+// through: what it leads to is the admin's file.
 func writeUnit(path string, content []byte) error {
-	if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-		return os.WriteFile(path, content, 0644)
+	if target, err := filepath.EvalSymlinks(path); err == nil && target == os.DevNull {
+		return nil
 	}
 	return fsutil.WriteFileAtomic(path, content, 0644)
 }
@@ -131,9 +132,23 @@ func EnableService(serviceName string) error {
 	return runSystemctl("enable", serviceName)
 }
 
-// DisableService disables a systemd service.
+// DisableService disables a systemd service. If its unit is a link to a file
+// kept elsewhere, which is the admin's, systemctl deletes the link as well: it
+// is put back.
 func DisableService(serviceName string) error {
-	return runSystemctl("disable", serviceName)
+	path := GetServicePath(serviceName)
+	target, readErr := os.Readlink(path)
+	err := runSystemctl("disable", serviceName)
+	if readErr != nil {
+		return err
+	}
+	switch linkErr := os.Symlink(target, path); {
+	case errors.Is(linkErr, fs.ErrExist): // left alone, as a masked unit is
+		return err
+	case linkErr != nil:
+		return errors.Join(err, fmt.Errorf("failed to put back the link %s to %s: %w", path, target, linkErr))
+	}
+	return errors.Join(err, DaemonReload())
 }
 
 // StartService starts a systemd service. A failed state and its start-rate
@@ -243,12 +258,14 @@ func parseStates(show string, now time.Duration) map[string]State {
 			state.Failing = state.Restarted && state.Age < SettleTime
 		case "activating":
 			state.Failing = state.Restarted || strings.HasPrefix(p["SubState"], "auto-restart")
-		case "failed":
-			state.Failing = p["UnitFileState"] == "enabled"
 		}
 		// A unit can have several: the admin may have linked it to another.
 		for _, name := range strings.Fields(p["Names"]) {
-			states[strings.TrimSuffix(name, ".service")] = state
+			name = strings.TrimSuffix(name, ".service")
+			if p["ActiveState"] == "failed" {
+				state.Failing = isEnabled(name, p["UnitFileState"])
+			}
+			states[name] = state
 		}
 	}
 	return states
@@ -276,7 +293,17 @@ func IsRunningState(state string) bool {
 func IsServiceEnabled(serviceName string) bool {
 	cmd := syscmd.Command("systemctl", "is-enabled", serviceName)
 	output, _ := cmd.Output()
-	return strings.TrimSpace(string(output)) == "enabled"
+	return isEnabled(serviceName, strings.TrimSpace(string(output)))
+}
+
+// isEnabled reports whether a service with this unit file state starts at
+// boot. A link to a file with another name is an "alias", enabled or not.
+func isEnabled(serviceName, unitFileState string) bool {
+	if unitFileState == "alias" {
+		_, err := os.Lstat(filepath.Join(UnitDir, "multi-user.target.wants", serviceName+".service"))
+		return err == nil
+	}
+	return unitFileState == "enabled"
 }
 
 // IsServiceInstalled checks if a service unit file exists.
