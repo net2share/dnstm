@@ -77,8 +77,8 @@ type Router struct {
 	maxUpstreams int64         // maxUpstreams, except in tests
 	upstreams    atomic.Int64  // connections to tunnels
 
-	mayAnswer  atomic.Int64      // how many more answers of its own it may send over UDP in this second
-	ownAnswers chan ownUDPAnswer // those over UDP
+	mayAnswer  [len(ownPerSecond)]atomic.Int64 // how many more of its own answers it may send over UDP in this second
+	ownAnswers chan ownUDPAnswer               // those over UDP
 
 	streamsMu   sync.Mutex
 	streams     map[*stream]struct{}
@@ -137,7 +137,7 @@ func NewRouter(listenAddr string, routes []Route, defaultBackend string) *Router
 		streamIdle:     streamIdleTimeout,
 		streamWrite:    streamWriteTimeout,
 		maxUpstreams:   maxUpstreams,
-		ownAnswers:     make(chan ownUDPAnswer, 64),
+		ownAnswers:     make(chan ownUDPAnswer, ownQueue),
 		streams:        make(map[*stream]struct{}),
 		streamsFrom:    make(map[netip.Prefix]int),
 	}
@@ -193,7 +193,7 @@ func (r *Router) Start() error {
 		r.wg.Add(1)
 		go r.readResponses(b)
 	}
-	r.mayAnswer.Store(maxOwnAnswers)
+	r.allowOwnAnswers()
 	r.wg.Add(3)
 	go r.sendOwnAnswers()
 	go r.serve()
@@ -329,7 +329,7 @@ func (r *Router) route(packet []byte) (b *backend, question uint64, own ownAnswe
 		return nil, question, noData
 	}
 	r.errorsTotal.Add(1)
-	r.logs.Printf("route", "[dnsrouter] Refusing a query for no running tunnel: %q", name)
+	r.logs.Printf("route", "[dnsrouter] Refusing a query, as no enabled tunnel has its domain: %q", name)
 	return nil, question, refuse
 }
 
@@ -416,7 +416,7 @@ func (r *Router) expirePending() {
 		case <-r.done:
 			return
 		case <-ticker.C:
-			r.mayAnswer.Store(maxOwnAnswers)
+			r.allowOwnAnswers()
 			now := time.Since(r.epoch)
 			for _, b := range r.backends {
 				r.errorsTotal.Add(uint64(b.expire(now)))

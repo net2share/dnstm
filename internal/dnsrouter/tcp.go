@@ -195,6 +195,18 @@ func (r *Router) forgetStream(s *stream) {
 	}
 }
 
+// sendOwn queues an answer of the router itself, given with its length prefix.
+// It waits for room, and so holds up only the resolver that asks.
+func (s *stream) sendOwn(answer []byte) {
+	s.mu.Lock()
+	answers := s.answers
+	s.mu.Unlock()
+	select {
+	case answers <- answer:
+	case <-s.done:
+	}
+}
+
 func (s *stream) idler(other *stream) bool {
 	a, b := s.lastQuery.Load(), other.lastQuery.Load()
 	if a == b {
@@ -242,7 +254,7 @@ func (r *Router) readStream(s *stream) {
 		b, question, own := r.route(buf[2 : 2+n])
 		if own != drop {
 			if a := own.to(buf[2 : 2+n]); a != nil {
-				r.answer(s, append(binary.BigEndian.AppendUint16(make([]byte, 0, 2+len(a)), uint16(len(a))), a...))
+				s.sendOwn(append(binary.BigEndian.AppendUint16(make([]byte, 0, 2+len(a)), uint16(len(a))), a...))
 			}
 		}
 		if b == nil {

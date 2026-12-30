@@ -11,15 +11,7 @@ import (
 // servers do. Without an answer, some resolvers stop asking for the domain for
 // up to 15 minutes, also when its tunnel is there again, and hold it against
 // the other tunnels of this server.
-const (
-	// maxOwnAnswers is the most answers of the router itself sent over UDP per
-	// second. Further queries are dropped, so a flood costs little more than
-	// reading it. Over TCP all are answered: Knot Resolver asks again there, and
-	// gives up on the server, with all its tunnels, if answers are missing.
-	maxOwnAnswers = 1000
-
-	rcodeRefused = 5
-)
+const rcodeRefused = 5
 
 // ownAnswer is what the router answers to a query that is for no tunnel.
 type ownAnswer int
@@ -32,6 +24,24 @@ const (
 	// there would be the end for all tunnels below.
 	noData
 )
+
+// ownPerSecond is the most answers of the router itself sent over UDP per
+// second. Further queries are dropped, so a flood costs little more than
+// reading it, and one of unknown names leaves the answers that a strict
+// resolver needs. Over TCP all are answered: Knot Resolver asks again there,
+// and gives up on the server, with all its tunnels, if answers are missing.
+var ownPerSecond = [...]int64{refuse: 1000, noData: 10000}
+
+// ownQueue is the most answers of the router itself waiting to be sent over
+// UDP. More are lost.
+const ownQueue = 1024
+
+// allowOwnAnswers starts a new second.
+func (r *Router) allowOwnAnswers() {
+	for own, n := range ownPerSecond {
+		r.mayAnswer[own].Store(n)
+	}
+}
 
 // isAboveTunnel reports whether a tunnel's domain is below name. The root and
 // top-level domains do not count: no resolver is sent here for them.
@@ -74,16 +84,17 @@ func (own ownAnswer) to(query []byte) []byte {
 		answer[2] |= 0x04 // authoritative
 	}
 	copy(answer[6:], []byte{0, 0, 0, 0, 0, 0}) // nothing but the question
-	if findOPT(query) >= 0 {                   // RFC 6891: with EDNS only if the query has it
+	if opt := findOPT(query); opt >= 0 {       // RFC 6891: with EDNS only if the query has it
 		answer[11] = 1
-		answer = append(answer, 0, 0, typeOPT, 1232>>8, 1232&0xff, 0, 0, 0, 0, 0, 0)
+		do := query[opt+6] & 0x80 // RFC 3225: as in the query
+		answer = append(answer, 0, 0, typeOPT, 1232>>8, 1232&0xff, 0, 0, do, 0, 0, 0)
 	}
 	return answer
 }
 
 // answerUDP answers a query that came over UDP.
 func (r *Router) answerUDP(query []byte, own ownAnswer, client *net.UDPAddr) {
-	if r.mayAnswer.Add(-1) < 0 {
+	if r.mayAnswer[own].Add(-1) < 0 {
 		return
 	}
 	if answer := own.to(query); answer != nil {

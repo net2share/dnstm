@@ -2,6 +2,7 @@ package dnsrouter
 
 import (
 	"encoding/binary"
+	"io"
 	"net"
 	"slices"
 	"testing"
@@ -19,7 +20,8 @@ func own(q []byte, code, authoritative byte, edns bool) []byte {
 	copy(want[6:12], make([]byte, 6))
 	if edns {
 		want[11] = 1
-		want = append(want, 0, 0, typeOPT, 4, 208, 0, 0, 0, 0, 0, 0)
+		do := q[findOPT(q)+6] & 0x80
+		want = append(want, 0, 0, typeOPT, 4, 208, 0, 0, do, 0, 0, 0)
 	}
 	return want
 }
@@ -39,6 +41,10 @@ func TestRefusesUnknownDomains(t *testing.T) {
 	udp, tcp := client(t, r), tcpClient(t, r)
 	checking := query(4, "a.example.org")
 	checking[3] = 0x30 // AD and CD
+	recursive, iterative := query(8, "a.example.org"), query(9, "a.example.org")
+	recursive[2], iterative[2] = 1, 0
+	secure := ednsQuery(10, "a.example.org", 1232)
+	secure[findOPT(secure)+6] = 0x80 // DO
 	record := append(query(6, "a.example.org"), 1, 'x', 0, 0, 16, 0, 1, 0, 0, 0, 0, 0, 0)
 	record[11] = 1
 	for _, tt := range []struct {
@@ -50,6 +56,9 @@ func TestRefusesUnknownDomains(t *testing.T) {
 		{"EDNS", ednsQuery(2, "OTHER.example.ORG", 512), true},
 		{"root", query(3, ""), false},
 		{"checking disabled", checking, false},
+		{"recursion desired", recursive, false},
+		{"recursion not desired", iterative, false},
+		{"DNSSEC", secure, true},
 		{"with a record", record, false},
 		{"top-level domain of a tunnel", query(5, "com"), false},
 		{"beside a tunnel", query(7, "xt.example.com"), false},
@@ -136,7 +145,7 @@ func TestNameAboveTunnel(t *testing.T) {
 
 func TestRefusalsPerSecond(t *testing.T) {
 	r := startRouter(t, nil)
-	r.mayAnswer.Store(0)
+	r.mayAnswer[refuse].Store(0)
 	udp, tcp := client(t, r), tcpClient(t, r)
 	udp.Write(query(1, "a.example.org"))
 	if got := askTCP(t, tcp, query(2, "a.example.org")); got[3]&15 != rcodeRefused {
@@ -154,6 +163,48 @@ func TestRefusalsPerSecond(t *testing.T) {
 		}
 		return true
 	})
+}
+
+// A flood of unknown names leaves the answers for names above a tunnel, and a
+// full queue does not hold up the router.
+func TestOwnAnswersInFlood(t *testing.T) {
+	r := NewRouter("", nil, "")
+	r.allowOwnAnswers()
+	send := func(own ownAnswer, n, want int) {
+		t.Helper()
+		for range n {
+			r.answerUDP(query(1, "a.example.org"), own, nil)
+		}
+		if len(r.ownAnswers) != want {
+			t.Errorf("%d answers are waiting, want %d", len(r.ownAnswers), want)
+		}
+	}
+	send(refuse, 3000, 1000)
+	send(noData, 10, 1010)
+	send(noData, 3000, ownQueue)
+}
+
+// Over TCP, no answer is lost when many queries arrive at once.
+func TestRefusesBurstOverTCP(t *testing.T) {
+	r := startRouter(t, nil)
+	c := tcpClient(t, r)
+	const n = 2000
+	var burst []byte
+	for i := range n {
+		burst = append(burst, framed(query(uint16(i), "a.example.org"))...)
+	}
+	go c.Write(burst)
+	c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	size := len(framed(refused(query(0, "a.example.org"), false)))
+	buf := make([]byte, size)
+	for i := range n {
+		if _, err := io.ReadFull(c, buf); err != nil {
+			t.Fatalf("after %d of %d answers: %v", i, n, err)
+		}
+		if id := binary.BigEndian.Uint16(buf[2:]); int(id) != i {
+			t.Fatalf("answer %d has the ID %d", i, id)
+		}
+	}
 }
 
 func FuzzRefuse(f *testing.F) {
