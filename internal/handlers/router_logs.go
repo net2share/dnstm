@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"fmt"
+
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/dnsrouter"
 	"github.com/net2share/dnstm/internal/router"
@@ -13,6 +15,11 @@ func init() {
 // HandleRouterLogs shows logs from the DNS router. It does not run in single
 // mode, where the active tunnel has its place.
 func HandleRouterLogs(ctx *actions.Context) error {
+	if ctx.Config == nil { // one that cannot be read, so the mode is unknown
+		if _, err := loadConfig(); err != nil {
+			ctx.Output.Warning(fmt.Sprintf("%v\nThis is the log of the DNS router, which does not run in single mode. For the log of a tunnel: journalctl -u %s<tag>", err, router.ServicePrefix))
+		}
+	}
 	if ctx.Config != nil && ctx.Config.IsSingleMode() {
 		active := ctx.Config.Route.Active
 		if active == "" {

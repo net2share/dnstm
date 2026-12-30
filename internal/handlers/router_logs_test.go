@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -40,11 +41,27 @@ func TestRouterLogs(t *testing.T) {
 	}
 }
 
+// Without a config that can be read, nobody knows whose log to show.
+func TestRouterLogsBrokenConfig(t *testing.T) {
+	defer func(logs func(int, ...string) (string, error), load func() (*config.Config, error)) {
+		serviceLogs, loadConfig = logs, load
+	}(serviceLogs, loadConfig)
+	shown := ""
+	serviceLogs = func(_ int, services ...string) (string, error) { shown = strings.Join(services, " "); return "", nil }
+	loadConfig = func() (*config.Config, error) { return nil, errors.New("failed to parse config") }
+	out := &quietOutput{}
+	err := HandleRouterLogs(&actions.Context{Output: out})
+	if err != nil || shown != "dnstm-dnsrouter" || !strings.Contains(out.warning, "failed to parse config") || !strings.Contains(out.warning, "journalctl -u dnstm-<tag>") {
+		t.Errorf("showed %q, warned %q, %v", shown, out.warning, err)
+	}
+}
+
 type quietOutput struct {
 	actions.OutputWriter
-	title string
+	title, warning string
 }
 
 func (o *quietOutput) BeginProgress(title string) { o.title = title }
+func (o *quietOutput) Warning(msg string)         { o.warning = msg }
 func (*quietOutput) Println(...any)               {}
 func (*quietOutput) EndProgress()                 {}
