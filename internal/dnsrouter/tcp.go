@@ -18,6 +18,10 @@ const (
 	// maxStreams is the most connections from resolvers at once.
 	maxStreams = 512
 
+	// maxUpstreams is the most connections to tunnels at once: each of those
+	// from resolvers can have one to every tunnel.
+	maxUpstreams = 1024
+
 	// streamIdleTimeout closes a connection without a query for this long.
 	streamIdleTimeout = 30 * time.Second
 
@@ -311,9 +315,13 @@ func (r *Router) passOn(s *stream, b *backend, query []byte) bool {
 	if time.Since(r.epoch) < time.Duration(b.tcpAfter.Load()) {
 		return false
 	}
+	if r.upstreams.Add(1) > r.maxUpstreams {
+		r.closeBusiest()
+	}
 	// None yet, or the tunnel closed it: it was idle, or the tunnel restarted.
 	up, err := net.DialTimeout("tcp", b.addr, upstreamTimeout)
 	if err != nil {
+		r.upstreams.Add(-1)
 		b.tcpAfter.Store(int64(time.Since(r.epoch) + tcpRetryDelay))
 		return false
 	}
@@ -321,6 +329,7 @@ func (r *Router) passOn(s *stream, b *backend, query []byte) bool {
 	if s.closed {
 		s.mu.Unlock()
 		up.Close()
+		r.upstreams.Add(-1)
 		return true
 	}
 	if old := s.upstreams[b]; old != nil {
@@ -331,6 +340,35 @@ func (r *Router) passOn(s *stream, b *backend, query []byte) bool {
 	r.wg.Add(1)
 	go r.readUpstream(s, b, up)
 	return writeUpstream(up, query)
+}
+
+// closeBusiest closes a connection of the resolver that has the most
+// connections to tunnels, so that a single one cannot take TCP away from the
+// others: some need it, as their answers over UDP are cut.
+func (r *Router) closeBusiest() {
+	r.streamsMu.Lock()
+	defer r.streamsMu.Unlock()
+	from, of, total := make(map[netip.Prefix]int), make(map[*stream]int), 0
+	for s := range r.streams {
+		s.mu.Lock()
+		n := len(s.upstreams)
+		s.mu.Unlock()
+		of[s] = n
+		from[s.from] += n
+		total += n
+	}
+	if int64(total) < r.maxUpstreams {
+		return // enough of them are ending already
+	}
+	var victim *stream
+	for s := range r.streams {
+		if victim == nil || from[s.from] > from[victim.from] || s.from == victim.from && of[s] > of[victim] {
+			victim = s
+		}
+	}
+	victim.close()
+	r.forgetStream(victim)
+	r.logs.Printf("upstreams", "[dnsrouter] %d TCP connections to tunnels open; closing some of the resolver with the most", total)
 }
 
 func writeUpstream(up net.Conn, query []byte) bool {
@@ -345,6 +383,7 @@ func (r *Router) readUpstream(s *stream, b *backend, up net.Conn) {
 	defer r.wg.Done()
 	defer func() {
 		up.Close()
+		r.upstreams.Add(-1)
 		s.mu.Lock()
 		if s.upstreams[b] == up {
 			delete(s.upstreams, b)
