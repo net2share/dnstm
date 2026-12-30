@@ -357,6 +357,9 @@ func TestReadBuffers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer usual.Close()
+	if probe, err := net.ListenUDP("udp", nil); err != nil || probe.SetReadBuffer(readBuffer) != nil || size(probe) <= size(usual) {
+		t.Skip("this system does not give more than its usual buffer")
+	}
 	r := NewRouter("127.0.0.1:0", []Route{{Domain: "t.example.com", Backend: usual.LocalAddr().String()}}, "")
 	if err := r.Start(); err != nil {
 		t.Fatal(err)
