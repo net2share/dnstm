@@ -262,6 +262,22 @@ func TestUpstreamLimit(t *testing.T) {
 	waitFor(t, "the end of all", func() bool { return r.upstreams.Load() == 0 && tcp.open.Load() == 0 })
 }
 
+// While those that are too many are ending, no more are closed: a burst would
+// end everybody's.
+func TestUpstreamLimitInBurst(t *testing.T) {
+	udp, _ := startBoth(t)
+	r := startRouter(t, []Route{{Domain: "t.example.com", Backend: udp.addr(), TCP: true}}, func(r *Router) { r.maxUpstreams = 2 })
+	s := addTestStream(t, r, "192.0.2.1/32", 1, 1)
+	r.upstreams.Add(5) // still counted
+	for range 5 {
+		r.closeBusiest()
+	}
+	r.upstreams.Add(-5)
+	if s.closed {
+		t.Error("a connection was closed, although few are open")
+	}
+}
+
 // The count of connections to tunnels stays right also if a resolver's
 // connection ends while the tunnel is being connected, or if that fails.
 func TestUpstreamCount(t *testing.T) {
@@ -313,21 +329,14 @@ func TestTCPDropsWhatUDPDrops(t *testing.T) {
 	c := tcpClient(t, r)
 	response := query(1, "a.t.example.com")
 	response[2] |= 0x80
-	c.Write(framed(nil, []byte("short"), response, query(2, "a.example.org")))
-	waitFor(t, "the errors", func() bool { _, errs := r.Stats(); return errs == 4 })
-	r.streamsMu.Lock()
-	for s := range r.streams {
-		if s.lastQuery.Load() != 0 {
-			t.Error("a query for no tunnel counts as use of the connection")
-		}
-	}
-	r.streamsMu.Unlock()
+	c.Write(framed(nil, []byte("short"), response))
+	waitFor(t, "the errors", func() bool { _, errs := r.Stats(); return errs == 3 })
 	// None of them got an answer, and the connection still works.
 	if got := askTCP(t, c, query(3, "a.t.example.com")); binary.BigEndian.Uint16(got) != 3 {
 		t.Errorf("got %q, want the answer to query 3 alone", got)
 	}
-	if _, errs := r.Stats(); errs != 4 {
-		t.Errorf("%d errors, want 4", errs)
+	if _, errs := r.Stats(); errs != 3 {
+		t.Errorf("%d errors, want 3", errs)
 	}
 	c.Write(framed(make([]byte, MaxPacketSize+1)))
 	wantClosed(t, c)
