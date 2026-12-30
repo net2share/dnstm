@@ -139,8 +139,7 @@ func HandleInstall(ctx *actions.Context) error {
 	ctx.Output.Println()
 	ctx.Output.Info("Installing transport binaries...")
 
-	// Status callback routes output through the context
-	statusFn := func(msg string) { ctx.Output.Status(msg) }
+	statusFn := statusTo(ctx.Output)
 
 	redownload := ctx.GetBool("redownload")
 	install := transport.EnsureInstalled

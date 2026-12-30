@@ -285,11 +285,17 @@ func IsServiceInstalled(serviceName string) bool {
 	return err == nil
 }
 
-// GetServiceLogs returns recent logs of the services, by time.
-func GetServiceLogs(lines int, services ...string) (string, error) {
+// GetServiceLogs returns recent logs of the services, by time. Each line has
+// this server's name if hostname is set.
+func GetServiceLogs(lines int, hostname bool, services ...string) (string, error) {
 	args := []string{"-n", fmt.Sprintf("%d", lines), "--no-pager"}
 	for _, name := range services {
 		args = append(args, "-u", name)
+	}
+	if !hostname {
+		if output, err := syscmd.Command("journalctl", append(args, "--no-hostname")...).CombinedOutput(); err == nil {
+			return string(output), nil
+		} // an old one may not know the option
 	}
 	cmd := syscmd.Command("journalctl", args...)
 	output, err := cmd.CombinedOutput()

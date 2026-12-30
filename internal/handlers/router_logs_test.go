@@ -10,7 +10,7 @@ import (
 )
 
 func TestRouterLogs(t *testing.T) {
-	defer func(old func(int, ...string) (string, error)) { serviceLogs = old }(serviceLogs)
+	defer func(old func(int, bool, ...string) (string, error)) { serviceLogs = old }(serviceLogs)
 	for name, tt := range map[string]struct {
 		menu  bool
 		route config.RouteConfig
@@ -25,9 +25,9 @@ func TestRouterLogs(t *testing.T) {
 		"command, single, none active": {false, config.RouteConfig{Mode: "single"}, "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			shown, lines := "", 0
-			serviceLogs = func(n int, services ...string) (string, error) {
-				shown, lines = strings.Join(services, " "), n
+			shown, lines, host := "", 0, false
+			serviceLogs = func(n int, hostname bool, services ...string) (string, error) {
+				shown, lines, host = strings.Join(services, " "), n, hostname
 				return "", nil
 			}
 			out := &quietOutput{}
@@ -37,17 +37,23 @@ func TestRouterLogs(t *testing.T) {
 			if shown != tt.want || (err != nil) != (tt.want == "") || tt.want != "" && lines != 20 || out.title != tt.title {
 				t.Errorf("showed %q, titled %q, %d lines, %v, want %q", shown, out.title, lines, err, tt.want)
 			}
+			if tt.want != "" && host == tt.menu {
+				t.Errorf("with this server's name: %v", host)
+			}
 		})
 	}
 }
 
 // Without a config that can be read, nobody knows whose log to show.
 func TestRouterLogsBrokenConfig(t *testing.T) {
-	defer func(logs func(int, ...string) (string, error), load func() (*config.Config, error)) {
+	defer func(logs func(int, bool, ...string) (string, error), load func() (*config.Config, error)) {
 		serviceLogs, loadConfig = logs, load
 	}(serviceLogs, loadConfig)
 	shown := ""
-	serviceLogs = func(_ int, services ...string) (string, error) { shown = strings.Join(services, " "); return "", nil }
+	serviceLogs = func(_ int, _ bool, services ...string) (string, error) {
+		shown = strings.Join(services, " ")
+		return "", nil
+	}
 	loadConfig = func() (*config.Config, error) { return nil, errors.New("failed to parse config") }
 	out := &quietOutput{}
 	err := HandleRouterLogs(&actions.Context{Output: out})

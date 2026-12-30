@@ -45,14 +45,14 @@ func TestFormatUpdateBanner(t *testing.T) {
 }
 
 func TestInstallNote(t *testing.T) {
-	const refused = "; until then, actions that run tunnels are refused"
+	const refused = ". Until then, tunnels cannot be started"
 	for _, tt := range []struct {
 		missing    []string
 		unfinished bool
 		want       string
 	}{
 		{nil, false, ""},
-		{[]string{"a", "b"}, false, "⚠ Missing: a, b\nInstall or Update puts them back" + refused},
+		{[]string{"a", "b"}, false, "⚠ Missing: a, b\nInstall puts them back" + refused},
 		{nil, true, "⚠ The installation did not finish: tunnels may not work\nInstall finishes it"},
 		{[]string{"a"}, true, "⚠ Missing: a\n⚠ The installation did not finish: tunnels may not work\nInstall finishes it" + refused},
 	} {

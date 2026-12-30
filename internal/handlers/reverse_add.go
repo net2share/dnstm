@@ -192,7 +192,7 @@ func installVayDNSClient(ctx *actions.Context) error {
 	ctx.Output.Info("Checking vaydns-client...")
 	// update and uninstall leave a client alone that is not in the manifest.
 	defer holdSignals(heldSignals...)()
-	downloaded, err := ensureVayDNSClient()
+	downloaded, err := ensureVayDNSClient(ctx.Output.Info)
 	if err != nil {
 		return fmt.Errorf("failed to install vaydns-client: %w", err)
 	}

@@ -109,6 +109,9 @@ func EnsureInstalled(binType binary.BinaryType, statusFn StatusFunc) (downloaded
 		}
 		return false, nil
 	}
+	if statusFn != nil {
+		statusFn(downloading(binType))
+	}
 	if _, err := mgr.EnsureInstalled(binType); err != nil {
 		return false, err
 	}
@@ -118,10 +121,16 @@ func EnsureInstalled(binType binary.BinaryType, statusFn StatusFunc) (downloaded
 	return true, nil
 }
 
+// downloading is what is reported before a download, which can take minutes.
+func downloading(binType binary.BinaryType) string {
+	return fmt.Sprintf("Downloading %s %s...", binType, binary.DefaultBinaries[binType].PinnedVersion)
+}
+
 // Redownload downloads binType at its pinned version whatever is installed,
 // reporting through statusFn. A failure leaves the installed copy as it was.
 func Redownload(binType binary.BinaryType, statusFn StatusFunc) (downloaded bool, err error) {
 	mgr := binary.NewDefaultManager()
+	statusFn(downloading(binType))
 	if err := mgr.DownloadVersion(binType, binary.DefaultBinaries[binType].PinnedVersion); err != nil {
 		return false, fmt.Errorf("failed to download %s: %w", binType, err)
 	}
@@ -137,11 +146,12 @@ func Redownload(binType binary.BinaryType, statusFn StatusFunc) (downloaded bool
 // EnsureVayDNSClient installs vaydns-client, which the outside server of a
 // reverse tunnel runs, unless a copy of the pinned version or a newer one is
 // there that the dnstm user can run: older ones lack options that dnstm uses.
-// It reports whether it downloaded it.
-func EnsureVayDNSClient() (downloaded bool, err error) {
+// It reports whether it downloaded it, and says so through statusFn before.
+func EnsureVayDNSClient(statusFn StatusFunc) (downloaded bool, err error) {
 	if path, err := getBinManager().GetPath(binary.BinaryVayDNSClient); err == nil && isVayDNSClientUsable(path) {
 		return false, nil
 	}
+	statusFn(downloading(binary.BinaryVayDNSClient))
 	return Redownload(binary.BinaryVayDNSClient, func(string) {})
 }
 

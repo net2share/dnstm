@@ -63,7 +63,7 @@ func HandleTunnelStart(ctx *actions.Context) error {
 
 	// Single mode guard: must be the active tunnel
 	if cfg.IsSingleMode() && cfg.Route.Active != tag {
-		return fmt.Errorf("tunnel '%s' is not the active tunnel. Switch with: dnstm router switch -t %s", tag, tag)
+		return fmt.Errorf("tunnel '%s' is not the active tunnel. Switch with 'dnstm router switch -t %s'", tag, tag)
 	}
 
 	tunnel := router.NewTunnel(tunnelCfg)

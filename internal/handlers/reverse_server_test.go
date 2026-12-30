@@ -18,6 +18,7 @@ import (
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/testutil"
+	"github.com/net2share/dnstm/internal/transport"
 	"github.com/net2share/dnstm/internal/ui"
 	"github.com/net2share/dnstm/internal/updater"
 	"github.com/net2share/go-corelib/tui"
@@ -165,8 +166,8 @@ func TestTunnelNames(t *testing.T) {
 // Start and stop of an exit change the config and its service. With a config
 // that cannot be saved, they say how to repair it.
 func TestReverseStartStop(t *testing.T) {
-	defer func(old func() (bool, error)) { ensureVayDNSClient = old }(ensureVayDNSClient)
-	ensureVayDNSClient = func() (bool, error) { return false, nil }
+	defer func(old func(transport.StatusFunc) (bool, error)) { ensureVayDNSClient = old }(ensureVayDNSClient)
+	ensureVayDNSClient = func(transport.StatusFunc) (bool, error) { return false, nil }
 	defer func(old time.Duration) { exitWait = old }(exitWait)
 	exitWait = 0
 	const name = "dnstm-reverse@home"
@@ -224,7 +225,7 @@ func joinServer(t *testing.T) (calls func() []string) {
 	fakeReverse(t, map[string]service.State{"dnstm-reverse@new": {Active: true}}, map[string]*reversesvc.State{"new": {Resolver: "8.8.8.8"}})
 	old := ensureVayDNSClient
 	t.Cleanup(func() { ensureVayDNSClient = old })
-	ensureVayDNSClient = func() (bool, error) { return false, nil }
+	ensureVayDNSClient = func(transport.StatusFunc) (bool, error) { return false, nil }
 	return calls
 }
 
@@ -257,8 +258,8 @@ func TestReverseJoin(t *testing.T) {
 // command ends.
 func TestInstallVayDNSClientInterrupted(t *testing.T) {
 	testutil.FakeServer(t, nil, nil)
-	defer func(old func() (bool, error)) { ensureVayDNSClient = old }(ensureVayDNSClient)
-	ensureVayDNSClient = func() (bool, error) {
+	defer func(old func(transport.StatusFunc) (bool, error)) { ensureVayDNSClient = old }(ensureVayDNSClient)
+	ensureVayDNSClient = func(transport.StatusFunc) (bool, error) {
 		err := syscall.Kill(os.Getpid(), syscall.SIGTERM)
 		for end := time.Now().Add(10 * time.Second); !signalHeld() && time.Now().Before(end); { // it takes a moment
 			time.Sleep(time.Millisecond)

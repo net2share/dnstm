@@ -168,7 +168,7 @@ func installNote(missing []string, unfinished bool) string {
 	if len(missing) == 0 && !unfinished {
 		return ""
 	}
-	note, cure := "", "Install or Update puts them back"
+	note, cure := "", "Install puts them back" // short: the menu needs the lines
 	if len(missing) > 0 {
 		note = "⚠ Missing: " + strings.Join(missing, ", ") + "\n"
 	}
@@ -176,7 +176,7 @@ func installNote(missing []string, unfinished bool) string {
 		note, cure = note+"⚠ The installation did not finish: tunnels may not work\n", "Install finishes it"
 	}
 	if len(missing) > 0 {
-		cure += "; until then, actions that run tunnels are refused"
+		cure += ". Until then, tunnels cannot be started"
 	}
 	return note + cure
 }

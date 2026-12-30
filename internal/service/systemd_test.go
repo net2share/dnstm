@@ -92,3 +92,28 @@ func TestStatePropertiesAsked(t *testing.T) {
 		}
 	}
 }
+
+// The menu asks for logs without this server's name. A journalctl that does not
+// know the option gives them with it.
+func TestServiceLogsWithoutHostname(t *testing.T) {
+	for _, old := range []bool{false, true} {
+		script := "#!/bin/sh\necho \"$*\"\n"
+		if old {
+			script += "case \"$*\" in *--no-hostname*) exit 1;; esac\n"
+		}
+		bin := t.TempDir()
+		if err := os.WriteFile(filepath.Join(bin, "journalctl"), []byte(script), 0755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+		const with, without = "-n 20 --no-pager -u a -u b\n", "-n 20 --no-pager -u a -u b --no-hostname\n"
+		for hostname, want := range map[bool]string{true: with, false: without} {
+			if old {
+				want = with
+			}
+			if got, err := GetServiceLogs(20, hostname, "a", "b"); err != nil || got != want {
+				t.Errorf("old %v, with the name %v: ran %q, %v, want %q", old, hostname, got, err, want)
+			}
+		}
+	}
+}
