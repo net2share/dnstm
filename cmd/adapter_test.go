@@ -5,9 +5,16 @@ import (
 	"testing"
 
 	"github.com/net2share/dnstm/internal/actions"
+	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/transport"
 )
 
 func TestCheckFlagValue(t *testing.T) {
+	// Not all have a build for every platform.
+	available := map[string]bool{}
+	for _, tr := range []config.TransportType{config.TransportVayDNS, config.TransportSlipstream, config.TransportDNSTT} {
+		available[string(tr)] = transport.Available(tr) == nil
+	}
 	sel := actions.InputField{
 		Name: "transport", Type: actions.InputTypeSelect,
 		Options: actions.TransportOptions(),
@@ -33,7 +40,7 @@ func TestCheckFlagValue(t *testing.T) {
 		wantErr bool
 	}{
 		{"every transport accepted", sel, "vaydns", false},
-		{"slipstream", sel, "slipstream", false},
+		{"slipstream", sel, "slipstream", !available["slipstream"]},
 		{"unknown choice", sel, "bogus", true},
 		{"config-dependent choices left to the handler", dynamic, "anything", false},
 		{"validator runs", validated, "bad", true},
@@ -49,13 +56,13 @@ func TestCheckFlagValue(t *testing.T) {
 		})
 	}
 
-	for _, want := range []string{"slipstream", "dnstt", "vaydns"} {
+	for tr, want := range available {
 		found := false
 		for _, o := range actions.TransportOptions() {
-			found = found || o.Value == want
+			found = found || o.Value == tr
 		}
-		if !found {
-			t.Errorf("TransportOptions() is missing %q", want)
+		if found != want {
+			t.Errorf("TransportOptions() has %q: %v, want %v", tr, found, want)
 		}
 	}
 }

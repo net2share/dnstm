@@ -53,7 +53,7 @@ jobs:
         run: go list ./... | grep -v /tests/ | xargs go test -race
 
       - name: Unit tests (linux/386, fewer transports)
-        run: GOARCH=386 go test ./internal/...
+        run: GOARCH=386 go test ./cmd/... ./internal/...
 
       # Downloads the tunnel binaries from GitHub.
       - name: End-to-end tests
