@@ -194,6 +194,31 @@ func TestMenuModeSwitchCancelsAdd(t *testing.T) {
 	}
 }
 
+// Only few clients can use such a tunnel, so the command warns.
+func TestAddWarnsOfLongDNSTTDomain(t *testing.T) {
+	for length, want := range map[int]string{101: "", 102: "too long for dnstt-client"} {
+		cfg := menuConfig()
+		cfg.Route.Mode = "single"
+		uitest.Answer(t, cancel("Switch to multi mode?"))
+		out := &warnings{}
+		tunnel := &config.TunnelConfig{Tag: "new", Transport: config.TransportDNSTT, Backend: "socks", Port: 5400, DNSTT: &config.DNSTTConfig{},
+			Domain: strings.Repeat("a", length-52) + "." + strings.Repeat("a", 47) + ".com"}
+		if err := createTunnel(&actions.Context{IsInteractive: true, Output: out}, tunnel, cfg); err != nil {
+			t.Error(err)
+		}
+		if out.text == "" != (want == "") || !strings.Contains(out.text, want) {
+			t.Errorf("%d characters: warned %q", len(tunnel.Domain), out.text)
+		}
+	}
+}
+
+type warnings struct {
+	actions.OutputWriter
+	text string
+}
+
+func (w *warnings) Warning(text string) { w.text += text }
+
 // In multi mode, vaydns-server would not start with itself as the fallback.
 func TestAddRefusesFallbackToItself(t *testing.T) {
 	for _, mode := range []string{"multi", "single"} {
@@ -236,6 +261,20 @@ func TestMenuRefusesLongDomains(t *testing.T) {
 		choose("DNS Record Type", "CNAME"), choose("DNS Record Type", "TXT").Shows("too long for the record type cname"), cancel("Advanced options?"))
 	if _, err := askTunnel(&actions.Context{Values: map[string]any{}}, menuConfig()); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestMenuRefusesLongDNSTTDomains(t *testing.T) {
+	if err := transport.Available(config.TransportDNSTT); err != nil {
+		t.Skip(err)
+	}
+	label := strings.Repeat("a", 49) + "."
+	longest := label + strings.Repeat("a", 47) + ".com" // 101 characters
+	uitest.Answer(t, choose("Transport Type", "DNSTT"), choose("Backend", "socks"), enter("Tunnel Tag", "new"),
+		enter("Domain", "a"+longest), enter("Domain", longest).Shows("too long for dnstt-client", "at most 101 characters"), accept("MTU"))
+	got, err := askTunnel(&actions.Context{Values: map[string]any{}}, menuConfig())
+	if err != nil || got == nil || got.Domain != longest {
+		t.Errorf("got %+v, %v", got, err)
 	}
 }
 

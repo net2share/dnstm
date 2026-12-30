@@ -64,12 +64,33 @@ func TestCheckUsableFallback(t *testing.T) {
 	}
 }
 
+// domain returns one of n characters.
+func domain(n int) string { return strings.Repeat("abcdefghi.", 30)[:n-1] + "x" }
+
+// The limit is where dnstt-client v1.20260501.0 stops working.
+func TestCheckDNSTTDomain(t *testing.T) {
+	for d, ok := range map[string]bool{domain(101): true, domain(101) + ".": true, domain(102): false} {
+		tun := TunnelConfig{Tag: "t", Transport: TransportDNSTT, Domain: d}
+		if err := tun.CheckDNSTTDomain(); (err == nil) != ok {
+			t.Errorf("%d characters: %v", len(d), err)
+		}
+	}
+	// A server that has such a tunnel already can still be changed, and its
+	// config loaded.
+	cfg := &Config{Backends: []BackendConfig{{Tag: "b", Type: BackendCustom, Address: "127.0.0.1:80"}},
+		Tunnels: []TunnelConfig{{Tag: "t", Transport: TransportDNSTT, Backend: "b", Domain: domain(102)}}}
+	if err := cfg.Validate(); err != nil {
+		t.Errorf("an existing tunnel: %v", err)
+	}
+	if err := cfg.CheckUsable(); err != nil {
+		t.Errorf("a loaded config: %v", err)
+	}
+}
+
 // The limits are where real vaydns v0.2.8 clients stop working.
 func TestCheckUsableVayDNSLimits(t *testing.T) {
 	const short = "t.example.com"
 	const long = "a-rather-long-label-for-a-domain.and-another-quite-long-one.example.com"
-	// domain returns one of n characters.
-	domain := func(n int) string { return strings.Repeat("abcdefghi.", 30)[:n-1] + "x" }
 	for name, tt := range map[string]struct {
 		domain string
 		vay    VayDNSConfig
