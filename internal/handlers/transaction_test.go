@@ -94,6 +94,108 @@ func TestCheckRunning(t *testing.T) {
 	}
 }
 
+// What holds port 53 is named if the service that needs it is down.
+func TestDownDNSError(t *testing.T) {
+	defer func(old func(int, string) string, units string) { portHolders, service.UnitDir = old, units }(portHolders, service.UnitDir)
+	service.UnitDir = t.TempDir()
+	for name, tt := range map[string]struct {
+		mode, listen, down string
+		holders            string
+		active             bool
+		port               int // asked about; 0 if not asked
+		want               string
+	}{
+		"active tunnel":           {mode: "single", down: "dnstm-a", holders: "0.0.0.0:53 (named)", port: 53, want: "port 53 is in use by 0.0.0.0:53 (named); stop it"},
+		"nothing holds it":        {mode: "single", down: "dnstm-a", port: 53},
+		"another tunnel":          {mode: "single", down: "dnstm-b", holders: "0.0.0.0:53"},
+		"DNS router":              {mode: "multi", down: "dnstm-dnsrouter", holders: "*:53", port: 53, want: "in use by *:53; stop it"},
+		"own listen address":      {mode: "multi", listen: "192.0.2.1:5353", down: "dnstm-dnsrouter", holders: "192.0.2.1:5353", port: 5353, want: "port 5353 is in use"},
+		"tunnel behind it":        {mode: "multi", down: "dnstm-a", holders: "0.0.0.0:53 (dnstm)"},
+		"up again, holds it":      {mode: "single", down: "dnstm-a", active: true, holders: "0.0.0.0:53 (vaydns-server)"},
+		"nonsense listen address": {mode: "multi", listen: "x", down: "dnstm-dnsrouter", holders: "0.0.0.0:53"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fakeSystem(t, &fakeSnapshot{}, map[string]bool{tt.down: tt.active}, nil)
+			asked := 0
+			portHolders = func(port int, ip string) string {
+				asked = port
+				if tt.listen == "192.0.2.1:5353" && ip != "192.0.2.1" {
+					t.Errorf("asked about address %q", ip)
+				}
+				return tt.holders
+			}
+			cfg := &config.Config{Listen: config.ListenConfig{Address: tt.listen}, Route: config.RouteConfig{Mode: tt.mode, Active: "a"}}
+			err := downDNSError(cfg, []string{tt.down})
+			if err == nil || !strings.HasPrefix(err.Error(), "services did not stay running: "+tt.down) || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("got %v, want %q", err, tt.want)
+			}
+			if asked != tt.port || tt.want == "" && strings.Contains(err.Error(), "in use") {
+				t.Errorf("asked about port %d, want %d: %v", asked, tt.port, err)
+			}
+		})
+	}
+	if err := downDNSError(&config.Config{}, nil); err != nil {
+		t.Errorf("nothing is down: %v", err)
+	}
+	portHolders = func(_ int, ip string) string { return "asked for " + ip }
+	cfg := &config.Config{Listen: config.ListenConfig{Address: "[::]:53"}, Route: config.RouteConfig{Mode: "multi"}}
+	if got := dnsPortTaken(cfg); got != "port 53 is in use by asked for " {
+		t.Errorf("listening on every address: %q", got)
+	}
+}
+
+// After the config was lost, dnstm's own services may hold port 53. They are no
+// other program, and must not come back at the next boot.
+func TestOwnHolder(t *testing.T) {
+	defer func(old func(int, string) string, units string) { portHolders, service.UnitDir = old, units }(portHolders, service.UnitDir)
+	service.UnitDir = t.TempDir()
+	for name, address := range map[string]string{"dnstm-old": "192.0.2.1:53", "dnstm-behind": "127.0.0.1:5310"} {
+		unit := "[Service]\nExecStart=\"/usr/local/bin/vaydns-server\" \"-udp\" \"" + address + "\" \"-mtu\" \"1232\"\n"
+		if err := os.WriteFile(service.GetServicePath(name), []byte(unit), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	single, multi := &config.Config{Route: config.RouteConfig{Mode: "single", Active: "a"}}, &config.Config{Route: config.RouteConfig{Mode: "multi"}}
+	for name, tt := range map[string]struct {
+		cfg     *config.Config
+		holders string
+		active  []string
+		want    string
+	}{
+		"the router, now single":               {single, "192.0.2.1:53 (dnstm)", []string{"dnstm-dnsrouter", "dnstm-behind"}, "dnstm-dnsrouter"},
+		"a tunnel, now single":                 {single, "192.0.2.1:53 (vaydns-server)", []string{"dnstm-old"}, "dnstm-old"},
+		"a tunnel, now multi":                  {multi, "192.0.2.1:53 (vaydns-server)", []string{"dnstm-old", "dnstm-behind"}, "dnstm-old"},
+		"no names of programs":                 {single, "192.0.2.1:53", []string{"dnstm-dnsrouter"}, "dnstm-dnsrouter"},
+		"another program, tunnels run":         {multi, "*:53 (named)", []string{"dnstm-behind"}, ""},
+		"another program, nothing runs":        {single, "*:53 (named)", nil, ""},
+		"another program, router elsewhere":    {single, "192.0.2.2:53 (named)", []string{"dnstm-dnsrouter"}, ""},
+		"another program, tunnel elsewhere":    {multi, "192.0.2.2:5353 (named)", []string{"dnstm-old"}, ""},
+		"a tunnel's program that is no unit's": {multi, "*:53 (slipstream-serv)", []string{"dnstm-behind"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			active := map[string]bool{}
+			for _, a := range tt.active {
+				active[a] = true
+			}
+			fakeSystem(t, &fakeSnapshot{}, active, nil)
+			portHolders = func(int, string) string { return tt.holders }
+			wanted, _ := dnsService(tt.cfg)
+			out := &installOutput{}
+			reportInstalled(&actions.Context{Output: out}, tt.cfg, nil)
+			if quiet := tt.want != ""; quiet != (len(out.lines) == 1) {
+				t.Errorf("install said %q", out.lines)
+			}
+			want := "port 53 is in use by " + tt.holders + "; stop it"
+			if tt.want != "" {
+				want = "in use by " + tt.want + ", which still runs with an older config; stop it with 'systemctl disable --now " + tt.want + "'"
+			}
+			if err := downDNSError(tt.cfg, []string{wanted}); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("got %v, want %q", err, want)
+			}
+		})
+	}
+}
+
 func TestChangeServices(t *testing.T) {
 	onDisk := &config.Config{Route: config.RouteConfig{Mode: "single", Active: "old"}}
 	failed := errors.New("start failed")

@@ -607,7 +607,7 @@ func startLoadedConfig(ctx *actions.Context, cfg *config.Config, checkProxy bool
 	if checkProxy && !slices.Contains(check, proxy.ServiceName) {
 		check = append(check, proxy.ServiceName)
 	}
-	if err := checkRunning(check); err != nil {
+	if err := downDNSError(cfg, notRunning(check)); err != nil {
 		return err
 	}
 	ctx.Output.Status("Router started")

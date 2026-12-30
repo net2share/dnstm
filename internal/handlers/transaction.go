@@ -1,10 +1,13 @@
 package handlers
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/signal"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +16,8 @@ import (
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/dnsrouter"
+	"github.com/net2share/dnstm/internal/network"
 	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/reversesvc"
 	"github.com/net2share/dnstm/internal/router"
@@ -40,6 +45,7 @@ var (
 	isServiceEnabled  = service.IsServiceEnabled
 	serviceStates     = service.States
 	loadConfig        = config.Load
+	portHolders       = network.PortHolders
 )
 
 // stateSnapshot is a recorded config and service state that can be put back.
@@ -135,6 +141,82 @@ func notRunning(names []string) (down []string) {
 	return down
 }
 
+// dnsService returns the service that takes the queries of resolvers under
+// this config, and the address on which it listens.
+func dnsService(cfg *config.Config) (name, address string) {
+	if cfg.IsSingleMode() {
+		return router.GetServiceName(cfg.Route.Active), config.DefaultListenAddress
+	}
+	return dnsrouter.ServiceName, cmp.Or(cfg.Listen.Address, config.DefaultListenAddress)
+}
+
+// dnsPortTaken says which programs hold the port of dnsService, or returns "".
+// Ask only if that service is down: it would be named itself.
+func dnsPortTaken(cfg *config.Config) string {
+	_, address := dnsService(cfg)
+	host, portName, err := net.SplitHostPort(network.ResolveListenAddress(address))
+	if err != nil {
+		return ""
+	}
+	port, err := net.LookupPort("udp", portName)
+	if err != nil {
+		return ""
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
+		host = "" // a socket on any address is in the way
+	}
+	holders := portHolders(port, host)
+	if holders == "" {
+		return ""
+	}
+	return fmt.Sprintf("port %d is in use by %s", port, holders)
+}
+
+// tunnelPrograms are the names of the programs that tunnels run, as ss shows
+// them: at most 15 characters.
+var tunnelPrograms = regexp.MustCompile(`\b(vaydns-server|dnstt-server|slipstream-serv|ssserver)\b`)
+
+// ownHolder returns the running service of dnstm that has the port of dnsService
+// in its place, as after the config was lost, or "". taken is what dnsPortTaken
+// says. Without names of programs in it, any may be meant.
+func ownHolder(cfg *config.Config, taken string) string {
+	if taken == "" {
+		return ""
+	}
+	unnamed := !strings.Contains(taken, "(")
+	want, _ := dnsService(cfg)
+	if want != dnsrouter.ServiceName && isServiceActive(dnsrouter.ServiceName) && (unnamed || strings.Contains(taken, "(dnstm")) {
+		return dnsrouter.ServiceName
+	}
+	if !unnamed && !tunnelPrograms.MatchString(taken) {
+		return ""
+	}
+	units, _ := router.InstalledTunnelUnits()
+	for _, name := range units {
+		if name != want && isServiceActive(name) && router.ListensOutside(strings.TrimPrefix(name, router.ServicePrefix)) {
+			return name
+		}
+	}
+	return ""
+}
+
+// downDNSError is downError, and if dnsService is down, it names what holds its
+// port.
+func downDNSError(cfg *config.Config, down []string) error {
+	err := downError(down)
+	if name, _ := dnsService(cfg); !slices.Contains(down, name) || isServiceActive(name) {
+		return err
+	}
+	taken := dnsPortTaken(cfg)
+	if own := ownHolder(cfg, taken); own != "" {
+		return fmt.Errorf("%w\nits port is in use by %s, which still runs with an older config; stop it with 'systemctl disable --now %s' and try again", err, own, own)
+	}
+	if taken != "" {
+		return fmt.Errorf("%w\n%s; stop it and try again", err, taken)
+	}
+	return err
+}
+
 // stopTunnel is a seam for tests.
 var stopTunnel = func(t *config.TunnelConfig) error { return router.NewTunnel(t).Stop() }
 
@@ -182,7 +264,7 @@ func checkTunnels(cfg *config.Config, names []string) error {
 	if len(proxied) > 0 && len(down) > 0 && !slices.Contains(down, proxy.ServiceName) {
 		down = append(down, notRunning([]string{proxy.ServiceName})...)
 	}
-	err := downError(down)
+	err := downDNSError(cfg, down)
 	if len(proxied) == 0 || !slices.Contains(down, proxy.ServiceName) && isServiceActive(proxy.ServiceName) {
 		return err
 	}
