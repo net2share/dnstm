@@ -103,6 +103,8 @@ func TestValidateReverse(t *testing.T) {
 		{"bad record type", func(_ *Config, _ *BackendConfig, e *ExitConfig) { e.RecordType = "soa" }, "record_type must be one of"},
 		{"bad idle timeout", func(_ *Config, _ *BackendConfig, e *ExitConfig) { e.IdleTimeout = "10" }, "invalid idle_timeout"},
 		{"bad keepalive", func(_ *Config, _ *BackendConfig, e *ExitConfig) { e.KeepAlive = "0s" }, "invalid keep_alive"},
+		{"too many keepalives", func(_ *Config, _ *BackendConfig, e *ExitConfig) { e.KeepAlive = "499ms" }, "keep_alive must be at least 500ms"},
+		{"many keepalives", func(_ *Config, _ *BackendConfig, e *ExitConfig) { e.KeepAlive = "500ms" }, ""},
 		{"rare keepalive", func(_ *Config, _ *BackendConfig, e *ExitConfig) { e.KeepAlive = "10s" }, "keep_alive must be less"},
 	} {
 		cfg := &Config{

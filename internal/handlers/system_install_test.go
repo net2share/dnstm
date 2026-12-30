@@ -1,6 +1,11 @@
 package handlers
 
-import "testing"
+import (
+	"slices"
+	"testing"
+
+	"github.com/net2share/dnstm/internal/binary"
+)
 
 func TestInstallMode(t *testing.T) {
 	cases := []struct {
@@ -23,5 +28,17 @@ func TestInstallMode(t *testing.T) {
 		if set != c.wantSet || sw != c.wantSwitchTo {
 			t.Errorf("%s: got (%q, %q), want (%q, %q)", c.name, set, sw, c.wantSet, c.wantSwitchTo)
 		}
+	}
+}
+
+// vaydns-client is only for servers that are the way out of a reverse tunnel.
+func TestBinariesFor(t *testing.T) {
+	cfg := reverseConfig("multi")
+	if !slices.Contains(binariesFor(cfg), binary.BinaryVayDNSClient) {
+		t.Error("a way out does not get vaydns-client")
+	}
+	cfg.Exits = nil
+	if slices.Contains(binariesFor(cfg), binary.BinaryVayDNSClient) {
+		t.Error("another server gets vaydns-client")
 	}
 }

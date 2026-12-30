@@ -127,6 +127,8 @@ Several servers can join with the same link. One of them is in use: the first th
 - When the first server returns, it stands by. dnstm does not switch back by itself.
 - After heavy use, a resolver can stop answering for a domain for some minutes, and then for all of these servers at once. So let one of them begin with another resolver: `--resolver 1.1.1.1,8.8.8.8` when it joins.
 
+A way out sends about 3 DNS queries a second also while nobody uses it, to keep the tunnel open. That is some 230,000 a day.
+
 `dnstm reverse status -t <tag>` on the server that needs a way out lists the servers by number, and says which one is in use. The same command on a way out shows its own number. A server gets a new number each time its service starts.
 
 ## Speed

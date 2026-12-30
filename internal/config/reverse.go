@@ -71,6 +71,10 @@ var DefaultResolvers = []string{"8.8.8.8", "1.1.1.1"}
 // the names, and resolvers outside take the longest ones.
 const DefaultExitQnameLen = 253
 
+// minExitKeepAlive is the shortest keepalive of an exit. It comes with the
+// link, and each one costs DNS queries all the time.
+const minExitKeepAlive = 500 * time.Millisecond
+
 // keyHexLen is the length of a key or secret of 32 bytes in hex.
 const keyHexLen = 64
 
@@ -249,8 +253,12 @@ func (e *ExitConfig) validate() error {
 		return fmt.Errorf("invalid keep_alive: %w", err)
 	}
 	i, _ := time.ParseDuration(idle)
-	if k, _ := time.ParseDuration(keep); k >= i {
+	k, _ := time.ParseDuration(keep)
+	if k >= i {
 		return errors.New("keep_alive must be less than idle_timeout")
+	}
+	if k < minExitKeepAlive {
+		return fmt.Errorf("keep_alive must be at least %s", minExitKeepAlive)
 	}
 	return nil
 }

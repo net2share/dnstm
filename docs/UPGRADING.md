@@ -18,6 +18,15 @@ VayDNS tunnels:
 
 dnstm now also answers DNS queries over TCP, in single mode only with a VayDNS tunnel, because some resolvers need that to find the server again after a short interruption. The upgrade opens TCP port 53 in the server's firewall, also if v0.8.1 left it closed or you closed it. If your hosting provider has a firewall of its own, allow TCP port 53 there too. Tunnels work without it.
 
+### Back to an older version
+
+Remove the [reverse tunnels](REVERSE.md) first: versions before v0.9.0 do not know them. If you already went back:
+
+- On the server that needs a way out, the older version refuses most commands that change something: `unknown type reverse`. Tunnels keep running.
+- On a way out, it drops `exits` from the config the first time it saves it. The service that is left fails every few seconds.
+
+Update again, or take the reverse backend, its tunnel and `exits` out of the config and load it with `dnstm config load`. That also removes the services.
+
 ## From v0.7.1
 
 ### 1. Back up

@@ -148,11 +148,7 @@ func HandleInstall(ctx *actions.Context) error {
 		install = transport.Redownload
 	}
 	downloaded := map[binary.BinaryType]bool{}
-	bins := transport.RequiredBinaries()
-	if len(cfg.Exits) > 0 {
-		bins = append(bins, binary.BinaryVayDNSClient)
-	}
-	for _, bin := range bins {
+	for _, bin := range binariesFor(cfg) {
 		got, err := install(bin, statusFn)
 		if err != nil {
 			recordInstalledBinaries(ctx, downloaded)
@@ -377,6 +373,15 @@ func ensureSocksProxy(ctx *actions.Context, cfg *config.Config, newBinary bool) 
 	}
 	ctx.Output.Status(fmt.Sprintf("SOCKS proxy running on port %d (%s)", cfg.Proxy.Port, auth))
 	return nil
+}
+
+// binariesFor returns the programs that a server with this config needs.
+func binariesFor(cfg *config.Config) []binary.BinaryType {
+	bins := transport.RequiredBinaries()
+	if len(cfg.Exits) > 0 {
+		bins = append(bins, binary.BinaryVayDNSClient)
+	}
+	return bins
 }
 
 // installMode decides the operating mode for an install. A new install
