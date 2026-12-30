@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.9.0](https://github.com/net2share/dnstm/compare/v0.8.2...v0.9.0) (2026-12-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* **vaydns:** tunnels with the record types a and aaaa need vaydns-client v0.3.0 or later, and a tunnel of type a needs an MTU of at least 730.
+
+### Features
+
+* add reverse tunnels ([#200](https://github.com/net2share/dnstm/issues/200)) ([3208830](https://github.com/net2share/dnstm/commit/3208830aa59ac208e17026eaa7c211d6a99aeb00))
+* **router:** refuse queries for unknown domains ([#203](https://github.com/net2share/dnstm/issues/203)) ([0550556](https://github.com/net2share/dnstm/commit/0550556b0ee4ff9bedd17fbdd4ff498b2ce87617))
+* update VayDNS to v0.4.0 ([#205](https://github.com/net2share/dnstm/issues/205)) ([9d9ea66](https://github.com/net2share/dnstm/commit/9d9ea669e4af78a7093762c4a62091e8ea60500e))
+* **vaydns:** use VayDNS v0.3.0 ([#195](https://github.com/net2share/dnstm/issues/195)) ([db53892](https://github.com/net2share/dnstm/commit/db5389293fc6b131ab76c6b4fae441a39b34d7d8))
+
+
+### Bug Fixes
+
+* **router:** do not lose answers when many clients download ([#201](https://github.com/net2share/dnstm/issues/201)) ([755eb15](https://github.com/net2share/dnstm/commit/755eb1584aa3387adc0492f44fb33a85e230bc1a))
+* **router:** let resolvers remember that a name has no records ([#204](https://github.com/net2share/dnstm/issues/204)) ([ca125f1](https://github.com/net2share/dnstm/commit/ca125f1243d1d1afc257a44fc395570c8ed82a05))
+* **router:** limit the TCP connections to tunnels ([#202](https://github.com/net2share/dnstm/issues/202)) ([7230861](https://github.com/net2share/dnstm/commit/72308612e0bd6c02de6f4df3dfac385c20f17eee))
+* start the SOCKS proxy and DNS router that a tunnel needs ([#198](https://github.com/net2share/dnstm/issues/198)) ([e02384c](https://github.com/net2share/dnstm/commit/e02384c0bc106ad05701f932cf8adefe228f850e))
+* use sshtun-user v0.3.14 ([#197](https://github.com/net2share/dnstm/issues/197)) ([db8c35d](https://github.com/net2share/dnstm/commit/db8c35d545bd902a7c9d8a9c17cf89ba8101670d))
+* use sshtun-user v0.3.15 ([#199](https://github.com/net2share/dnstm/issues/199)) ([379fdf2](https://github.com/net2share/dnstm/commit/379fdf22a148816bd76a0327e04edfe8285fedec))
+
 ## [0.8.2](https://github.com/net2share/dnstm/compare/v0.8.1...v0.8.2) (2026-12-29)
 
 
