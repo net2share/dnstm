@@ -342,6 +342,7 @@ func (r *Router) passOn(s *stream, b *backend, query []byte) bool {
 		b.tcpAfter.Store(int64(time.Since(r.epoch) + tcpRetryDelay))
 		return false
 	}
+	b.closedSince.Store(0)
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()

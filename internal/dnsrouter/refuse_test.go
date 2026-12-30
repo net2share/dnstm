@@ -107,21 +107,87 @@ func TestRefusesOnlyPlainQueries(t *testing.T) {
 	wantSilence(t, c)
 }
 
-// A tunnel that is configured but down, or not up yet, is never refused.
-func TestTunnelDownIsNotRefused(t *testing.T) {
-	b := startBackend(t, "x", false)
-	r := startRouter(t, []Route{
-		{Domain: "t.example.com", Backend: b.addr()},
-		{Domain: "v.example.com", Backend: b.addr(), TCP: true},
-	})
-	b.conn.Close()
+// While a tunnel restarts, its queries get no answer, and later a refusal. When
+// it is back, it gets them again.
+func TestTunnelDown(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		tcp  bool
+	}{{"UDP only", false}, {"TCP too", true}} {
+		t.Run(tt.name, func(t *testing.T) {
+			b, other := startBackend(t, "x", false), startBackend(t, "other", false)
+			r := startRouter(t, []Route{
+				{Domain: "t.example.com", Backend: b.addr(), TCP: tt.tcp},
+				{Domain: "o.example.com", Backend: other.addr()},
+			})
+			udp, tcp := client(t, r), tcpClient(t, r)
+			ask(t, udp, 1, "a.t.example.com")
+			b.conn.Close()
+			for range 20 {
+				udp.Write(query(1, "a.t.example.com"))
+				tcp.Write(framed(query(2, "a.t.example.com")))
+				time.Sleep(2 * time.Millisecond)
+			}
+			wantSilence(t, udp)
+			wantSilence(t, tcp)
+
+			down := r.backends[b.addr()]
+			if down.closedSince.Load() == 0 {
+				t.Fatal("no query came back")
+			}
+			down.closedSince.Add(-int64(closedGrace))
+			for id := range uint16(50) {
+				q := ednsQuery(id, "A.t.example.com", 1232)
+				want := refused(q, true)
+				udp.Write(q)
+				buf := make([]byte, MaxPacketSize)
+				udp.SetReadDeadline(time.Now().Add(2 * time.Second))
+				if n, err := udp.Read(buf); err != nil || !slices.Equal(buf[:n], want) {
+					t.Fatalf("query %d over UDP: %x, %v, want %x", id, buf[:n], err, want)
+				}
+				if got := askTCP(t, tcp, q); !slices.Equal(got, want) {
+					t.Fatalf("query %d over TCP: %x, want %x", id, got, want)
+				}
+				if id%10 == 0 {
+					ask(t, udp, 1, "a.o.example.com")
+				}
+			}
+			if n := r.BackendStats()[b.addr()]; n != 0 {
+				t.Errorf("%d queries are pending", n)
+			}
+
+			// Its first query gets its answer, and the next restart is a new one.
+			startBackendAt(t, b.conn.LocalAddr().(*net.UDPAddr), "x", false)
+			ask(t, udp, 3, "a.t.example.com")
+			if down.closedSince.Load() != 0 {
+				t.Error("the tunnel still counts as down")
+			}
+		})
+	}
+}
+
+// A tunnel that takes queries over TCP is not down.
+func TestTunnelBackOverTCP(t *testing.T) {
+	_, b := startBoth(t)
+	r := startRouter(t, []Route{{Domain: "t.example.com", Backend: b.ln.Addr().String(), TCP: true}})
+	down := r.backends[b.ln.Addr().String()]
+	down.closedSince.Store(1)
+	askTCP(t, tcpClient(t, r), query(1, "a.t.example.com"))
+	if down.closedSince.Load() != 0 {
+		t.Error("the tunnel still counts as down")
+	}
+}
+
+// A tunnel that runs but ignores queries, as slipstream does with those of a
+// stranger, is not refused.
+func TestSilentTunnelIsNotRefused(t *testing.T) {
+	b := startBackend(t, "x", true)
+	r := startRouter(t, []Route{{Domain: "t.example.com", Backend: b.addr()}})
+	r.backends[b.addr()].closedSince.Store(1)
 	udp, tcp := client(t, r), tcpClient(t, r)
-	for range 20 { // the kernel reports the closed port on some of them
+	for range 200 {
 		udp.Write(query(1, "a.t.example.com"))
-		udp.Write(query(2, "a.V.eXample.COM"))
-		udp.Write(query(5, "T.example.com"))
-		tcp.Write(framed(query(3, "a.t.example.com"), query(4, "a.v.example.com")))
-		time.Sleep(5 * time.Millisecond)
+		tcp.Write(framed(query(2, "a.t.example.com")))
 	}
 	wantSilence(t, udp)
 	wantSilence(t, tcp)

@@ -33,7 +33,12 @@ type testBackend struct {
 
 func startBackend(t *testing.T, tag string, silent bool) *testBackend {
 	t.Helper()
-	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	return startBackendAt(t, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)}, tag, silent)
+}
+
+func startBackendAt(t *testing.T, addr *net.UDPAddr, tag string, silent bool) *testBackend {
+	t.Helper()
+	conn, err := net.ListenUDP("udp", addr)
 	if err != nil {
 		t.Fatal(err)
 	}

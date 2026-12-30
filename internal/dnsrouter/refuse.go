@@ -5,12 +5,13 @@ import (
 	"net"
 	"slices"
 	"strings"
+	"time"
 )
 
-// Queries for a domain without a route are answered with REFUSED, as other DNS
-// servers do. Without an answer, some resolvers stop asking for the domain for
-// up to 15 minutes, also when its tunnel is there again, and hold it against
-// the other tunnels of this server.
+// Queries for a domain without a route, or for a tunnel that is down, are
+// answered with REFUSED, as other DNS servers do. Without an answer, some
+// resolvers stop asking for the domain for up to 15 minutes, also when its
+// tunnel is there again, and hold it against the other tunnels of this server.
 const rcodeRefused = 5
 
 // ownAnswer is what the router answers to a query that is for no tunnel.
@@ -28,13 +29,20 @@ const (
 // ownPerSecond is the most answers of the router itself sent over UDP per
 // second. Further queries are dropped, so a flood costs little more than
 // reading it, and one of unknown names leaves the answers that a strict
-// resolver needs. Over TCP all are answered: Knot Resolver asks again there,
-// and gives up on the server, with all its tunnels, if answers are missing.
+// resolver needs. Over TCP all are answered, except in a burst for a tunnel that
+// is down: Knot Resolver asks again there, and gives up on the server, with all
+// its tunnels, if answers are missing.
 var ownPerSecond = [...]int64{refuse: 1000, noData: 10000}
 
 // ownQueue is the most answers of the router itself waiting to be sent over
 // UDP. More are lost.
 const ownQueue = 1024
+
+// closedGrace is how long a tunnel's port has been closed before its queries are
+// refused. In a restart, resolvers ask again, and their clients notice nothing.
+// A tunnel that has answered nothing since it was closed before gets no new
+// grace: a refusal does no harm where nobody gets answers.
+const closedGrace = 2 * time.Second
 
 // allowOwnAnswers starts a new second.
 func (r *Router) allowOwnAnswers() {
@@ -120,6 +128,45 @@ func (r *Router) answerUDP(query []byte, own ownAnswer, client *net.UDPAddr) {
 		default:
 		}
 	}
+}
+
+// refuseReturned refuses the queries that came back from a tunnel, as nothing
+// listens on its port. No tunnel has seen them, so one that runs is never
+// refused, also if it ignores a query.
+func (r *Router) refuseReturned(b *backend) {
+	b.returnedMu.Lock()
+	defer b.returnedMu.Unlock()
+	if b.returned == nil {
+		b.returned = make([]byte, 1024) // at most 520 bytes of a query come back
+	}
+	forReturned(b.conn, b.returned, func(query []byte) {
+		if len(query) < dnsHeaderSize {
+			return
+		}
+		_, question, err := questionKey(query)
+		if err != nil {
+			return
+		}
+		pq, ok := b.take(binary.BigEndian.Uint16(query), question)
+		if !ok {
+			return
+		}
+		r.errorsTotal.Add(1)
+		now, since := time.Since(r.epoch), time.Duration(b.closedSince.Load())
+		if since == 0 {
+			b.closedSince.Store(int64(now))
+			return
+		}
+		if now-since < closedGrace {
+			return
+		}
+		binary.BigEndian.PutUint16(query, pq.id)
+		if pq.stream == nil {
+			r.answerUDP(query, refuse, pq.client)
+		} else if a := refuse.to(query); a != nil {
+			r.answer(pq.stream, append(binary.BigEndian.AppendUint16(make([]byte, 0, 2+len(a)), uint16(len(a))), a...))
+		}
+	})
 }
 
 // sendOwnAnswers sends the answers over UDP, so that a full send buffer does
