@@ -88,6 +88,33 @@ func TestTunnelOptions(t *testing.T) {
 	}
 }
 
+// The backend of a reverse tunnel goes with its tunnel, so its page offers no
+// Remove that would be refused. For others in use, the refusal names the tunnels.
+func TestBackendPage(t *testing.T) {
+	cfg := testContext("").Config
+	cfg.Backends = append(cfg.Backends, config.BackendConfig{Tag: "way-out", Type: config.BackendReverse, Address: "127.0.0.1:2000"}, config.BackendConfig{Tag: "left", Type: config.BackendReverse, Address: "127.0.0.1:2001"},
+		config.BackendConfig{Tag: "shad", Type: config.BackendShadowsocks})
+	cfg.Tunnels = append(cfg.Tunnels, config.TunnelConfig{Tag: "rev", Transport: config.TransportVayDNS, Backend: "way-out", Domain: "r.example.com"})
+	for tag, want := range map[string]string{
+		"socks":   "127.0.0.1:1080: status auth back",
+		"ssh":     "127.0.0.1:22: status back",
+		"web":     "127.0.0.1:80: status remove back",
+		"free":    "127.0.0.1:81: status remove back",
+		"shad":    "SIP003 plugin mode: status remove back",
+		"way-out": "127.0.0.1:2000\nBelongs to the reverse tunnel 'rev', and is removed with it.: status back",
+		"left":    "127.0.0.1:2001: status remove back",
+	} {
+		got, options := backendPage(cfg, cfg.GetBackendByTag(tag))
+		got += ":"
+		for _, o := range options {
+			got += " " + o.Value
+		}
+		if got != want {
+			t.Errorf("%s: %q, want %q", tag, got, want)
+		}
+	}
+}
+
 // Enter pressed again after a change must not repeat it.
 func TestCursorAfterAction(t *testing.T) {
 	options := []tui.MenuOption{{Label: "First", Value: "x"}, {Separator: true}, {Label: "Second", Value: "y"}}

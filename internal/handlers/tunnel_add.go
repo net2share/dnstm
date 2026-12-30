@@ -87,6 +87,7 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 		Title:       "Backend",
 		Description: "Where the tunnel's traffic goes. If unsure, choose socks, the built-in proxy.",
 		Options:     backendOptions,
+		Selected:    max(slices.IndexFunc(backendOptions, func(o tui.MenuOption) bool { return o.Value == config.BuiltinSocksTag }), 0),
 	})
 	if err != nil {
 		return nil, err
