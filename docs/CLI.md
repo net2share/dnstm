@@ -48,6 +48,7 @@ This command:
 - Downloads and installs transport binaries
 - Starts the built-in SOCKS5 proxy (`dnstm-socks`) with a generated user and password
 - Configures firewall rules (port 53 UDP/TCP)
+- Warns if another program holds port 53, which tunnels need
 
 Running `dnstm install` again after an install that failed or was interrupted part way finishes it, keeping the configuration and mode. `dnstm update` says so when an install did not finish.
 
@@ -87,7 +88,7 @@ dnstm tunnel share -t <tag> [flags]       # Generate shareable dnst:// URL
 
 `tunnel start` starts only the tunnel named. In multi mode, `tunnel add`, `start` and `restart` name the other tunnels that should run but do not, as after `router stop`; `router start` starts them.
 
-`tunnel add`, `start` and `restart` wait a few seconds after starting the tunnel and fail, naming the unit to check with `journalctl`, if it does not stay running (for example, port 53 is in use or a key is unreadable). systemd keeps retrying such a tunnel until it is fixed or stopped. In multi mode, `tunnel add` and `start` also start the DNS router (or restart it, so it picks up the routes) and check it the same way. `tunnel restart` does that only if the router is down; one that you disabled in systemd stays off.
+`tunnel add`, `start` and `restart` wait a few seconds after starting the tunnel and fail, naming the unit to check with `journalctl`, if it does not stay running (for example, port 53 is in use or a key is unreadable). If another program holds port 53, they name it, as `router start` and `config load` do. systemd keeps retrying such a tunnel until it is fixed or stopped. In multi mode, `tunnel add` and `start` also start the DNS router (or restart it, so it picks up the routes) and check it the same way. `tunnel restart` does that only if the router is down; one that you disabled in systemd stays off.
 
 ### Tunnel Add Flags
 

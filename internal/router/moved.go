@@ -54,6 +54,13 @@ func FollowAddress(cfg *config.Config) error {
 	return nil
 }
 
+// ListensOutside reports whether the tunnel's service listens on an address that
+// resolvers reach, as in single mode.
+func ListensOutside(tag string) bool {
+	addr, ok := boundAddress(tag)
+	return ok && !addr.IsLoopback()
+}
+
 // boundAddress returns the address the tunnel's service listens on. With
 // Shadowsocks it is in the generated config, not in the unit. A unit that is
 // a link is the admin's: masked, or kept elsewhere.

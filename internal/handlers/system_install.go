@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/binary"
@@ -176,8 +178,9 @@ func HandleInstall(ctx *actions.Context) error {
 	}
 
 	// The built-in SOCKS proxy is dnstm itself, serving the socks backend.
-	if err := ensureSocksProxy(ctx, cfg, newBinary); err != nil {
-		ctx.Output.Warning("SOCKS proxy: " + err.Error())
+	proxyErr := ensureSocksProxy(ctx, cfg, newBinary)
+	if proxyErr != nil {
+		ctx.Output.Warning("SOCKS proxy: " + proxyErr.Error())
 	}
 
 	// Step 6: Configure firewall
@@ -207,7 +210,7 @@ func HandleInstall(ctx *actions.Context) error {
 		}
 	}
 
-	ctx.Output.Success("Installation complete!")
+	reportInstalled(ctx, cfg, proxyErr)
 
 	// Show next steps (different for CLI vs interactive)
 	if ctx.IsInteractive {
@@ -224,6 +227,21 @@ func HandleInstall(ctx *actions.Context) error {
 	}
 
 	return nil
+}
+
+// reportInstalled says that the install is done, and what would keep tunnels
+// from working.
+func reportInstalled(ctx *actions.Context, cfg *config.Config, proxyErr error) {
+	if name, _ := dnsService(cfg); !isServiceActive(name) {
+		if taken := dnsPortTaken(cfg); taken != "" && ownHolder(cfg, taken) == "" {
+			ctx.Output.Warning(fmt.Sprintf("Tunnels cannot take queries: %s; stop it before you start one", taken))
+		}
+	}
+	if proxyErr != nil {
+		ctx.Output.Warning("Installation complete, but the SOCKS proxy does not run as it should: see above")
+		return
+	}
+	ctx.Output.Success("Installation complete!")
 }
 
 // restartTunnels restarts the running tunnels, which otherwise keep the
@@ -331,8 +349,8 @@ func recordInstalledBinaries(ctx *actions.Context, downloaded map[binary.BinaryT
 
 // ensureSocksProxy writes the SOCKS proxy's unit and starts it, on the
 // configured port or, the first time, on a free one. A running proxy is
-// restarted only if its unit or the dnstm binary changed, so its sessions
-// survive a reinstall.
+// restarted only if its unit or the dnstm binary changed, or if it does not
+// listen on that port, so its sessions survive a reinstall.
 func ensureSocksProxy(ctx *actions.Context, cfg *config.Config, newBinary bool) error {
 	if cfg.Proxy.Port == 0 {
 		port, err := proxy.FindAvailablePort()
@@ -352,11 +370,17 @@ func ensureSocksProxy(ctx *actions.Context, cfg *config.Config, newBinary bool) 
 		return err
 	}
 	after, err := os.ReadFile(unit)
+	b := cfg.GetBackendByTag(config.BuiltinSocksTag)
 	switch {
 	case !active:
 		err = proxy.Start()
 	case newBinary || err != nil || !bytes.Equal(before, after):
 		err = proxy.Restart() // to run the new binary or unit
+	case b != nil && !portInUse(b.Address): // it was started with a config that is gone
+		if left := unknownTunnels(cfg); len(left) > 0 {
+			return fmt.Errorf("it still has the port and login of an older config, for tunnels that run but are not in the config now: %s. Before you add a tunnel that needs it, run 'systemctl restart %s'", strings.Join(left, ", "), proxy.ServiceName)
+		}
+		err = proxy.Restart()
 	}
 	if err != nil {
 		return err
@@ -367,11 +391,20 @@ func ensureSocksProxy(ctx *actions.Context, cfg *config.Config, newBinary bool) 
 		return err
 	}
 	auth := "no authentication"
-	if b := cfg.GetBackendByTag(config.BuiltinSocksTag); b != nil && b.HasSocksAuth() {
+	if b != nil && b.HasSocksAuth() {
 		auth = "user " + b.Socks.User
 	}
 	ctx.Output.Status(fmt.Sprintf("SOCKS proxy running on port %d (%s)", cfg.Proxy.Port, auth))
 	return nil
+}
+
+// unknownTunnels returns the running tunnel services that the config does not
+// have, as after it was lost.
+func unknownTunnels(cfg *config.Config) []string {
+	units, _ := router.InstalledTunnelUnits()
+	return slices.DeleteFunc(units, func(name string) bool {
+		return cfg.GetTunnelByTag(strings.TrimPrefix(name, router.ServicePrefix)) != nil || !isServiceActive(name)
+	})
 }
 
 // binariesFor returns the programs that a server with this config needs.
