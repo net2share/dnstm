@@ -214,6 +214,7 @@ func runMainMenu() error {
 			}
 
 			options = append(options, tui.MenuOption{Label: "Tunnels →", Value: actions.ActionTunnel})
+			options = append(options, tui.MenuOption{Label: "Reverse tunnels →", Value: actions.ActionReverse})
 			options = append(options, tui.MenuOption{Label: "Backends →", Value: actions.ActionBackend})
 			options = append(options, tui.MenuOption{Label: "Router →", Value: actions.ActionRouter})
 			options = append(options, tui.MenuOption{Label: "Update", Value: actions.ActionUpdate})
@@ -260,6 +261,8 @@ func handleMainMenuChoice(choice string) error {
 		return RunSubmenu(actions.ActionRouter)
 	case actions.ActionTunnel:
 		return runTunnelMenu()
+	case actions.ActionReverse:
+		return runReverseMenu()
 	case actions.ActionBackend:
 		return runBackendMenu()
 	case actions.ActionSSHUsers:
@@ -367,6 +370,15 @@ func tunnelTitle(tag string, state service.State, canStop bool) string {
 	return fmt.Sprintf("%s (%s)", tag, word)
 }
 
+// makeActive is the entry that puts a tunnel in the place of the active one.
+func makeActive(cfg *config.Config) tui.MenuOption {
+	label := "Make active"
+	if cfg.Route.Active != "" {
+		label = fmt.Sprintf("Make active (replaces '%s')", cfg.Route.Active)
+	}
+	return tui.MenuOption{Label: label, Value: activate}
+}
+
 // tunnelOptions are the entries of a tunnel's page. In single mode only the
 // active tunnel can be started; another one can take its place.
 func tunnelOptions(cfg *config.Config, tag string, isRunning, canStop bool) []tui.MenuOption {
@@ -377,11 +389,7 @@ func tunnelOptions(cfg *config.Config, tag string, isRunning, canStop bool) []tu
 	}
 	switch {
 	case cfg.IsSingleMode() && cfg.Route.Active != tag:
-		label := "Make active"
-		if cfg.Route.Active != "" {
-			label = fmt.Sprintf("Make active (replaces '%s')", cfg.Route.Active)
-		}
-		options = append(options, tui.MenuOption{Label: label, Value: activate})
+		options = append(options, makeActive(cfg))
 	case isRunning:
 		options = append(options, tui.MenuOption{Label: "Restart", Value: "restart"}, tui.MenuOption{Label: "Stop", Value: "stop"})
 	default:
@@ -410,7 +418,7 @@ func runTunnelManageMenu(tag string) error {
 		}
 
 		tunnel := router.NewTunnel(tunnelCfg)
-		state := tunnel.State()
+		state := router.TunnelStates(cfg)[tag]
 		// A crash-looping tunnel, a failed one still enabled at boot, or (in
 		// multi mode) one the config would start again, is not running but
 		// can be stopped.

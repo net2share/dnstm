@@ -12,6 +12,7 @@ func TestExclusiveActions(t *testing.T) {
 		ActionBackendAdd, ActionBackendAuth, ActionBackendRemove,
 		ActionConfigLoad,
 		ActionInstall, ActionUninstall, ActionUpdate,
+		ActionReverseAdd, ActionReverseJoin, ActionReverseRemove, ActionReverseStart, ActionReverseStop,
 		ActionRouterMode, ActionRouterRestart, ActionRouterStart, ActionRouterStop, ActionRouterSwitch,
 		ActionTunnelAdd, ActionTunnelRemove, ActionTunnelRestart, ActionTunnelStart, ActionTunnelStop,
 	}

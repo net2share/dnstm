@@ -48,7 +48,7 @@ Existing servers, and the tool that will migrate them to the next major version,
 
 | Files                                                 | What they pin                                    |
 | ----------------------------------------------------- | ------------------------------------------------ |
-| `internal/{transport,proxy,dnsrouter}/testdata/`      | systemd units and the Shadowsocks `config.json`  |
+| `internal/{transport,proxy,dnsrouter,reversesvc}/testdata/` | systemd units and the Shadowsocks `config.json`  |
 | `internal/config/testdata/config-fields.txt`          | The fields of `/etc/dnstm/config.json`           |
 | `internal/handlers/testdata/upgrade-steps.txt`        | The upgrade steps and their order                |
 | `internal/handlers/testdata/server-names.txt`         | Paths, unit names, backend and transport types   |
@@ -104,7 +104,7 @@ Use environment variables to override binary paths:
 | `DNSTM_SSSERVER_PATH`          | ssserver          |
 | `DNSTM_SSHTUN_USER_PATH`       | sshtun-user       |
 
-**Client binaries (test only):**
+**Client binaries (test only, except that the way out of a reverse tunnel runs vaydns-client):**
 
 | Variable                            | Binary            |
 | ----------------------------------- | ----------------- |

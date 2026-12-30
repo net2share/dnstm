@@ -24,7 +24,8 @@ const (
 	BinarySSHTunUser       BinaryType = "sshtun-user"
 	BinaryVayDNSServer     BinaryType = "vaydns-server"
 
-	// Client binaries (used in testing)
+	// Client binaries (used in testing; vaydns-client also by the outside
+	// server of a reverse tunnel)
 	BinaryDNSTTClient      BinaryType = "dnstt-client"
 	BinarySlipstreamClient BinaryType = "slipstream-client"
 	BinarySSLocal          BinaryType = "sslocal"
@@ -143,7 +144,8 @@ var DefaultBinaries = map[BinaryType]BinaryDef{
 		},
 	},
 
-	// Client binaries - pinned versions for testing only
+	// Client binaries - for testing, except vaydns-client, whose version is
+	// the one of vaydns-server
 	BinaryDNSTTClient: {
 		Type:          BinaryDNSTTClient,
 		EnvVar:        "DNSTM_TEST_DNSTT_CLIENT_PATH",
@@ -388,6 +390,17 @@ func ServerBinaries() []BinaryDef {
 		if def, ok := DefaultBinaries[bt]; ok && IsSupported(bt) {
 			defs = append(defs, def)
 		}
+	}
+	return defs
+}
+
+// ManagedBinaries returns definitions of the binaries that dnstm installs and
+// updates: the server binaries, and vaydns-client, which only servers that are
+// the way out of a reverse tunnel need.
+func ManagedBinaries() []BinaryDef {
+	defs := ServerBinaries()
+	if IsSupported(BinaryVayDNSClient) {
+		defs = append(defs, DefaultBinaries[BinaryVayDNSClient])
 	}
 	return defs
 }

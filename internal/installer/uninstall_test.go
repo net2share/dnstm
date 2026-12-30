@@ -3,9 +3,12 @@ package installer
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/net2share/dnstm/internal/network"
+	"github.com/net2share/dnstm/internal/service"
+	"github.com/net2share/dnstm/internal/testutil"
 	"github.com/net2share/dnstm/internal/updater"
 )
 
@@ -46,5 +49,39 @@ func TestSSHTunnelsSetUp(t *testing.T) {
 		if got := sshTunnelsSetUp(); got != (i == 1) {
 			t.Errorf("with %s: %v", name, got)
 		}
+	}
+}
+
+// A vaydns-client that dnstm did not install is not named either.
+func TestBinariesOf(t *testing.T) {
+	const client = "/usr/local/bin/vaydns-client"
+	m := updater.NewManifest()
+	if slices.Contains(binariesOf(nil), client) || slices.Contains(binariesOf(m), client) {
+		t.Error("vaydns-client without a record of it")
+	}
+	m.SetVersion("vaydns-client", "v0.3.0")
+	if got := binariesOf(m); !slices.Contains(got, client) || len(got) != len(transportBinaries)+1 {
+		t.Errorf("binaries %v", got)
+	}
+}
+
+// Uninstall leaves no unit of a tunnel, also of those that are not in the
+// config any more. The router and the proxy have their own steps.
+func TestRemoveTunnelUnits(t *testing.T) {
+	calls := testutil.FakeServer(t, []string{"dnstm-reverse@a", "dnstm-a"}, nil)
+	for _, name := range []string{"dnstm-a", "dnstm-reverse@a", "dnstm-reverse@old", "dnstm-dnsrouter", "dnstm-socks"} {
+		if err := os.WriteFile(service.GetServicePath(name), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := removeTunnelUnits(); err != nil {
+		t.Fatal(err)
+	}
+	left, err := service.InstalledServices("dnstm-")
+	if err != nil || !slices.Equal(left, []string{"dnstm-dnsrouter", "dnstm-socks"}) {
+		t.Errorf("left: %v, %v", left, err)
+	}
+	if got := calls(); slices.Index(got, "stop dnstm-reverse@a") < 0 || slices.Index(got, "stop dnstm-reverse@a") > slices.Index(got, "stop dnstm-a") {
+		t.Errorf("%q", got)
 	}
 }

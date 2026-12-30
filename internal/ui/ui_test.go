@@ -30,3 +30,26 @@ func TestAskShowsOneReason(t *testing.T) {
 		t.Errorf("shown: %q", shown)
 	}
 }
+
+// A link is longer than a small screen has room for, above the reason. The
+// reason names the way through the menu, not a command.
+func TestAskDropsLinks(t *testing.T) {
+	defer func(old func(tui.InputConfig) (string, bool, error)) { RunInput = old }(RunInput)
+	answers := []string{"dnst://wrong", "good"}
+	var shown []tui.InputConfig
+	RunInput = func(c tui.InputConfig) (string, bool, error) {
+		shown = append(shown, c)
+		return answers[len(shown)-1], true, nil
+	}
+	if _, _, err := Ask(tui.InputConfig{}, func(v string) error {
+		if v != "good" {
+			return errors.New("made by 'dnstm reverse add'")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if shown[1].Value != "" || strings.Contains(shown[1].Description, "dnstm") || !strings.Contains(shown[1].Description, "Reverse tunnels") {
+		t.Errorf("%+v", shown[1])
+	}
+}

@@ -30,6 +30,11 @@ func (c *Config) CheckUsable() error {
 			return fmt.Errorf("tunnel '%s': %w", c.Tunnels[i].Tag, err)
 		}
 	}
+	for _, e := range c.Exits {
+		if len(e.Tag) > maxTagLen {
+			return fmt.Errorf("exit '%s': tag is longer than %d characters", e.Tag, maxTagLen)
+		}
+	}
 	return nil
 }
 
@@ -97,13 +102,20 @@ const maxDomainNameRecords = 118
 // and no client gets any data.
 const maxKCPWindow = 65535
 
-// checkVayDNSRoom refuses a client ID or domain too long for any client. A
-// query's DNS name has 253 bytes for the domain and, in base32, the client ID,
-// the framing and at least 25 bytes of data (vaydns client.DNSNameCapacity and
+// minData is the least data in a VayDNS query.
+const minData = 25
+
+// nameRoom returns how many bytes a query's DNS name of at most length
+// characters holds besides the domain, in base32: the client ID, the framing
+// and at least minData (vaydns client.DNSNameCapacity and
 // WireConfig.DataOverhead).
+func nameRoom(length int, domain string) int {
+	return (length - len(strings.TrimSuffix(domain, ".")) - 1) * 63 / 64 * 5 / 8
+}
+
+// checkVayDNSRoom refuses a client ID or domain too long for any client.
 func (t *TunnelConfig) checkVayDNSRoom() error {
-	const minData = 25
-	room := (253 - len(strings.TrimSuffix(t.Domain, ".")) - 1) * 63 / 64 * 5 / 8
+	room := nameRoom(253, t.Domain)
 	id, framing := t.VayDNS.VayDNSClientIDSizeForFlag(), 1
 	switch {
 	case t.VayDNS.DnsttCompat:

@@ -15,6 +15,7 @@ const (
 	BackendSSH         BackendType = "ssh"
 	BackendShadowsocks BackendType = "shadowsocks"
 	BackendCustom      BackendType = "custom"
+	BackendReverse     BackendType = "reverse"
 )
 
 // BackendConfig configures a backend service.
@@ -24,6 +25,7 @@ type BackendConfig struct {
 	Address     string             `json:"address,omitempty"`
 	Shadowsocks *ShadowsocksConfig `json:"shadowsocks,omitempty"`
 	Socks       *SocksConfig       `json:"socks,omitempty"`
+	Reverse     *ReverseConfig     `json:"reverse,omitempty"`
 }
 
 // SocksConfig holds SOCKS5 authentication configuration.
@@ -70,10 +72,10 @@ func (b *BackendConfig) HasSocksAuth() bool {
 }
 
 // IsManaged returns true if dnstm runs this backend's service: the
-// built-in SOCKS proxy, or a Shadowsocks server. Another SOCKS backend is a
-// proxy of the user's own.
+// built-in SOCKS proxy, a Shadowsocks server, or a reverse tunnel's service.
+// Another SOCKS backend is a proxy of the user's own.
 func (b *BackendConfig) IsManaged() bool {
-	return b.IsBuiltinSocks() || b.Type == BackendShadowsocks
+	return b.IsBuiltinSocks() || b.Type == BackendShadowsocks || b.Type == BackendReverse
 }
 
 // IsBuiltIn returns true for the two backends dnstm always has, which
@@ -129,6 +131,13 @@ var BackendTypeRegistry = map[BackendType]BackendTypeInfo{
 		Description: "Custom TCP service",
 		Category:    CategoryCustom,
 	},
+	BackendReverse: {
+		Type:        BackendReverse,
+		Name:        "Reverse tunnel",
+		Description: "Way out through another server",
+		Category:    CategoryBuiltIn,
+		Binary:      "/usr/local/bin/dnstm", // dnstm reverse serve
+	},
 }
 
 // IsInstalled returns true if the backend type's binary is available.
@@ -151,7 +160,8 @@ func GetBackendTypeInfo(t BackendType) *BackendTypeInfo {
 	return nil
 }
 
-// GetBackendTypes returns all available backend types.
+// GetBackendTypes returns the backend types for tunnels of the user's own. A
+// reverse backend comes with its tunnel ('dnstm reverse add').
 func GetBackendTypes() []BackendType {
 	return []BackendType{
 		BackendSOCKS,

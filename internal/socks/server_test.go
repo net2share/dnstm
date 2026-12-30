@@ -2,15 +2,19 @@ package socks
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -465,4 +469,91 @@ func TestWriteAllKeepsASlowReader(t *testing.T) {
 	if err := writeAll(&trickleConn{step: 0}, payload, &last); !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Errorf("a peer accepting nothing: %v, want the write timeout", err)
 	}
+}
+
+// A Dial of another package takes the place of the rules, and its error can
+// be the reply.
+func TestOwnDial(t *testing.T) {
+	host, port := splitHostPort(t, echoServer(t))
+	proxy := startServer(t, &Server{DialTimeout: time.Hour, Dial: func(ctx context.Context, h, p string) (net.Conn, error) {
+		if d, ok := ctx.Deadline(); !ok || time.Until(d) < 50*time.Minute || p != strconv.Itoa(int(port)) {
+			t.Errorf("port %s, deadline %v", p, d)
+		}
+		if h != "echo.example" {
+			return nil, fmt.Errorf("no such host: %w", ReplyError(repHostUnreachable))
+		}
+		return net.Dial("tcp", net.JoinHostPort(host, p))
+	}}, false)
+	c, code := connect(t, proxy, "", "", atypDomain, "echo.example", port, cmdConnect)
+	c.Write([]byte("hi"))
+	b := make([]byte, 2)
+	if io.ReadFull(c, b); code != repSucceeded || string(b) != "hi" {
+		t.Errorf("reply %d, %q", code, b)
+	}
+	if _, code := connect(t, proxy, "", "", atypDomain, "other.example", port, cmdConnect); code != repHostUnreachable {
+		t.Errorf("reply %d, want %d", code, repHostUnreachable)
+	}
+}
+
+// brokenConn fails with err once the connection inside it has ended.
+type brokenConn struct {
+	*net.TCPConn
+	err error
+}
+
+func (c brokenConn) Read(b []byte) (int, error) {
+	n, err := c.TCPConn.Read(b)
+	if err == io.EOF {
+		err = c.err
+	}
+	return n, err
+}
+
+// Only a cut resets the other connection, also after that has sent its end.
+func TestRelayTellsCutFromEnd(t *testing.T) {
+	for _, halfClosed := range []bool{false, true} {
+		for _, c := range []struct{ err, want error }{{io.EOF, nil}, {io.ErrClosedPipe, nil}, {ErrCut, syscall.ECONNRESET}} {
+			client, a := tcpPair(t)
+			target, b := tcpPair(t)
+			go func() {
+				Relay(a, brokenConn{b, c.err})
+				a.Close()
+				b.Close()
+			}()
+			target.Write([]byte("part"))
+			if halfClosed {
+				client.CloseWrite()
+				if _, err := target.Read(make([]byte, 1)); err != io.EOF {
+					t.Errorf("the target got %v, want the end", err)
+				}
+			}
+			io.ReadFull(client, make([]byte, 4))
+			target.CloseWrite()
+			if !halfClosed && c.err == io.EOF {
+				client.CloseWrite() // or the relay goes on
+			}
+			if _, err := io.ReadAll(client); !errors.Is(err, c.want) {
+				t.Errorf("%v (half closed: %v): the client got %v, want %v", c.err, halfClosed, err, c.want)
+			}
+		}
+	}
+}
+
+func tcpPair(t *testing.T) (a, b *net.TCPConn) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	c, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := ln.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close(); d.Close() })
+	return c.(*net.TCPConn), d.(*net.TCPConn)
 }

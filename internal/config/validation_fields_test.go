@@ -86,8 +86,12 @@ func TestNormalize(t *testing.T) {
 	c := &Config{
 		Backends: []BackendConfig{{Tag: "b", Address: " 127.0.0.1:22 "}},
 		Tunnels:  []TunnelConfig{{Tag: "t", Domain: " t.example.com. ", VayDNS: &VayDNSConfig{Fallback: " 8.8.8.8:53"}}},
+		Exits:    []ExitConfig{{Tag: "e", Domain: " r.example.com. "}},
 	}
 	c.Normalize()
+	if c.Exits[0].Domain != "r.example.com" {
+		t.Errorf("not normalized: %q", c.Exits[0].Domain)
+	}
 	if c.Tunnels[0].Domain != "t.example.com" || c.Backends[0].Address != "127.0.0.1:22" || c.Tunnels[0].VayDNS.Fallback != "8.8.8.8:53" {
 		t.Errorf("not normalized: %q %q %q", c.Tunnels[0].Domain, c.Backends[0].Address, c.Tunnels[0].VayDNS.Fallback)
 	}

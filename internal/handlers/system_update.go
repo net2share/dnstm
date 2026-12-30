@@ -16,6 +16,7 @@ import (
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/proxy"
+	"github.com/net2share/dnstm/internal/reversesvc"
 	"github.com/net2share/dnstm/internal/syscmd"
 	"github.com/net2share/dnstm/internal/ui"
 	"github.com/net2share/dnstm/internal/updater"
@@ -400,6 +401,11 @@ func checkRestarted(names []string) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return checkRunning(names)
+	}
+	for i := range cfg.Tunnels {
+		if t := &cfg.Tunnels[i]; cfg.IsReverse(t) && slices.Contains(names, reversesvc.ServiceName(t.Tag)) && !slices.Contains(names, router.GetServiceName(t.Tag)) {
+			names = append(names, router.GetServiceName(t.Tag)) // restarted with it
+		}
 	}
 	if slices.Contains(names, proxy.ServiceName) {
 		for _, t := range proxiedTunnels(cfg, servicesToRun(cfg)) {

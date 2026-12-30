@@ -2,7 +2,7 @@
 
 ## Overview
 
-dnstm manages DNS tunnel services on Linux servers. It supports three transport protocols (Slipstream, DNSTT, and VayDNS) and four backend types.
+dnstm manages DNS tunnel services on Linux servers. It supports three transport protocols (Slipstream, DNSTT, and VayDNS) and five backend types.
 
 ## Transport Types
 
@@ -20,6 +20,7 @@ Transports forward traffic to backends:
 | `ssh`         | Built-in SSH server                | All               |
 | `shadowsocks` | Shadowsocks server (SIP003 plugin) | Slipstream only   |
 | `custom`      | Custom target address              | All               |
+| `reverse`     | Way out through another server (`dnstm reverse serve`) | VayDNS only       |
 
 ## Operating Modes
 
@@ -95,6 +96,17 @@ Serves the built-in `socks` backend in both modes. It is dnstm itself (`dnstm so
 
 It supports CONNECT only, and refuses destinations on the server and in private and special-purpose ranges, checked on the address it connects to. Tunnels of Shadowsocks backends with `block_private` connect out through it too. Its log does not name destinations: `journalctl -u dnstm-socks`. See [SOCKS5 Backend](CONFIGURATION.md#socks5-backend).
 
+### Reverse Tunnels (`dnstm-reverse@<tag>`)
+
+A [reverse tunnel](REVERSE.md) gives a server a way out through another one. Both servers run a service of this name, which is dnstm itself (`dnstm reverse serve <tag>`), as the `dnstm` user. A tag cannot contain an `@`, so no tunnel's unit has such a name.
+
+- **On the server that needs a way out**, the service takes the streams that the tunnel's `vaydns-server` delivers, and serves a SOCKS5 proxy on loopback, with a login, since others than the server's programs may reach loopback too, such as SSH tunnel users. It belongs to the tunnel's own unit `dnstm-<tag>`: that starts it (`Wants=`), and the two stop and restart together (`PartOf=` in both). So only the tunnel's unit is enabled, and whatever acts on tunnels acts on both. Before `vaydns-server` starts, `dnstm socks check` waits until the `dnstm` user listens on the port for the streams: another program there would get the tunnel's secret.
+- **On the way out**, the service runs `vaydns-client` as a child, keeps 16 streams open in advance, and connects to the destinations. When it stops, it first says goodbye through the tunnel, so that a server that stands by takes over at once. Therefore the unit has `KillMode=mixed`: systemd would otherwise end `vaydns-client` first.
+
+`vaydns-client` is installed by `reverse join`, not by `install`, at the version of `vaydns-server`.
+
+What `reverse status` shows comes from the service, which writes `/run/dnstm-reverse@<tag>/state.json`. systemd deletes that directory when the service stops, and dnstm reads it only while the service runs. The protocol between the two sides is described in `internal/reverse/stream.go`.
+
 ### Crypto Material (per-tunnel)
 
 Each tunnel stores its cryptographic material in `/etc/dnstm/tunnels/<tag>/`:
@@ -132,6 +144,7 @@ Each tunnel stores its cryptographic material in `/etc/dnstm/tunnels/<tag>/`:
 ├── slipstream-server     # Slipstream binary
 ├── dnstt-server          # DNSTT binary
 ├── vaydns-server         # VayDNS binary
+├── vaydns-client         # Only on the way out of a reverse tunnel
 ├── ssserver              # Shadowsocks binary
 └── sshtun-user           # SSH user management tool
 ```
@@ -156,6 +169,7 @@ The steps so far:
 - **Shadowsocks tunnels are rewritten.** Their log no longer names the sites clients fail to reach. Those with `block_private` wait for the SOCKS proxy: v0.8.0 let them run while another program held the proxy's port.
 - **Port 53 is opened for TCP too.** v0.8.1 opened it for UDP alone.
 - **VayDNS tunnels with a client ID size of 2 accept 4 bytes too.** `-clientid-size 2` is taken out of their units; `vaydns-server` then accepts both.
+- **Reverse tunnels are in the config format.** This step changes nothing. It lets older versions notice that they do not know every setting.
 
 ## Service Management
 

@@ -33,6 +33,10 @@ func HandleBackendAuth(ctx *actions.Context) error {
 		return actions.BackendNotFoundError(tag)
 	}
 
+	if backend.Type == config.BackendReverse {
+		return actions.NewActionError(fmt.Sprintf("backend '%s' belongs to a reverse tunnel, whose proxy has a login of its own", tag),
+			"To see it: 'dnstm reverse status -t <tag>'")
+	}
 	if backend.Type != config.BackendSOCKS {
 		return fmt.Errorf("backend '%s' is not a SOCKS backend", tag)
 	}

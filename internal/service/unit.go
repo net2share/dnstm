@@ -3,6 +3,7 @@ package service
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -192,13 +193,24 @@ func RenderUnit(cfg *ServiceConfig) (string, error) {
 	}
 
 	wants := "network-online.target"
-	var unitExtra, startCheck string
-	for _, name := range cfg.PartOf {
-		if err := checkSingleLine("PartOf", name); err != nil {
+	var unitExtra, startCheck, serviceExtra string
+	for _, name := range append(slices.Clone(cfg.PartOf), cfg.StopsWith, cfg.RuntimeDirectory) {
+		if err := checkSingleLine("PartOf, StopsWith or RuntimeDirectory", name); err != nil {
 			return "", fmt.Errorf("service %s: %w", cfg.Name, err)
 		}
+	}
+	for _, name := range cfg.PartOf {
 		wants += " " + name + ".service"
 		unitExtra += "PartOf=" + name + ".service\n"
+	}
+	if cfg.StopsWith != "" {
+		unitExtra += "PartOf=" + cfg.StopsWith + ".service\n"
+	}
+	if cfg.StopTimeout > 0 {
+		serviceExtra += fmt.Sprintf("KillMode=mixed\nTimeoutStopSec=%d\n", int(cfg.StopTimeout.Seconds()))
+	}
+	if cfg.RuntimeDirectory != "" {
+		serviceExtra += "RuntimeDirectory=" + escapeSpecifiers(cfg.RuntimeDirectory) + "\n"
 	}
 	if len(cfg.StartCheck) > 0 {
 		line, err := ExecLine(cfg.StartCheck)
@@ -206,6 +218,8 @@ func RenderUnit(cfg *ServiceConfig) (string, error) {
 			return "", fmt.Errorf("service %s: %w", cfg.Name, err)
 		}
 		startCheck = "ExecStartPre=" + line + "\n"
+	}
+	if len(cfg.StartCheck) > 0 || cfg.StopsWith != "" {
 		// Never give up: restarts that come with a PartOf= service count
 		// towards the limit too.
 		unitExtra += "StartLimitIntervalSec=0\n"
@@ -223,7 +237,7 @@ Group=%[4]s
 %[11]s%[9]sExecStart=%[5]s
 Restart=always
 RestartSec=%[10]d
-StandardOutput=journal
+%[12]sStandardOutput=journal
 StandardError=journal
 
 # Security hardening
@@ -241,5 +255,5 @@ LockPersonality=yes
 
 [Install]
 WantedBy=multi-user.target
-`, escapeSpecifiers(cfg.Description), wants, cfg.User, cfg.Group, execStart, paths.String(), caps, unitExtra, startCheck, int(RestartDelay.Seconds()), env.String()), nil
+`, escapeSpecifiers(cfg.Description), wants, cfg.User, cfg.Group, execStart, paths.String(), caps, unitExtra, startCheck, int(RestartDelay.Seconds()), env.String(), serviceExtra), nil
 }

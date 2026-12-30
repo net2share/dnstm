@@ -14,6 +14,7 @@ import (
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/proxy"
+	"github.com/net2share/dnstm/internal/reversesvc"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
 )
@@ -150,10 +151,27 @@ func proxiedTunnels(cfg *config.Config, names []string) []*config.TunnelConfig {
 	return tunnels
 }
 
+// withReverse adds the other service of each reverse tunnel among the named
+// services: the tunnel's unit starts it.
+func withReverse(cfg *config.Config, names []string) []string {
+	names = slices.Clone(names)
+	for i := range cfg.Tunnels {
+		t := &cfg.Tunnels[i]
+		other := reversesvc.ServiceName(t.Tag)
+		if j := slices.Index(names, router.GetServiceName(t.Tag)); cfg.IsReverse(t) && j >= 0 && !slices.Contains(names, other) {
+			// Before the tunnel's, which waits for it: messages name the log of
+			// the first that fails.
+			names = slices.Insert(names, j, other)
+		}
+	}
+	return names
+}
+
 // checkTunnels is checkRunning for tunnels just started. Those that connect
 // out through the SOCKS proxy are stopped if it does not run: whatever else
 // listens on its port may let their clients reach private addresses.
 func checkTunnels(cfg *config.Config, names []string) error {
+	names = withReverse(cfg, names)
 	proxied := proxiedTunnels(cfg, names)
 	if len(proxied) > 0 && !slices.Contains(names, proxy.ServiceName) {
 		names = append(slices.Clone(names), proxy.ServiceName)

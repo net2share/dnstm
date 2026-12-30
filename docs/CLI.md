@@ -10,11 +10,11 @@ Run without arguments for the interactive menu:
 sudo dnstm
 ```
 
-Every other command runs without prompts, except `ssh-users`, which opens the interactive SSH user manager. Group commands (`dnstm tunnel`, `dnstm backend`, `dnstm router`, `dnstm config`) list their subcommands. A mistyped subcommand, or an argument a command does not take (such as a tag without `--tag`), is an error. A boolean flag on its own means true; it also takes `true` or `false`, as in `--force false`, `--force=false` or `-f false`. Commands that remove things (`tunnel remove`, `backend remove`, `uninstall`) need `--force`. `update` without `--force` only lists the available updates.
+Every other command runs without prompts, except `ssh-users`, which opens the interactive SSH user manager. Group commands (`dnstm tunnel`, `dnstm reverse`, `dnstm backend`, `dnstm router`, `dnstm config`) list their subcommands. A mistyped subcommand, or an argument a command does not take (such as a tag without `--tag`), is an error. A boolean flag on its own means true; it also takes `true` or `false`, as in `--force false`, `--force=false` or `-f false`. Commands that remove things (`tunnel remove`, `reverse remove`, `backend remove`, `uninstall`) need `--force`. `update` without `--force` only lists the available updates.
 
 A missing required flag or argument is an error.
 
-Commands that change the server run one at a time: tunnel and backend add and remove, `backend auth`, tunnel start, stop and restart, the router commands, changing the mode, `config load`, install, uninstall and update. While one runs, another fails at once with "another dnstm command is changing this server". The menu takes the lock once an action's choices are made, so prompts inside the action (tunnel add's, the update confirm) run under it, and releases it at the result screen. Commands that only look always run: `list`, `status`, `logs`, `share`, `config export`, showing the mode, and `update` without `--force` or with `--check`.
+Commands that change the server run one at a time: tunnel and backend add and remove, `backend auth`, tunnel start, stop and restart, reverse add, join, start, stop and remove, the router commands, changing the mode, `config load`, install, uninstall and update. While one runs, another fails at once with "another dnstm command is changing this server". The menu takes the lock once an action's choices are made, so prompts inside the action (tunnel add's, the update confirm) run under it, and releases it at the result screen. Commands that only look always run: `list`, `status`, `logs`, `share`, `config export`, showing the mode, and `update` without `--force` or with `--check`.
 
 Tags given with `-t` or `--backend` match ignoring case, so `-t MyTunnel` finds `mytunnel`. If several tags differ from the one given only in case (possible in a loaded config), the exact tag is needed. `tunnel add` and `backend add` lowercase new tags, and refuse one that differs from an existing tag only in case.
 
@@ -51,7 +51,7 @@ This command:
 
 Running `dnstm install` again after an install that failed or was interrupted part way finishes it, keeping the configuration and mode. `dnstm update` says so when an install did not finish.
 
-**Note:** Other commands need dnstm installed first. While a transport binary is missing, the commands that run tunnels are refused (`tunnel add`, `start` and `restart`, `router start`, `restart` and `switch`, changing the mode, `config load`); the others run. `dnstm install` or `dnstm update --force` puts the binary back. The menu shows everything too, refusing the same actions, and offers Install at the top.
+**Note:** Other commands need dnstm installed first. While a transport binary is missing, the commands that run tunnels are refused (`tunnel add`, `start` and `restart`, `reverse add`, `join` and `start`, `router start`, `restart` and `switch`, changing the mode, `config load`); the others run. `dnstm install` or `dnstm update --force` puts the binary back. The menu shows everything too, refusing the same actions, and offers Install at the top.
 
 ## Router Commands
 
@@ -129,7 +129,7 @@ In the menu, Tunnels → Add asks for the VayDNS settings. It asks for `--client
 
 ### Tunnel Share Flags
 
-Generate a `dnst://` URL containing all connection info needed by the client (dnstc), as defined by the [dnst:// URL specification](https://github.com/net2share/dnst-url-spec) v1.0. By default it prints the base64-JSON form, which keeps the domain and settings out of plain sight; `--readable` prints the human-readable form (`dnst://<domain>/<transport>/<backend>?<params>#<tag>`). The menu shows both.
+Generate a `dnst://` URL containing all connection info needed by the client (dnstc), as defined by the [dnst:// URL specification](https://github.com/net2share/dnst-url-spec) v1.1. By default it prints the base64-JSON form, which keeps the domain and settings out of plain sight; `--readable` prints the human-readable form (`dnst://<domain>/<transport>/<backend>?<params>#<tag>`). The menu shows both.
 
 ```bash
 # Share a SOCKS/Shadowsocks tunnel
@@ -170,7 +170,42 @@ Other users of the server can see a password given with `--password` in the proc
 dnstm backend auth -t socks -u me --password-stdin < password.txt
 ```
 
-On a terminal, it asks for the password without showing it. It works with `backend add`, `backend auth` and `tunnel share`. `--key` takes a file name, so a key never appears there.
+On a terminal, it asks for the password without showing it. It works with `backend add`, `backend auth` and `tunnel share`. `--key` takes a file name, so a key never appears there. `reverse join -` reads its link in the same way.
+
+## Reverse Tunnel Commands
+
+A reverse tunnel gives a server a way out to the internet through another server. See [Reverse Tunnels](REVERSE.md) for the whole picture.
+
+```bash
+dnstm reverse add -d <domain> [flags]      # On the server that needs a way out
+dnstm reverse join (<link> | -) [flags]    # On the server that becomes the way out
+dnstm reverse list                         # List the reverse tunnels of this server
+dnstm reverse status -t <tag>              # Show whether it works, and through what
+dnstm reverse logs -t <tag> [-n lines]     # Show logs
+dnstm reverse start -t <tag>               # Start it, or restart it
+dnstm reverse stop -t <tag>                # Stop it
+dnstm reverse remove -t <tag> --force      # Remove it, or a service that `list` shows as "not in the config"
+dnstm reverse share -t <tag>               # Print the link again (only where it was added)
+```
+
+`list`, `status`, `logs`, `start`, `stop` and `remove` work on both servers.
+
+`reverse add` creates a VayDNS tunnel and a backend of its own, both with the tag given. The tunnel is a normal one: the tunnel and router commands work on it too, and take the proxy's service along. In single mode, it runs only as the active tunnel. The proxy gets a generated login, which `reverse status` shows. `tunnel remove` removes the backend as well, and `tunnel share` prints the same link as `reverse share`.
+
+| Flag of `reverse add` | Description                                                                                  |
+| --------------------- | -------------------------------------------------------------------------------------------- |
+| `--domain`, `-d`      | Domain name (required)                                                                       |
+| `--tag`, `-t`         | Tag (auto-generated if omitted; see [Tags](CONFIGURATION.md#tags))                           |
+| `--proxy-port`        | Port of the SOCKS5 proxy on 127.0.0.1 (default: 1080, or the next free one)                  |
+| `--record-type`       | DNS record type (txt, cname, a, aaaa, mx, ns, srv)                                           |
+| `--mtu`               | MTU (512-1400, default: 1232; at least 730 with `--record-type a`)                           |
+
+| Flag of `reverse join` | Description                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------- |
+| `--tag`, `-t`          | Tag on this server (default: the one in the link, with a number if it is taken)             |
+| `--resolver`           | DNS resolver to use: an address (UDP), or `tcp://`, `tls://` or `https://`. Give several, with commas or several flags, to have them tried in this order (default: `8.8.8.8,1.1.1.1`) |
+
+`reverse join` takes the link in both forms, also with text around it. With `-` in place of the link, it asks for the link, or reads it from standard input: that keeps this secret out of the system's log, where `sudo` writes the arguments of a command. It installs `vaydns-client` unless a copy of at least the version that dnstm pins is there, which the `dnstm` user can run. `reverse join` and, on the way out, `reverse start` wait up to 20 seconds for the tunnel. If it does not work by then, they say what is wrong and exit non-zero, while the service goes on trying.
 
 ## Backend Commands
 
@@ -223,6 +258,7 @@ dnstm backend add \
 
 **Notes:**
 
+- A backend of type `reverse` belongs to a reverse tunnel: `reverse add` and `reverse remove` manage both.
 - SOCKS and SSH backends are created automatically during installation and cannot be added manually. The built-in ones are `socks` and `ssh`; a `socks` or `ssh` backend under another tag (from `config load`) points at a server of your own and can be removed.
 - DNSTT and VayDNS transports do not support the `shadowsocks` backend type.
 - Clients of a new `shadowsocks` backend cannot reach the server itself or its private networks; see `block_private` in [CONFIGURATION.md](CONFIGURATION.md#shadowsocks-backend).
@@ -247,7 +283,7 @@ dnstm config export
 dnstm config export -o backup.json
 ```
 
-The export contains the backends' passwords in plain text, so keep it private. It does not contain the tunnels' keys and certificates, only their paths: for a full backup, also copy `/etc/dnstm/tunnels`.
+The export contains the backends' passwords and the secrets and logins of reverse tunnels in plain text, so keep it private. It does not contain the tunnels' keys and certificates, only their paths: for a full backup, also copy `/etc/dnstm/tunnels`.
 
 ### Config Load
 
@@ -339,9 +375,9 @@ To upgrade from v0.7.1, see [Upgrading](UPGRADING.md).
 
 The update process:
 
-- Checks GitHub for a newer dnstm release of the same major version, verifies it against the release's SHA-256 checksum and replaces `/usr/local/bin/dnstm`; a running DNS router and SOCKS proxy are restarted on the new binary
+- Checks GitHub for a newer dnstm release of the same major version, verifies it against the release's SHA-256 checksum and replaces `/usr/local/bin/dnstm`; a running DNS router, SOCKS proxy and services of reverse tunnels are restarted on the new binary
 - Never installs a new major version (such as 1.0.0 from 0.x), also with `--force`; it only says that one is out
-- Compares installed transport binaries with the versions dnstm pins and installs newer ones the same way, each verified against its release's checksums (Shadowsocks: against hashes built into dnstm). After updating itself, dnstm has the new version do this, so the new release's pins apply; a binary missing from disk is installed too
+- Compares installed transport binaries (with `vaydns-client`, if `reverse join` installed it or a reverse tunnel needs it) with the versions dnstm pins and installs newer ones the same way, each verified against its release's checksums (Shadowsocks: against hashes built into dnstm). After updating itself, dnstm has the new version do this, so the new release's pins apply; a binary missing from disk is installed too
 - Services keep running while files download; each new file replaces the old one in a single step, and only running services that use an updated binary are restarted
 - A failed download or checksum leaves the installed binary and its services untouched
 - After installing a new sshtun-user, update (and install) runs `sshtun-user configure --refresh`. On a server where sshtun-user configured sshd, this applies its new sshd rules, reloads sshd and repairs users left in both tunnel groups. It also takes care of:

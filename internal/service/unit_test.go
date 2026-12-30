@@ -3,6 +3,7 @@ package service
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestQuoteExecArg(t *testing.T) {
@@ -111,6 +112,26 @@ func TestRenderUnit_NoInjection(t *testing.T) {
 			t.Errorf("unit missing %q:\n%s", want, unit)
 		}
 	}
+
+	cfg = &ServiceConfig{Name: "t", User: "dnstm", Group: "dnstm", Command: []string{"/bin/x"},
+		StopsWith: "dnstm-b", RuntimeDirectory: "dnstm-c", StopTimeout: 15 * time.Second}
+	unit, err = RenderUnit(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"\nAfter=network-online.target\nWants=network-online.target\nPartOf=dnstm-b.service\nStartLimitIntervalSec=0\n\n[Service]\n",
+		"\nRestartSec=5\nKillMode=mixed\nTimeoutStopSec=15\nRuntimeDirectory=dnstm-c\nStandardOutput="} {
+		if !strings.Contains(unit, want) {
+			t.Errorf("unit missing %q:\n%s", want, unit)
+		}
+	}
+	for _, change := range []func(){func() { cfg.StopsWith = "a\nb" }, func() { cfg.StopsWith, cfg.RuntimeDirectory = "", "a\nb" }} {
+		change()
+		if _, err := RenderUnit(cfg); err == nil {
+			t.Error("a newline in the name of a service or directory accepted")
+		}
+	}
+	cfg.RuntimeDirectory = ""
 
 	cfg.Description = "evil\n[Service]"
 	if _, err := RenderUnit(cfg); err == nil {

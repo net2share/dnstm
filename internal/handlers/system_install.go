@@ -13,6 +13,7 @@ import (
 	"github.com/net2share/dnstm/internal/dnsrouter"
 	"github.com/net2share/dnstm/internal/network"
 	"github.com/net2share/dnstm/internal/proxy"
+	"github.com/net2share/dnstm/internal/reversesvc"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/system"
@@ -147,7 +148,7 @@ func HandleInstall(ctx *actions.Context) error {
 		install = transport.Redownload
 	}
 	downloaded := map[binary.BinaryType]bool{}
-	for _, bin := range transport.RequiredBinaries() {
+	for _, bin := range binariesFor(cfg) {
 		got, err := install(bin, statusFn)
 		if err != nil {
 			recordInstalledBinaries(ctx, downloaded)
@@ -237,6 +238,9 @@ func restartTunnels(statusFn updater.StatusFunc) error {
 	for _, t := range cfg.Tunnels {
 		names = append(names, router.GetServiceName(t.Tag))
 	}
+	for _, e := range cfg.Exits {
+		names = append(names, reversesvc.ServiceName(e.Tag))
+	}
 	defer holdChange()()
 	restarted, err := updater.RestartRunning(names, statusFn)
 	return errors.Join(err, checkRestarted(restarted))
@@ -310,7 +314,7 @@ func recordInstalledBinaries(ctx *actions.Context, downloaded map[binary.BinaryT
 		manifest = updater.NewManifest()
 	}
 	mgr := binary.NewDefaultManager()
-	for _, def := range binary.ServerBinaries() {
+	for _, def := range binary.ManagedBinaries() {
 		if def.PinnedVersion == "" {
 			continue
 		}
@@ -369,6 +373,15 @@ func ensureSocksProxy(ctx *actions.Context, cfg *config.Config, newBinary bool) 
 	}
 	ctx.Output.Status(fmt.Sprintf("SOCKS proxy running on port %d (%s)", cfg.Proxy.Port, auth))
 	return nil
+}
+
+// binariesFor returns the programs that a server with this config needs.
+func binariesFor(cfg *config.Config) []binary.BinaryType {
+	bins := transport.RequiredBinaries()
+	if len(cfg.Exits) > 0 {
+		bins = append(bins, binary.BinaryVayDNSClient)
+	}
+	return bins
 }
 
 // installMode decides the operating mode for an install. A new install

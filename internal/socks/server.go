@@ -91,6 +91,11 @@ type Server struct {
 	// destination. It should rate-limit; nil discards.
 	Logf func(kind, format string, args ...any)
 
+	// Dial, if set, connects to destinations in place of the dialer that
+	// refuses the ones Allowed does. A ReplyError in what it returns is the
+	// reply to the client.
+	Dial func(ctx context.Context, host, port string) (net.Conn, error)
+
 	// AllowDest decides whether a destination may be dialled; nil means
 	// Allowed. Only tests set it, to reach loopback servers.
 	AllowDest func(netip.Addr) bool
@@ -246,7 +251,7 @@ func (s *Server) handle(c net.Conn) {
 	c.SetWriteDeadline(time.Now().Add(writeTimeout))
 	target, err := s.dial(host, port)
 	if err != nil {
-		code := replyCode(err)
+		code := ReplyCode(err)
 		reply(c, code)
 		kind := "dial"
 		if errors.Is(err, errBlocked) {
@@ -263,7 +268,7 @@ func (s *Server) handle(c net.Conn) {
 	if err := reply(c, repSucceeded); err != nil {
 		return
 	}
-	relay(c, target)
+	Relay(c, target)
 }
 
 // handshake negotiates authentication and reads the request, logging and
@@ -275,7 +280,7 @@ func (s *Server) handshake(c net.Conn) (host, port string, err error) {
 	}
 	host, port, err = readRequest(c)
 	if err != nil {
-		var rerr replyError
+		var rerr ReplyError
 		if errors.As(err, &rerr) {
 			reply(c, byte(rerr))
 		}
@@ -346,10 +351,10 @@ func (s *Server) negotiate(c net.Conn) error {
 	return err
 }
 
-// replyError is a request error to report with the given reply code.
-type replyError byte
+// ReplyError is an error to report to the client with the given reply code.
+type ReplyError byte
 
-func (e replyError) Error() string { return fmt.Sprintf("request refused (reply %d)", byte(e)) }
+func (e ReplyError) Error() string { return fmt.Sprintf("request refused (reply %d)", byte(e)) }
 
 // readRequest reads a CONNECT request and returns its destination.
 func readRequest(c net.Conn) (host, port string, err error) {
@@ -382,7 +387,7 @@ func readRequest(c net.Conn) (host, port string, err error) {
 		}
 		host = string(b)
 	default:
-		return "", "", replyError(repAddressNotSupported)
+		return "", "", ReplyError(repAddressNotSupported)
 	}
 	var p [2]byte
 	if _, err := io.ReadFull(c, p[:]); err != nil {
@@ -390,24 +395,36 @@ func readRequest(c net.Conn) (host, port string, err error) {
 	}
 	port = strconv.Itoa(int(binary.BigEndian.Uint16(p[:])))
 	if hdr[1] != cmdConnect {
-		return "", "", replyError(repCommandNotSupported)
+		return "", "", ReplyError(repCommandNotSupported)
 	}
 	return host, port, nil
 }
 
-// dial connects to host:port, refusing disallowed addresses whether given
-// directly or resolved from a name.
+// dial connects to host:port.
 func (s *Server) dial(host, port string) (net.Conn, error) {
-	allowed := s.AllowDest
-	if allowed == nil {
-		allowed = Allowed
-	}
 	timeout := s.DialTimeout
 	if timeout <= 0 {
 		timeout = DefaultDialTimeout
 	}
+	ctx, cancel := context.WithTimeout(s.ctx, timeout)
+	defer cancel()
+	if s.Dial != nil {
+		return s.Dial(ctx, host, port)
+	}
+	return dialAllowed(ctx, host, port, s.AllowDest)
+}
+
+// Dial connects to host:port, refusing disallowed addresses (see Allowed)
+// whether given directly or resolved from a name.
+func Dial(ctx context.Context, host, port string) (net.Conn, error) {
+	return dialAllowed(ctx, host, port, nil)
+}
+
+func dialAllowed(ctx context.Context, host, port string, allowed func(netip.Addr) bool) (net.Conn, error) {
+	if allowed == nil {
+		allowed = Allowed
+	}
 	d := net.Dialer{
-		Timeout:   timeout,
 		KeepAlive: 30 * time.Second,
 		Control: func(_, address string, _ syscall.RawConn) error {
 			ap, err := netip.ParseAddrPort(address)
@@ -417,8 +434,6 @@ func (s *Server) dial(host, port string) (net.Conn, error) {
 			return nil
 		},
 	}
-	ctx, cancel := context.WithTimeout(s.ctx, timeout)
-	defer cancel()
 	return d.DialContext(ctx, "tcp", net.JoinHostPort(host, port))
 }
 
@@ -430,11 +445,14 @@ var replyText = map[byte]string{
 	repConnectionRefused:  "connection refused by the destination",
 }
 
-// replyCode maps a dial error to a SOCKS reply code.
-func replyCode(err error) byte {
+// ReplyCode maps a dial error to a SOCKS reply code.
+func ReplyCode(err error) byte {
 	var dnsErr *net.DNSError
 	var ne net.Error
+	var rerr ReplyError
 	switch {
+	case errors.As(err, &rerr):
+		return byte(rerr)
 	case errors.Is(err, errBlocked):
 		return repNotAllowed
 	case errors.Is(err, syscall.ECONNREFUSED):
@@ -454,11 +472,24 @@ func reply(c net.Conn, code byte) error {
 	return err
 }
 
-// relay copies data both ways until both directions end. When one side
+// ErrCut is what a connection's Read returns if it broke before the other end
+// had sent everything. Relay then resets the other connection, so that a part
+// of a file does not look like all of it.
+var ErrCut = errors.New("connection cut")
+
+// closeAfter closes c, after an error of the relay's other connection.
+func closeAfter(c net.Conn, err error) {
+	if tcp, ok := c.(*net.TCPConn); ok && errors.Is(err, ErrCut) {
+		tcp.SetLinger(0)
+	}
+	c.Close()
+}
+
+// Relay copies data both ways until both directions end. When one side
 // stops sending, the other is told (half-close) and may go on sending, but
 // not stay idle longer than halfCloseIdle. A relay also ends when no data
 // moves either way for idleTimeout, or a peer accepts none for writeTimeout.
-func relay(client, target net.Conn) {
+func Relay(client, target net.Conn) {
 	var half atomic.Bool
 	var last atomic.Int64 // when data last moved, in UnixNano
 	last.Store(time.Now().UnixNano())
@@ -503,8 +534,8 @@ func relay(client, target net.Conn) {
 	go pipe(client, target)
 
 	if err := <-errc; err != io.EOF {
-		client.Close()
-		target.Close()
+		closeAfter(client, err)
+		closeAfter(target, err)
 		<-errc
 		return
 	}
@@ -512,7 +543,10 @@ func relay(client, target net.Conn) {
 	deadline := time.Now().Add(halfCloseIdle)
 	client.SetReadDeadline(deadline)
 	target.SetReadDeadline(deadline)
-	<-errc
+	if err := <-errc; err != io.EOF {
+		closeAfter(client, err)
+		closeAfter(target, err)
+	}
 }
 
 // writeAll writes b to dst, failing only if dst accepts nothing for

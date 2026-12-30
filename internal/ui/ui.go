@@ -26,8 +26,9 @@ func showMessage(m tui.AppMessage) error {
 
 // Ask asks for a value until check accepts it. An empty answer takes the
 // preset one, cfg.Value. After a wrong answer the field keeps what was typed,
-// below the reason: printed output would be erased by the next dialog. ok is
-// false if the user cancelled.
+// below the reason: printed output would be erased by the next dialog. Only a
+// link goes, as its lines would push the reason off a small screen. ok is false
+// if the user cancelled.
 func Ask(cfg tui.InputConfig, check func(string) error) (value string, ok bool, err error) {
 	preset, description := cfg.Value, cfg.Description
 	for {
@@ -42,7 +43,9 @@ func Ask(cfg tui.InputConfig, check func(string) error) (value string, ok bool, 
 		if problem == nil {
 			return value, true, nil
 		}
-		cfg.Value = value
-		cfg.Description = strings.TrimSpace(description + "\n" + tui.WarnStyle.Render("⚠ "+problem.Error()))
+		if cfg.Value = value; strings.Contains(value, "dnst://") {
+			cfg.Value = ""
+		}
+		cfg.Description = strings.TrimSpace(description + "\n" + tui.WarnStyle.Render("⚠ "+MenuText(problem.Error())))
 	}
 }

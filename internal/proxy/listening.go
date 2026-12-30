@@ -31,10 +31,10 @@ func WaitListening(addr netip.AddrPort, uid int, timeout time.Duration) error {
 			return nil
 		}
 		if found {
-			return fmt.Errorf("a program of user %d listens on %s, not the SOCKS proxy", owner, addr)
+			return fmt.Errorf("a program of user %d listens on %s, not a service of dnstm", owner, addr)
 		}
 		if !time.Now().Before(deadline) {
-			return fmt.Errorf("the SOCKS proxy does not listen on %s", addr)
+			return fmt.Errorf("no service of dnstm listens on %s", addr)
 		}
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/net2share/dnstm/internal/dnsrouter"
 	"github.com/net2share/dnstm/internal/keys"
 	"github.com/net2share/dnstm/internal/proxy"
+	"github.com/net2share/dnstm/internal/reversesvc"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/system"
@@ -103,6 +104,12 @@ func HandleConfigLoad(ctx *actions.Context) error {
 	}
 	ctx.Output.Status("Configuration validated")
 
+	if len(newCfg.Exits) > 0 {
+		if err := installVayDNSClient(ctx); err != nil {
+			return fmt.Errorf("%w (existing setup left unchanged)", err)
+		}
+	}
+
 	// Phase 2: provision key material. Additive only.
 	createdDirs, err := provisionTunnelKeys(ctx, newCfg, plans)
 	if err != nil {
@@ -164,6 +171,9 @@ func HandleConfigLoad(ctx *actions.Context) error {
 	ctx.Output.Printf("  Mode:     %s\n", GetModeDisplayName(newCfg.Route.Mode))
 	ctx.Output.Printf("  Backends: %d\n", len(newCfg.Backends))
 	ctx.Output.Printf("  Tunnels:  %d\n", len(newCfg.Tunnels))
+	if len(newCfg.Exits) > 0 {
+		ctx.Output.Printf("  Exits:    %d\n", len(newCfg.Exits))
+	}
 	ctx.Output.Println()
 
 	printConnectionInfo(ctx, newCfg)
@@ -470,6 +480,27 @@ func applyLoadedConfig(ctx *actions.Context, newCfg *config.Config, plans map[st
 		}
 	}
 
+	// Those that the config has are written again below. They are disabled, as
+	// one may be on the other side now, where its tunnel starts it.
+	reverse, err := reversesvc.Installed()
+	if err != nil {
+		return fmt.Errorf("failed to list the services of reverse tunnels: %w", err)
+	}
+	for _, name := range reverse {
+		tag := strings.TrimPrefix(name, reversesvc.ServicePrefix)
+		if slices.Contains(newCfg.ReverseTags(), tag) {
+			_ = service.StopService(name)
+			_ = service.DisableService(name)
+			continue
+		}
+		if err := reversesvc.Remove(tag); err != nil {
+			return fmt.Errorf("failed to remove the reverse tunnel %s: %w", tag, err)
+		}
+		if !slices.Contains(units, router.GetServiceName(tag)) {
+			ctx.Output.Status(fmt.Sprintf("Removed reverse tunnel %s", tag))
+		}
+	}
+
 	if err := newCfg.Save(); err != nil {
 		return fmt.Errorf("failed to save configuration: %w", err)
 	}
@@ -494,27 +525,48 @@ func applyLoadedConfig(ctx *actions.Context, newCfg *config.Config, plans map[st
 		}
 		ctx.Output.Status(fmt.Sprintf("Service ready for %s", t.Tag))
 	}
+	for _, e := range newCfg.Exits {
+		if err := reversesvc.CreateService(e.Tag, ""); err != nil {
+			return fmt.Errorf("failed to create service for %s: %w", e.Tag, err)
+		}
+		ctx.Output.Status(fmt.Sprintf("Service ready for %s", e.Tag))
+	}
 
 	reconfigureProxy(ctx, restartProxy)
 	return nil
 }
 
 // servicesToRun lists the units that run under cfg: the active tunnel in
-// single mode; enabled tunnels and the DNS router in multi mode.
+// single mode; enabled tunnels and the DNS router in multi mode. Exits do not
+// depend on the mode, see startExits.
 func servicesToRun(cfg *config.Config) []string {
 	var names []string
 	if cfg.IsSingleMode() {
 		if cfg.Route.Active != "" {
 			names = append(names, router.GetServiceName(cfg.Route.Active))
 		}
-		return withProxy(cfg, names)
+		return withReverse(cfg, withProxy(cfg, names))
 	}
 	for i := range cfg.Tunnels {
 		if cfg.Tunnels[i].IsEnabled() {
 			names = append(names, router.GetServiceName(cfg.Tunnels[i].Tag))
 		}
 	}
-	return withProxy(cfg, append(names, dnsrouter.ServiceName))
+	return withReverse(cfg, withProxy(cfg, append(names, dnsrouter.ServiceName)))
+}
+
+// startExits starts the enabled exits and returns their units.
+func startExits(cfg *config.Config) (names []string, err error) {
+	for _, e := range cfg.Exits {
+		if !e.IsEnabled() {
+			continue
+		}
+		if err := reversesvc.Start(e.Tag); err != nil {
+			return nil, fmt.Errorf("failed to start the reverse tunnel %s: %w", e.Tag, err)
+		}
+		names = append(names, reversesvc.ServiceName(e.Tag))
+	}
+	return names, nil
 }
 
 // withProxy adds the SOCKS proxy if one of the tunnels needs it.
@@ -530,9 +582,15 @@ func withProxy(cfg *config.Config, names []string) []string {
 // a Type=simple service forks, so this is what catches a service that crashes
 // on start (bad key, port in use) before anything is deleted.
 func startLoadedConfig(ctx *actions.Context, cfg *config.Config, checkProxy bool) error {
+	exits, err := startExits(cfg)
+	if err != nil {
+		return err
+	}
 	if cfg.IsSingleMode() && cfg.Route.Active == "" {
-		ctx.Output.Info("No active tunnel; nothing to start.")
-		return nil
+		if len(exits) == 0 {
+			ctx.Output.Info("No active tunnel; nothing to start.")
+		}
+		return checkRunning(exits)
 	}
 
 	ctx.Output.Info("Starting router...")
@@ -544,7 +602,7 @@ func startLoadedConfig(ctx *actions.Context, cfg *config.Config, checkProxy bool
 		return fmt.Errorf("failed to start router: %w", err)
 	}
 
-	check := servicesToRun(cfg)
+	check := append(servicesToRun(cfg), exits...)
 	if checkProxy && !slices.Contains(check, proxy.ServiceName) {
 		check = append(check, proxy.ServiceName)
 	}
@@ -661,6 +719,9 @@ func printConnectionInfo(ctx *actions.Context, cfg *config.Config) {
 			if pub, err := keys.PublicKeyForFile(priv); err == nil {
 				ctx.Output.Printf("    Public Key:   %s\n", pub)
 				ctx.Output.Printf("    Private Key:  %s\n", priv)
+			}
+			if cfg.IsReverse(t) {
+				ctx.Output.Printf("    Reverse:      proxy and its login: dnstm reverse status -t %[1]s; link for the other server: dnstm reverse share -t %[1]s\n", t.Tag)
 			}
 		}
 	}

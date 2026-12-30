@@ -75,8 +75,8 @@ func generatedTunnelFiles(tags []string) ([]string, error) {
 	return files, nil
 }
 
-// managedUnits returns the names of installed units dnstm manages: tunnel
-// units, the DNS router and the SOCKS proxy.
+// managedUnits returns the names of installed units dnstm manages: those of
+// tunnels and reverse tunnels, the DNS router and the SOCKS proxy.
 func managedUnits() ([]string, error) {
 	names, err := service.InstalledServices(router.ServicePrefix)
 	if err != nil {

@@ -35,13 +35,14 @@ func HandleTunnelLogs(ctx *actions.Context) error {
 // serviceLogs is a seam for tests.
 var serviceLogs = service.GetServiceLogs
 
-// showServiceLogs shows the last lines of a service's log.
-func showServiceLogs(ctx *actions.Context, title, serviceName string) error {
+// showServiceLogs shows the last lines of the log of a service, or of several
+// in one.
+func showServiceLogs(ctx *actions.Context, title string, services ...string) error {
 	lines := ctx.GetInt("lines")
 	if lines == 0 {
 		lines = 50 // default
 	}
-	logs, err := serviceLogs(serviceName, lines)
+	logs, err := serviceLogs(lines, services...)
 	if err != nil {
 		return fmt.Errorf("failed to get logs: %w", err)
 	}

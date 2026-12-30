@@ -9,11 +9,14 @@ user: dnstm
 tunnel unit: /etc/systemd/system/dnstm-tag.service
 router unit: /etc/systemd/system/dnstm-dnsrouter.service
 proxy unit: /etc/systemd/system/dnstm-socks.service
+reverse unit: /etc/systemd/system/dnstm-reverse@tag.service
+reverse state: /run/dnstm-reverse@tag/state.json
 built-in backend: socks
 backend type: socks
 backend type: ssh
 backend type: shadowsocks
 backend type: custom
+backend type: reverse
 transport: slipstream
 transport: dnstt
 transport: vaydns

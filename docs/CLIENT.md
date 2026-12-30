@@ -16,6 +16,8 @@ sudo dnstm tunnel share -t my-tunnel --user tunnel-user --password secret
 
 This outputs a `dnst://` URL containing all connection info (transport, domain, certificates/keys, backend credentials), in the base64-JSON form of the [dnst:// URL specification](https://github.com/net2share/dnst-url-spec); `--readable` gives the human-readable form.
 
+A link from `dnstm reverse add`, for a [reverse tunnel](REVERSE.md), looks similar (`dnst://<domain>/vaydns/reverse?...` in the readable form), but is not for clients: it is for the server that becomes the way out, and private like a password.
+
 ```bash
 # On the client — download the client binaries, then import the URL (quote it for the shell)
 dnstc install

@@ -12,6 +12,7 @@ import (
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/fsutil"
 	"github.com/net2share/dnstm/internal/proxy"
+	"github.com/net2share/dnstm/internal/reversesvc"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/system"
 )
@@ -66,6 +67,8 @@ type TunnelBuildResult struct {
 	BindToPort53 bool
 	env          []string
 	proxyAddr    string // the built-in SOCKS proxy, if it connects out through it
+	reverseUnit  string // the service of its reverse backend, if it has one,
+	streamsAddr  string // and where that takes the streams
 	// configFile, if set, is written to GeneratedConfigFile in ConfigDir.
 	configFile []byte
 }
@@ -91,6 +94,13 @@ func (r *TunnelBuildResult) unit(serviceName string) *service.ServiceConfig {
 		// the proxy refuses, so the tunnel runs only once the proxy does.
 		cfg.PartOf = []string{proxy.ServiceName}
 		cfg.StartCheck = []string{binary.DnstmPath, "socks", "check", r.proxyAddr}
+	}
+	if r.reverseUnit != "" {
+		// Another program on that port would get the secret, which is the
+		// first thing in each stream. After a crash of the service, the port
+		// is free for the seconds until systemd restarts both.
+		cfg.PartOf = []string{r.reverseUnit}
+		cfg.StartCheck = []string{binary.DnstmPath, "socks", "check", r.streamsAddr}
 	}
 	return cfg
 }
@@ -121,6 +131,9 @@ func planTunnel(tunnel *config.TunnelConfig, backend *config.BackendConfig, opts
 	result := &TunnelBuildResult{
 		BindToPort53: opts.BindPort == 53,
 		ConfigDir:    tunnel.Dir(),
+	}
+	if backend.Type == config.BackendReverse {
+		result.reverseUnit, result.streamsAddr = reversesvc.ServiceName(tunnel.Tag), backend.Address
 	}
 
 	// Get target address from backend

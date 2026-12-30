@@ -91,20 +91,15 @@ func HandleTunnelShare(ctx *actions.Context) error {
 		}
 	}
 
-	clientCfg, err := clientcfg.Generate(tunnelCfg, backend, opts)
+	encoded, readable, err := shareLinks(tunnelCfg, backend, opts)
 	if err != nil {
-		return fmt.Errorf("failed to generate client config: %w", err)
+		return err
 	}
 
-	encoded, err := clientcfg.Encode(clientCfg)
-	if err != nil {
-		return fmt.Errorf("failed to encode client config: %w", err)
+	if ctx.IsInteractive && backend.Type == config.BackendReverse {
+		showReverseShare(tunnelCfg, encoded)
+		return nil
 	}
-	readable, err := clientcfg.EncodeReadable(clientCfg)
-	if err != nil {
-		return fmt.Errorf("failed to encode client config: %w", err)
-	}
-
 	if ctx.IsInteractive {
 		showShare(tag, encoded, readable, tunnelCfg, backend)
 		return nil
@@ -116,6 +111,22 @@ func HandleTunnelShare(ctx *actions.Context) error {
 		ctx.Output.Println(encoded)
 	}
 	return nil
+}
+
+// shareLinks returns the tunnel's URL in both forms.
+func shareLinks(t *config.TunnelConfig, backend *config.BackendConfig, opts clientcfg.GenerateOptions) (encoded, readable string, err error) {
+	clientCfg, err := clientcfg.Generate(t, backend, opts)
+	if err != nil {
+		return "", "", fmt.Errorf("failed to generate client config: %w", err)
+	}
+	encoded, err = clientcfg.Encode(clientCfg)
+	if err == nil {
+		readable, err = clientcfg.EncodeReadable(clientCfg)
+	}
+	if err != nil {
+		return "", "", fmt.Errorf("failed to encode client config: %w", err)
+	}
+	return encoded, readable, nil
 }
 
 // showShare prints the URLs on the normal screen, not the menu's: they can be
@@ -134,6 +145,19 @@ func showShare(tag, encoded, readable string, t *config.TunnelConfig, backend *c
 		fmt.Println("Both contain the password or key.")
 	}
 	fmt.Println("They stay in this terminal's history.")
+	ui.WaitForEnter()
+}
+
+// showReverseShare is showShare for the link of a reverse tunnel, in the form
+// that needs no care in a shell. The lines of more follow it.
+func showReverseShare(t *config.TunnelConfig, link string, more ...string) {
+	tui.EndSession()
+	defer tui.BeginSession()
+	fmt.Printf("\nReverse tunnel: %s (%s)\n\nPrivate link:\n\n%s\n\n%s\n", t.Tag, t.Domain, link, strings.Join(joinHelp(link), "\n"))
+	fmt.Println("It stays in this terminal's history.")
+	if len(more) > 0 {
+		fmt.Printf("\n%s\n", strings.Join(more, "\n"))
+	}
 	ui.WaitForEnter()
 }
 

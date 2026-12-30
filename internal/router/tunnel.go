@@ -7,6 +7,7 @@ import (
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/notice"
+	"github.com/net2share/dnstm/internal/reversesvc"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/syscmd"
 	"github.com/net2share/dnstm/internal/system"
@@ -128,16 +129,26 @@ func (t *Tunnel) State() service.State {
 	return serviceStates([]string{t.ServiceName})[t.ServiceName]
 }
 
-// TunnelStates returns the state of every tunnel's service, by tag.
+// TunnelStates returns the state of every tunnel's service, by tag. A reverse
+// tunnel is failing as well if its other service does not run.
 func TunnelStates(cfg *config.Config) map[string]service.State {
 	var names []string
-	for _, t := range cfg.Tunnels {
+	for i := range cfg.Tunnels {
+		t := &cfg.Tunnels[i]
 		names = append(names, GetServiceName(t.Tag))
+		if cfg.IsReverse(t) {
+			names = append(names, reversesvc.ServiceName(t.Tag))
+		}
 	}
 	byService := serviceStates(names)
 	states := map[string]service.State{}
-	for i, t := range cfg.Tunnels {
-		states[t.Tag] = byService[names[i]]
+	for i := range cfg.Tunnels {
+		t := &cfg.Tunnels[i]
+		state := byService[GetServiceName(t.Tag)]
+		if other := byService[reversesvc.ServiceName(t.Tag)]; cfg.IsReverse(t) && state.Active && (!other.Active || other.Failing) {
+			state.Failing = true
+		}
+		states[t.Tag] = state
 	}
 	return states
 }

@@ -42,10 +42,11 @@ const proxyWait = service.RestartDelay - 2*time.Second
 var socksCheckCmd = &cobra.Command{
 	Use:   "check <address>",
 	Args:  cobra.ExactArgs(1),
-	Short: "Check that the built-in SOCKS5 proxy listens",
-	Long: `Wait until the built-in SOCKS5 proxy listens on the address, and fail if it
-does not, or if a program of another user does. It runs as the proxy's user,
-before a tunnel that connects out through that address starts.`,
+	Short: "Check that a service of dnstm listens",
+	Long: `Wait until the built-in SOCKS5 proxy, or the service of a reverse tunnel,
+listens on the address, and fail if it does not, or if a program of another
+user does. It runs as the user of these services, before a tunnel that connects
+to that address starts.`,
 	RunE: runSocksCheck,
 }
 

@@ -22,6 +22,9 @@ const (
 	InputTypeNumber
 	// InputTypeBool is a boolean flag (CLI-only, not shown in interactive mode).
 	InputTypeBool
+	// InputTypeList is a text field for several values, separated by commas.
+	// Its flag can also be given several times.
+	InputTypeList
 )
 
 // SelectOption defines an option for select inputs.
@@ -77,6 +80,9 @@ type ConfirmConfig struct {
 	Message string
 	// Description provides additional context.
 	Description string
+	// DescriptionFunc, if set, returns the description in place of
+	// Description, or "" for that.
+	DescriptionFunc func(ctx *Context) string
 	// DefaultNo sets the default to "no" (safer).
 	DefaultNo bool
 	// ForceFlag is the flag name to skip confirmation (e.g., "force").
@@ -84,6 +90,16 @@ type ConfirmConfig struct {
 	// Check, if set, runs before confirmation is asked for, so an action
 	// that would fail (an unknown tag) says so first.
 	Check func(ctx *Context) error
+}
+
+// Describe returns the description for ctx.
+func (c *ConfirmConfig) Describe(ctx *Context) string {
+	if c.DescriptionFunc != nil {
+		if d := c.DescriptionFunc(ctx); d != "" {
+			return d
+		}
+	}
+	return c.Description
 }
 
 // ArgsSpec defines the positional arguments for an action.

@@ -20,9 +20,12 @@ const (
 	DnstmUser = "dnstm"
 )
 
+// LookupUser is a seam for tests, which run without a dnstm user.
+var LookupUser = user.Lookup
+
 // CreateSystemUser creates a system user with no home directory and nologin shell.
 func CreateSystemUser(username string) error {
-	if _, err := user.Lookup(username); err == nil {
+	if _, err := LookupUser(username); err == nil {
 		return nil
 	}
 
@@ -220,7 +223,7 @@ func RemoveDnstmUser() error {
 
 // DnstmIDs returns the dnstm user's uid and primary gid.
 func DnstmIDs() (uid, gid int, err error) {
-	u, err := user.Lookup(DnstmUser)
+	u, err := LookupUser(DnstmUser)
 	if err != nil {
 		return 0, 0, fmt.Errorf("user %s not found: %w", DnstmUser, err)
 	}

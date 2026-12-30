@@ -73,6 +73,7 @@ func EncodeReadable(cfg *ClientConfig) (string, error) {
 	}
 	add("pk", pk)
 	add("method", be.Method)
+	add("secret", be.Secret)
 
 	u := url.URL{
 		Scheme:   "dnst",

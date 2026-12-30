@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/net2share/dnstm/internal/actions"
 	"github.com/spf13/cobra"
 )
 
@@ -76,6 +77,12 @@ func TestCommandArgs(t *testing.T) {
 		{[]string{"config", "export", "-o", "out.json"}, "dnstm config export", ""},
 		{[]string{"router", "mode", "multi"}, "dnstm router mode", ""},
 		{[]string{"router", "mode", "multi", "x"}, "", `unexpected argument "x"`},
+		{[]string{"reverse", "join", "dnst://x", "-t", "home"}, "dnstm reverse join", ""},
+		{[]string{"reverse", "join", "-"}, "dnstm reverse join", ""},
+		{[]string{"reverse", "join"}, "dnstm reverse join", ""}, // the handler reports the missing link
+		{[]string{"reverse", "join", "dnst://x", "y"}, "", `unexpected argument "y"`},
+		{[]string{"reverse", "add", "r.example.com"}, "", "(give the domain with --domain/-d)"},
+		{[]string{"reverse", "ad"}, "", "Did you mean this?\n\tadd"},
 		{[]string{"install", "now"}, "", `unexpected argument "now"`},
 		{[]string{"update", "--force", "true"}, "dnstm update", ""},
 		{[]string{"update", "--force", "yes"}, "", `unexpected argument "yes"`},
@@ -249,5 +256,24 @@ func TestRootHelpCommand(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "--version") {
 		t.Errorf("dnstm help lacks --version:\n%s", out.String())
+	}
+}
+
+// The service's command is there, but not shown to users.
+func TestReverseServeCommand(t *testing.T) {
+	c, args, err := rootCmd.Find([]string{"reverse", "serve", "home"})
+	if err != nil || c != reverseServeCmd || !c.Hidden || len(args) != 1 {
+		t.Errorf("got %s %v, %v", c.CommandPath(), args, err)
+	}
+}
+
+// A second flag must not silently replace the first.
+func TestListFlag(t *testing.T) {
+	cmd := BuildCobraCommand(actions.Get(actions.ActionReverseJoin))
+	if err := cmd.ParseFlags([]string{"--resolver", "8.8.8.8,1.1.1.1", "--resolver", "tls://9.9.9.9"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := cmd.Flags().GetStringSlice("resolver"); strings.Join(got, " ") != "8.8.8.8 1.1.1.1 tls://9.9.9.9" {
+		t.Errorf("resolvers %q", got)
 	}
 }

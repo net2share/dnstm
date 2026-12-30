@@ -72,6 +72,8 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 			} else {
 				cmd.Flags().Bool(input.Name, false, usage)
 			}
+		case actions.InputTypeList:
+			cmd.Flags().StringSlice(input.Name, nil, usage)
 		}
 		if input.Type == actions.InputTypePassword {
 			cmd.Flags().Bool(input.Name+stdinSuffix, false, "Read the "+input.Name+" from standard input, which keeps it out of the process list")
@@ -155,6 +157,9 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 		if cmd.Flags().Lookup("tag") != nil {
 			hint = " (name the tunnel or backend with --tag/-t)"
 		}
+		if action.ID == actions.ActionReverseAdd {
+			hint = " (give the domain with --domain/-d)"
+		}
 		return fmt.Errorf("unexpected argument %q for %q%s", args[maxArgs], cmd.CommandPath(), hint)
 	}
 
@@ -182,6 +187,10 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 		if err := readStdinFlags(action, cmd); err != nil {
 			return err
 		}
+		args, err := readStdinLink(action, cmd, args)
+		if err != nil {
+			return err
+		}
 
 		// Before the config is read: what is read must not change meanwhile.
 		if action.Exclusive && !looksOnly(action, cmd, args) {
@@ -189,7 +198,7 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			defer unlock()
+			defer handlers.HoldLock(unlock)()
 		}
 
 		// Build context
@@ -239,6 +248,9 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 			case actions.InputTypeBool:
 				val, _ := cmd.Flags().GetBool(input.Name)
 				ctx.Values[input.Name] = val
+			case actions.InputTypeList:
+				val, _ := cmd.Flags().GetStringSlice(input.Name)
+				ctx.Values[input.Name] = strings.Join(val, ",")
 			}
 		}
 
@@ -272,7 +284,7 @@ func BuildCobraCommand(action *actions.Action) *cobra.Command {
 			}
 			if !ctx.GetBool(action.Confirm.ForceFlag) {
 				msg := fmt.Sprintf("'%s' needs --force to confirm", cmd.CommandPath())
-				if d := action.Confirm.Description; d != "" {
+				if d := action.Confirm.Describe(ctx); d != "" {
 					msg += ". " + d
 				}
 				return errors.New(msg)
@@ -313,13 +325,23 @@ func readStdinFlags(action *actions.Action, cmd *cobra.Command) error {
 	return nil
 }
 
+// readStdinLink replaces - as the link of reverse join by the one on standard
+// input: like a password, it is a secret.
+func readStdinLink(action *actions.Action, cmd *cobra.Command, args []string) ([]string, error) {
+	if action.ID != actions.ActionReverseJoin || !slices.Equal(args, []string{"-"}) {
+		return args, nil
+	}
+	link, err := promptOrReadPassword(cmd, "link")
+	return []string{link}, err
+}
+
 // promptOrReadPassword asks for the password, without showing it, when
 // standard input is a terminal.
 func promptOrReadPassword(cmd *cobra.Command, name string) (string, error) {
 	in := cmd.InOrStdin()
 	f, ok := in.(*os.File)
 	if !ok || !term.IsTerminal(int(f.Fd())) {
-		return readPassword(in)
+		return readPassword(in, name)
 	}
 	defer restoreTerminalOnSignal(int(f.Fd()))()
 	fmt.Fprintf(cmd.ErrOrStderr(), "Enter %s: ", name)
@@ -328,7 +350,7 @@ func promptOrReadPassword(cmd *cobra.Command, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return readPassword(bytes.NewReader(b))
+	return readPassword(bytes.NewReader(b), name)
 }
 
 // restoreTerminalOnSignal keeps a signal that ends dnstm while it reads a
@@ -355,8 +377,8 @@ func restoreTerminalOnSignal(fd int) (stop func()) {
 }
 
 // readPassword reads all of r, one line, and returns it without its line
-// ending.
-func readPassword(r io.Reader) (string, error) {
+// ending. name is what it is, for the messages.
+func readPassword(r io.Reader, name string) (string, error) {
 	b, err := io.ReadAll(io.LimitReader(r, maxStdinPassword+3))
 	if err != nil {
 		return "", err
@@ -364,10 +386,10 @@ func readPassword(r io.Reader) (string, error) {
 	s := strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r")
 	switch {
 	case s == "":
-		return "", errors.New("no password on standard input")
+		return "", fmt.Errorf("no %s on standard input", name)
 	case len(s) > maxStdinPassword:
-		return "", errors.New("the password is too long")
-	case strings.ContainsAny(s, "\r\n"):
+		return "", fmt.Errorf("the %s is too long", name)
+	case name != "link" && strings.ContainsAny(s, "\r\n"): // a link may be broken into lines
 		return "", errors.New("expected a single line")
 	}
 	return s, nil
