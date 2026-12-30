@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"os"
+	"os/user"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -9,10 +10,11 @@ import (
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/service"
+	"github.com/net2share/dnstm/internal/system"
 )
 
 // FakeServer puts temporary files in place of the config, the units and the
-// lock, and a script in place of the programs that dnstm calls. It answers as
+// lock, the user of this test in place of dnstm's, and a script in place of the programs that dnstm calls. It answers as
 // systemctl does while the services in active run, and fails to start or stop
 // those in broken. Services in the environment variable DNSTM_TEST_ENABLED are
 // enabled. calls returns what it was asked to change.
@@ -34,8 +36,11 @@ esac
 		}
 	}
 	t.Setenv("PATH", bin)
-	units, dir, lock := service.UnitDir, config.ConfigDir, config.LockPath
-	t.Cleanup(func() { service.UnitDir, config.ConfigDir, config.LockPath = units, dir, lock })
+	units, dir, lock, lookup := service.UnitDir, config.ConfigDir, config.LockPath, system.LookupUser
+	t.Cleanup(func() {
+		service.UnitDir, config.ConfigDir, config.LockPath, system.LookupUser = units, dir, lock, lookup
+	})
+	system.LookupUser = func(string) (*user.User, error) { return user.Current() }
 	service.UnitDir, config.ConfigDir, config.LockPath = t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "lock")
 	return func() []string {
 		data, _ := os.ReadFile(log)
