@@ -319,11 +319,11 @@ Next-generation DNS tunnel using Curve25519 keys with KCP transport.
 These still work, but the menu does not offer them any more, and `tunnel add`, `config load` and `config validate` warn about them:
 
 - **`dnstt_compat`** goes away with VayDNS 0.5. Change the config with `config export` and `config load`:
-  - If clients use `dnstt-client`, change the tunnel's `transport` to `dnstt`, rename its `vaydns` block to `dnstt`, and keep only `mtu` and `private_key` in it. If the tag and the domain stay the same, it keeps its key, and these clients need no change. `vaydns-client` cannot connect to it any more, except with `-dnstt-compat`.
-  - If all clients use `vaydns-client`, remove `dnstt_compat`, and also `idle_timeout` and `keep_alive`, which hold the values for dnstt. Leave out `-dnstt-compat` at the clients at the same time, and any `-idle-timeout` and `-keepalive`. With a domain of more than 54 characters, clients then need `-max-qname-len 253`.
-- **`clientid_size`** will be ignored by VayDNS 0.5. If it is 4, as v0.8.1 and v0.8.2 set it for every new tunnel, you can remove it: the clients keep working, and those with 2 bytes can connect too. Keep it if hundreds of people with a `vaydns-client` before v0.3.0 use the tunnel, see [Tunnel Add Flags](CLI.md#tunnel-add-flags). Keep another size as long as clients set it.
+  - If clients use `dnstt-client`, change the tunnel's `transport` to `dnstt`, rename its `vaydns` block to `dnstt`, and keep only `mtu` and `private_key` in it. If the tag and the domain stay the same, it keeps its key, and neither these clients nor `vaydns-client` with `-dnstt-compat` need a change.
+  - If all clients use `vaydns-client`, remove `dnstt_compat`, and also `idle_timeout` and `keep_alive`, which hold the values for dnstt. Leave out `-dnstt-compat` at the clients at the same time, and any `-idle-timeout` and `-keepalive`. With `-max-qname-len 253`, uploads stay as fast as before; with a domain of more than 54 characters, clients need it to connect.
+- **`clientid_size`** will be ignored by VayDNS 0.5. If it is 4, as v0.8.1 and v0.8.2 set it for every new tunnel, you can remove it with vaydns-server v0.3.0 or later: the clients keep working, and those with 2 bytes can connect too. Keep it if hundreds of people with a `vaydns-client` before v0.3.0 use the tunnel, see [Tunnel Add Flags](CLI.md#tunnel-add-flags). Keep another size as long as clients set it.
 
-The log of a tunnel can name one more option, `-record-type`: if `record_type` is `a`, and for tunnels with another type than `txt` from before v0.9.0, until the next `config load` or change of the mode. You need not change anything.
+The log of a tunnel can name one more option, `-record-type`: if `record_type` is `a`, and for tunnels with another type than `txt` from before v0.9.0, until the next `config load`, `router switch` or change of the mode. You need not change anything.
 
 ## Transport-Backend Compatibility
 

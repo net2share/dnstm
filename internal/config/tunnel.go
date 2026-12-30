@@ -131,7 +131,7 @@ func (v *VayDNSConfig) Deprecated() []string {
 	switch v.VayDNSClientIDSizeForFlag() {
 	case 0:
 	case 4: // set by v0.8.1 and v0.8.2 for every new tunnel
-		out = append(out, "The client ID size (clientid_size) is deprecated. You can remove it: the clients keep working, and those with 2 bytes can connect too.")
+		out = append(out, "The client ID size (clientid_size) is deprecated. With vaydns-server v0.3.0 or later, you can remove it: the clients keep working, and those with 2 bytes can connect too.")
 	default:
 		out = append(out, "The client ID size (clientid_size) is deprecated, and VayDNS 0.5 will ignore it. Keep it as long as clients set it.")
 	}
