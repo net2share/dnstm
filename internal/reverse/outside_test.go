@@ -141,12 +141,28 @@ func TestNewOutside(t *testing.T) {
 		if o.Client != "/client" || string(o.Secret) != string(secret) || o.MaxConns <= 0 || o.Use == nil {
 			t.Errorf("%+v", o)
 		}
-		if r := o.Resolvers; len(r) != 2 || r[0].Name != "8.8.8.8" || strings.Join(append(r[0].Args, r[1].Args...), " ") != "-udp 8.8.8.8:53 -dot 1.1.1.1:853" {
+		if r := o.Resolvers; len(r) != 2 || r[0].Name != "8.8.8.8" || strings.Join(append(r[0].Args, r[1].Args...), " ") != "-udp 8.8.8.8:53 -rps 700 -dot 1.1.1.1:853" {
 			t.Errorf("resolvers %v", r)
 		}
 	}
 	if _, err := NewOutside(&config.ExitConfig{Resolvers: []string{"quic://1.1.1.1"}}, ""); err == nil {
 		t.Error("an unknown kind of resolver was accepted")
+	}
+}
+
+func TestIsGoogle(t *testing.T) {
+	for resolver, want := range map[string]bool{
+		"8.8.8.8": true, "tcp://8.8.4.4": true, "tls://dns.google": true, "2001:4860:4860::8888": true, "[2001:4860:4860::8844]:53": true,
+		"https://dns.google/dns-query": true, "https://DNS.google:443/dns-query": true, "https://8.8.8.8/dns-query": true,
+		"1.1.1.1": false, "8.8.8.80": false, "https://cloudflare-dns.com/dns-query": false, "https://dns.example/dns.google": false,
+	} {
+		_, address, err := config.ParseResolver(resolver)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := isGoogle(address); got != want {
+			t.Errorf("%s: %v", resolver, got)
+		}
 	}
 }
 

@@ -6,7 +6,10 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/url"
+	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -18,6 +21,13 @@ import (
 // With one for each, the connection table of a firewall on a small server
 // fills up, and the kernel drops packets of everything there.
 const queriesPerSocket = 50
+
+// googleRate is how many DNS queries the client sends to Google's resolver per
+// second. After a minute with about 1000, Google can stop answering for the
+// tunnel's domain for some 15 minutes. In our tests this limit cost no speed.
+const googleRate = 700
+
+var googleHosts = []string{"8.8.8.8", "8.8.4.4", "2001:4860:4860::8888", "2001:4860:4860::8844", "dns.google"}
 
 // requestTimeout is how long the rest of a request may take: it is sent
 // together with the first byte.
@@ -48,9 +58,22 @@ func NewOutside(c *config.ExitConfig, client string) (*Outside, error) {
 		if err != nil {
 			return nil, err
 		}
-		o.Resolvers = append(o.Resolvers, Resolver{r, []string{option, address}})
+		args := []string{option, address}
+		if isGoogle(address) {
+			args = append(args, "-rps", strconv.Itoa(googleRate))
+		}
+		o.Resolvers = append(o.Resolvers, Resolver{r, args})
 	}
 	return o, nil
+}
+
+// isGoogle reports whether a resolver, as host:port or a URL, is Google's.
+func isGoogle(address string) bool {
+	host, _, err := net.SplitHostPort(address)
+	if u, urlErr := url.Parse(address); urlErr == nil && u.Scheme == "https" {
+		host, err = u.Hostname(), nil
+	}
+	return err == nil && slices.Contains(googleHosts, strings.ToLower(host))
 }
 
 // clientArgs returns vaydns-client's options that do not depend on the
