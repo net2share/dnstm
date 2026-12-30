@@ -57,9 +57,22 @@ type ownUDPAnswer struct {
 	answer []byte
 }
 
+// soa is an SOA record for the name in the question. Resolvers remember for 300
+// seconds that a name has no records, but only with this record (RFC 2308);
+// without it, some ask again before each query.
+var soa = []byte{
+	0xC0, dnsHeaderSize, 0, 6, 0, 1, 0, 0, 300 >> 8, 300 & 0xff, 0, 24,
+	0xC0, dnsHeaderSize, 0xC0, dnsHeaderSize, // the server and the mailbox
+	0, 0, 0, 1, // serial
+	0, 0, 3600 >> 8, 3600 & 0xff, // refresh
+	0, 0, 900 >> 8, 900 & 0xff, // retry
+	0, 604800 >> 16, 604800 >> 8 & 0xff, 604800 & 0xff, // expire
+	0, 0, 300 >> 8, 300 & 0xff, // how long to remember
+}
+
 // to returns the answer to a standard query, or nil if the query is too odd for
-// one. It is never larger than the query, so that a query with a forged source
-// gains nothing.
+// one. A refusal is never larger than the query, and the other answer only by
+// the SOA record, so that a query with a forged source gains next to nothing.
 func (own ownAnswer) to(query []byte) []byte {
 	if binary.BigEndian.Uint16(query[4:]) != 1 {
 		return nil
@@ -74,7 +87,7 @@ func (own ownAnswer) to(query []byte) []byte {
 		}
 	}
 	end += 4 // type and class
-	answer := make([]byte, end, end+11)
+	answer := make([]byte, end, end+len(soa)+11)
 	copy(answer, query)
 	answer[2] = 0x80 | query[2]&0x01 // an answer; RD as in the query
 	answer[3] = query[3] & 0x10      // CD as in the query
@@ -84,7 +97,11 @@ func (own ownAnswer) to(query []byte) []byte {
 		answer[2] |= 0x04 // authoritative
 	}
 	copy(answer[6:], []byte{0, 0, 0, 0, 0, 0}) // nothing but the question
-	if opt := findOPT(query); opt >= 0 {       // RFC 6891: with EDNS only if the query has it
+	if own == noData {
+		answer[9] = 1
+		answer = append(answer, soa...)
+	}
+	if opt := findOPT(query); opt >= 0 { // RFC 6891: with EDNS only if the query has it
 		answer[11] = 1
 		do := query[opt+6] & 0x80 // RFC 3225: as in the query
 		answer = append(answer, 0, 0, typeOPT, 1232>>8, 1232&0xff, 0, 0, do, 0, 0, 0)

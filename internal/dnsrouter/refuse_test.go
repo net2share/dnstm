@@ -18,6 +18,10 @@ func own(q []byte, code, authoritative byte, edns bool) []byte {
 	want := slices.Clone(q[:end+4])
 	want[2], want[3] = 0x80|authoritative|q[2]&1, q[3]&0x10|code
 	copy(want[6:12], make([]byte, 6))
+	if code == 0 {
+		want[9] = 1
+		want = append(want, "\xc0\x0c\x00\x06\x00\x01\x00\x00\x01\x2c\x00\x18\xc0\x0c\xc0\x0c\x00\x00\x00\x01\x00\x00\x0e\x10\x00\x00\x03\x84\x00\x09\x3a\x80\x00\x00\x01\x2c"...)
+	}
 	if edns {
 		want[11] = 1
 		do := q[findOPT(q)+6] & 0x80
