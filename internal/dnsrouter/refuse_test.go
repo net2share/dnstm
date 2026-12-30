@@ -207,6 +207,31 @@ func TestRefusesBurstOverTCP(t *testing.T) {
 	}
 }
 
+// An answer waits for room, until the connection ends.
+func TestOwnAnswerWaitsForRoom(t *testing.T) {
+	s := addTestStream(t, NewRouter("", nil, ""), "192.0.2.1/32", 1, 0)
+	answers := s.answers
+	sent := make(chan struct{})
+	send := func() { s.sendOwn([]byte("x")); sent <- struct{}{} }
+	for len(answers) < cap(answers) {
+		s.sendOwn([]byte("x"))
+	}
+	go send()
+	select {
+	case <-sent:
+		t.Fatal("the answer did not wait")
+	case <-time.After(100 * time.Millisecond):
+	}
+	<-answers
+	<-sent
+	if len(answers) != cap(answers) {
+		t.Error("the answer was lost")
+	}
+	go send()
+	s.close()
+	<-sent
+}
+
 func FuzzRefuse(f *testing.F) {
 	f.Add(ednsQuery(1, "a.example.org", 512))
 	f.Add(query(1, ""))
