@@ -262,6 +262,22 @@ func TestUpstreamLimit(t *testing.T) {
 	waitFor(t, "the end of all", func() bool { return r.upstreams.Load() == 0 && tcp.open.Load() == 0 })
 }
 
+// While those that are too many are ending, no more are closed: a burst would
+// end everybody's.
+func TestUpstreamLimitInBurst(t *testing.T) {
+	udp, _ := startBoth(t)
+	r := startRouter(t, []Route{{Domain: "t.example.com", Backend: udp.addr(), TCP: true}}, func(r *Router) { r.maxUpstreams = 2 })
+	s := addTestStream(t, r, "192.0.2.1/32", 1, 1)
+	r.upstreams.Add(5) // still counted
+	for range 5 {
+		r.closeBusiest()
+	}
+	r.upstreams.Add(-5)
+	if s.closed {
+		t.Error("a connection was closed, although few are open")
+	}
+}
+
 // The count of connections to tunnels stays right also if a resolver's
 // connection ends while the tunnel is being connected, or if that fails.
 func TestUpstreamCount(t *testing.T) {
