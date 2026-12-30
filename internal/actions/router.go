@@ -173,6 +173,7 @@ func confirmMode(ctx *Context) *ConfirmConfig {
 	}
 	if mode == "multi" {
 		return &ConfirmConfig{Message: "Switch to multi mode?", DefaultNo: true,
+			Check:       func(ctx *Context) error { return router.CheckMultiMode(ctx.Config) },
 			Description: "Every tunnel starts, also those you stopped. Clients of the active one are disconnected for a moment."}
 	}
 	return &ConfirmConfig{Message: "Switch to single mode?", DefaultNo: true,
