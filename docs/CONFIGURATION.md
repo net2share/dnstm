@@ -295,22 +295,6 @@ Next-generation DNS tunnel using Curve25519 keys with KCP transport.
 }
 ```
 
-VayDNS with dnstt-compatible wire format:
-
-```json
-{
-  "tag": "my-compat-tunnel",
-  "transport": "vaydns",
-  "backend": "socks",
-  "domain": "t.example.com",
-  "port": 5313,
-  "vaydns": {
-    "mtu": 1232,
-    "dnstt_compat": true
-  }
-}
-```
-
 **VayDNS configuration fields:**
 
 | Field             | Type   | Default                              | Description                                                                                                  |
@@ -320,15 +304,26 @@ VayDNS with dnstt-compatible wire format:
 | `idle_timeout`    | string | `10s` (native) / `2m` (dnstt-compat) | Connection idle timeout                                                                                      |
 | `keep_alive`      | string | `2s` (native) / `10s` (dnstt-compat) | Keepalive interval (must be < idle_timeout)                                                                  |
 | `fallback`        | string | (empty)                              | UDP endpoint for non-DNS packets                                                                             |
-| `dnstt_compat`    | bool   | false                                | Enable dnstt-compatible wire format (8-byte client IDs)                                                      |
-| `clientid_size`   | int    | (empty)                              | Client ID size in bytes that every client must use. Empty or 2: clients can use 2 or 4. The longest depends on the domain (not allowed with dnstt_compat, which uses 8) |
+| `dnstt_compat`    | bool   | false                                | Deprecated, see below: dnstt-compatible wire format (8-byte client IDs)                                       |
+| `clientid_size`   | int    | (empty)                              | Deprecated, see below: client ID size in bytes that every client must use. Empty or 2: clients can use 2 or 4. The longest depends on the domain (not allowed with dnstt_compat, which uses 8) |
 | `queue_size`      | int    | 512                                  | Packet queue size (min 32; above 131071, set kcp_window_size too)                                            |
 | `kcp_window_size` | int    | 0                                    | KCP window size (0 = queue_size/2, must be ≤ queue_size and at most 65535)                                   |
 | `queue_overflow`  | string | `drop`                               | Queue overflow strategy: `drop` or `block`                                                                   |
 | `log_level`       | string | `info`                               | Server log level: `debug`, `info`, `warning`, `error`                                                        |
-| `record_type`     | string | `txt`                                | DNS record type: `txt`, `cname`, `a`, `aaaa`, `mx`, `ns`, `srv` (must be `txt` when dnstt_compat is enabled). With `cname`, `mx`, `ns` and `srv`, the domain can have at most 118 characters |
+| `record_type`     | string | `txt`                                | DNS record type that share links give to clients: `txt`, `cname`, `a`, `aaaa`, `mx`, `ns`, `srv` (must be `txt` when dnstt_compat is enabled). With `a`, the server answers only this one, otherwise all. With `cname`, `mx`, `ns` and `srv`, the domain can have at most 118 characters |
 
 **Note:** VayDNS does not support the `shadowsocks` backend type.
+
+#### Deprecated VayDNS Settings
+
+These still work, but the menu does not offer them any more, and `tunnel add`, `config load` and `config validate` warn about them:
+
+- **`dnstt_compat`** goes away with VayDNS 0.5. Change the config with `config export` and `config load`:
+  - If clients use `dnstt-client`, change the tunnel's `transport` to `dnstt`, rename its `vaydns` block to `dnstt`, and keep only `mtu` and `private_key` in it. If the tag and the domain stay the same, it keeps its key, and neither these clients nor `vaydns-client` with `-dnstt-compat` need a change.
+  - If all clients use `vaydns-client`, remove `dnstt_compat`, and also `idle_timeout` and `keep_alive`, which hold the values for dnstt. Leave out `-dnstt-compat` at the clients at the same time, and any `-idle-timeout` and `-keepalive`. With `-max-qname-len 253`, uploads stay as fast as before; with a domain of more than 54 characters, clients need it to connect.
+- **`clientid_size`** will be ignored by VayDNS 0.5. If it is 4, as v0.8.1 and v0.8.2 set it for every new tunnel, you can remove it with vaydns-server v0.3.0 or later: the clients keep working, and those with 2 bytes can connect too. Keep it if hundreds of people with a `vaydns-client` before v0.3.0 use the tunnel, see [Tunnel Add Flags](CLI.md#tunnel-add-flags). Keep another size as long as clients set it.
+
+The log of a tunnel can name one more option, `-record-type`: if `record_type` is `a`, and for tunnels with another type than `txt` from before v0.9.0, until the next `config load`, `router switch` or change of the mode. You need not change anything.
 
 ## Transport-Backend Compatibility
 

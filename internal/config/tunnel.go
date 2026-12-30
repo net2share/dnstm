@@ -118,6 +118,26 @@ func (v *VayDNSConfig) ClientIDSizeText() string {
 	return fmt.Sprintf("%d bytes", v.ClientIDSize)
 }
 
+// Deprecated tells about each of the settings that still work, but go away
+// with VayDNS 0.5, and what to do instead.
+func (v *VayDNSConfig) Deprecated() []string {
+	if v == nil {
+		return nil
+	}
+	var out []string
+	if v.DnsttCompat {
+		out = append(out, "The dnstt-compatible format (dnstt_compat) is deprecated and goes away with VayDNS 0.5. For clients with dnstt-client, use the transport dnstt. For vaydns-client, turn it off on both sides. See https://github.com/net2share/dnstm/blob/main/docs/CONFIGURATION.md#deprecated-vaydns-settings")
+	}
+	switch v.VayDNSClientIDSizeForFlag() {
+	case 0:
+	case 4: // set by v0.8.1 and v0.8.2 for every new tunnel
+		out = append(out, "The client ID size (clientid_size) is deprecated. With vaydns-server v0.3.0 or later, you can remove it: the clients keep working, and those with 2 bytes can connect too.")
+	default:
+		out = append(out, "The client ID size (clientid_size) is deprecated, and VayDNS 0.5 will ignore it. Keep it as long as clients set it.")
+	}
+	return out
+}
+
 // IsEnabled returns true if the tunnel is enabled.
 func (t *TunnelConfig) IsEnabled() bool {
 	return t.Enabled == nil || *t.Enabled

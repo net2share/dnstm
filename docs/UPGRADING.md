@@ -11,9 +11,11 @@ In the menu, choose Update. After updating itself, dnstm runs the new version's 
 
 VayDNS tunnels:
 
-- **Update the clients too**, after the server. `vaydns-client` up to v0.2.9 still connects, except with the record types `a` and `aaaa`. But if a network keeps dropping the same packet, it can stand still for about two minutes, while v0.3.0 goes on within seconds.
+- **Update the clients too**, after the server. With an older server, connections of a `vaydns-client` v0.4.0 can break sooner on some networks. `vaydns-client` up to v0.2.9 still connects, except with the record types `a` and `aaaa`. But if a network keeps dropping the same packet, it can stand still for about two minutes, while newer ones go on within seconds.
+- **Deprecated settings:** `dnstt_compat` and `clientid_size` work as before, but `tunnel add`, `config load` and `config validate` warn about them. See [what to do](CONFIGURATION.md#deprecated-vaydns-settings).
 - **Client ID size:** new tunnels and those from before v0.8.1 accept 2 and 4 bytes, so their clients need no `-clientid-size`, and links leave it out. Clients that are set up already keep working. Tunnels added with v0.8.1 or v0.8.2 keep 4 bytes: `vaydns-client` before v0.3.0 needs `-clientid-size 4` for them, which `tunnel share` includes. `dnstm update --self` alone does not update vaydns-server: until then, tunnels without a size accept only 2 bytes.
 - **Record types `a` and `aaaa`:** clients need `vaydns-client` v0.3.0 or later.
+- **Other record types:** a tunnel with `txt` now answers clients with any type, except in dnstt-compat mode. So if a network blocks one, change only the client. The same goes for new tunnels with the other types, except `a`, and for older ones after the next `config load`, `router switch` or change of the mode.
 - **Settings that vaydns-server now refuses:** a tunnel of type `a` with an MTU below 730, or with its own address as `vaydns.fallback`, no longer starts. The update names those that were running. A stopped one fails later, when you start it or switch to it or to multi mode. Change them with `config export` and `config load`.
 
 dnstm now also answers DNS queries over TCP, in single mode only with a VayDNS tunnel, because some resolvers need that to find the server again after a short interruption. The upgrade opens TCP port 53 in the server's firewall, also if v0.8.1 left it closed or you closed it. If your hosting provider has a firewall of its own, allow TCP port 53 there too. Tunnels work without it.
@@ -30,6 +32,8 @@ Remove the [reverse tunnels](REVERSE.md) first: versions before v0.9.0 do not kn
 Update again, and a reverse tunnel that is still in the config works as before. If a way out has lost its `exits`, remove what is left with `dnstm reverse remove -t <tag> --force`, and join again.
 
 To stay with the older version, take the reverse backend, its tunnel and `exits` out of the config and load it with `dnstm config load`. That also removes the services.
+
+If you have VayDNS tunnels with another record type than `txt`, load the config with the older version in any case: until then, its vaydns-server answers only `txt`. If you have removed a `clientid_size` of 4, put it back first, otherwise clients with 4 bytes cannot connect.
 
 ## From v0.7.1
 

@@ -148,43 +148,19 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 		mtu, _ = strconv.Atoi(mtuStr)
 	}
 
-	var vaydnsDnsttCompat bool
 	var vaydnsQueueSize int
 	var vaydnsIdleTimeout, vaydnsKeepAlive, vaydnsRecordType string
 	var vaydnsAdv vaydnsAdvanced
 	if config.TransportType(transportType) == config.TransportVayDNS {
-		description := "Enable only if clients use dnstt-client and don't have vaydns-client. Uses 8-byte client IDs. May not work on some highly restricted UDP resolvers."
-		if usableDomain(config.TransportVayDNS, domain, config.VayDNSConfig{DnsttCompat: true}) != nil {
-			description = "The domain is too long for it, so choose No."
-		}
-		for {
-			confirm, ok, err := confirmOrCancel(tui.ConfirmConfig{Title: "DNSTT-compatible wire format?", Description: description})
-			if err != nil || !ok {
-				return nil, err
-			}
-			vaydnsDnsttCompat = confirm
-			if !confirm || usableDomain(config.TransportVayDNS, domain, config.VayDNSConfig{DnsttCompat: true}) == nil {
-				break
-			}
-		}
-
 		// idle_timeout
-		defaultIdle := "10s"
-		if vaydnsDnsttCompat {
-			defaultIdle = "2m"
-		}
-		vaydnsIdleTimeout, ok, err = promptUntilValid("Idle Timeout", "Session idle timeout (e.g. 60s, 2m)", defaultIdle, config.CheckInterval)
+		vaydnsIdleTimeout, ok, err = promptUntilValid("Idle Timeout", "Session idle timeout (e.g. 60s, 2m)", "10s", config.CheckInterval)
 		if err != nil || !ok {
 			return nil, err
 		}
 
 		// keepalive
-		defaultKeep := "2s"
-		if vaydnsDnsttCompat {
-			defaultKeep = "10s"
-		}
 		idleDur, _ := time.ParseDuration(vaydnsIdleTimeout)
-		vaydnsKeepAlive, ok, err = promptUntilValid("Keepalive Interval", "Keepalive ping interval; must be less than idle timeout", defaultKeep, func(v string) error {
+		vaydnsKeepAlive, ok, err = promptUntilValid("Keepalive Interval", "Keepalive ping interval; must be less than idle timeout", "2s", func(v string) error {
 			if err := config.CheckInterval(v); err != nil {
 				return err
 			}
@@ -204,44 +180,42 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 		}
 		vaydnsQueueSize, _ = strconv.Atoi(qsStr)
 
-		// record-type: only if not dnstt-compat (compat forces txt)
-		if !vaydnsDnsttCompat {
-			rtOptions := []tui.MenuOption{
-				{Label: "TXT", Value: "txt"},
-				{Label: "CNAME", Value: "cname"},
-				{Label: "NS", Value: "ns"},
-				{Label: "MX", Value: "mx"},
-				{Label: "SRV", Value: "srv"},
-				{Label: "A", Value: "a"},
-				{Label: "AAAA", Value: "aaaa"},
+		// record-type
+		rtOptions := []tui.MenuOption{
+			{Label: "TXT", Value: "txt"},
+			{Label: "CNAME", Value: "cname"},
+			{Label: "NS", Value: "ns"},
+			{Label: "MX", Value: "mx"},
+			{Label: "SRV", Value: "srv"},
+			{Label: "A", Value: "a"},
+			{Label: "AAAA", Value: "aaaa"},
+		}
+		about := "The type that share links give to clients. With A, the server answers only this one, otherwise all"
+		for {
+			vaydnsRecordType, err = ui.RunMenu(tui.MenuConfig{
+				Title:       "DNS Record Type",
+				Description: about,
+				Options:     rtOptions,
+			})
+			if err != nil || vaydnsRecordType == "" {
+				return nil, err
 			}
-			problem := ""
-			for {
-				vaydnsRecordType, err = ui.RunMenu(tui.MenuConfig{
-					Title:       "DNS Record Type",
-					Description: problem,
-					Options:     rtOptions,
-				})
-				if err != nil || vaydnsRecordType == "" {
-					return nil, err
-				}
-				unusable := usableDomain(config.TransportVayDNS, domain, config.VayDNSConfig{RecordType: vaydnsRecordType})
-				if unusable == nil {
-					break
-				}
-				problem = tui.WarnStyle.Render("⚠ " + unusable.Error())
+			unusable := usableDomain(config.TransportVayDNS, domain, config.VayDNSConfig{RecordType: vaydnsRecordType})
+			if unusable == nil {
+				break
 			}
-
-			if lo := config.MinMTURecordTypeA; vaydnsRecordType == "a" && mtu < lo {
-				mtuStr, ok, err := promptUntilValid("MTU", fmt.Sprintf("Type A needs an MTU of at least %d (%d-1400)", lo, lo), strconv.Itoa(config.DefaultMTU), intBetween("MTU", lo, 1400))
-				if err != nil || !ok {
-					return nil, err
-				}
-				mtu, _ = strconv.Atoi(mtuStr)
-			}
+			about = tui.WarnStyle.Render("⚠ " + unusable.Error())
 		}
 
-		vaydnsAdv, ok, err = promptVayDNSAdvanced(domain, vaydnsDnsttCompat, vaydnsQueueSize)
+		if lo := config.MinMTURecordTypeA; vaydnsRecordType == "a" && mtu < lo {
+			mtuStr, ok, err := promptUntilValid("MTU", fmt.Sprintf("Type A needs an MTU of at least %d (%d-1400)", lo, lo), strconv.Itoa(config.DefaultMTU), intBetween("MTU", lo, 1400))
+			if err != nil || !ok {
+				return nil, err
+			}
+			mtu, _ = strconv.Atoi(mtuStr)
+		}
+
+		vaydnsAdv, ok, err = promptVayDNSAdvanced(vaydnsQueueSize)
 		if err != nil || !ok {
 			return nil, err
 		}
@@ -262,8 +236,6 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 	if tunnelCfg.Transport == config.TransportVayDNS {
 		tunnelCfg.VayDNS = &config.VayDNSConfig{
 			MTU:           mtu,
-			DnsttCompat:   vaydnsDnsttCompat,
-			ClientIDSize:  vaydnsAdv.clientIDSize,
 			IdleTimeout:   vaydnsIdleTimeout,
 			KeepAlive:     vaydnsKeepAlive,
 			QueueSize:     vaydnsQueueSize,
@@ -528,6 +500,9 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	}
 	if err := cfg.CheckTunnelUsable(tunnelCfg); err != nil {
 		return fmt.Errorf("invalid tunnel: %w", err)
+	}
+	for _, d := range tunnelCfg.VayDNS.Deprecated() {
+		ctx.Output.Warning(d)
 	}
 
 	// Check if we need to switch to multi mode
@@ -846,7 +821,6 @@ func usableDomain(transport config.TransportType, domain string, v config.VayDNS
 // vaydnsAdvanced holds the VayDNS settings the menu asks for only on
 // request. Empty or zero means vaydns-server's default.
 type vaydnsAdvanced struct {
-	clientIDSize  int
 	fallback      string
 	kcpWindowSize int
 	queueOverflow string
@@ -856,41 +830,13 @@ type vaydnsAdvanced struct {
 // promptVayDNSAdvanced asks whether to set VayDNS's advanced options, the
 // ones most servers leave at their defaults, and if so asks for each. ok is
 // false if the user cancelled.
-func promptVayDNSAdvanced(domain string, dnsttCompat bool, queueSize int) (adv vaydnsAdvanced, ok bool, err error) {
-	options := "Client ID size, fallback address"
-	if dnsttCompat { // the size is always 8 then
-		options = "Fallback address"
-	}
+func promptVayDNSAdvanced(queueSize int) (adv vaydnsAdvanced, ok bool, err error) {
 	yes, ok, err := confirmOrCancel(tui.ConfirmConfig{
 		Title:       "Advanced options?",
-		Description: options + ", KCP window size, queue overflow mode and log level. The defaults suit most servers.",
+		Description: "Fallback address, KCP window size, queue overflow mode and log level. The defaults suit most servers.",
 	})
 	if err != nil || !ok || !yes {
 		return adv, ok, err
-	}
-
-	if !dnsttCompat {
-		size, ok, err := promptUntilValid("Client ID Size",
-			"Size in bytes (1-8) that every client must use. Empty or 2: clients can use 2 or 4", "",
-			func(v string) error {
-				if v == "" {
-					return nil
-				}
-				if err := intBetween("Client ID size", 1, 8)(v); err != nil {
-					return err
-				}
-				n, _ := strconv.Atoi(v)
-				if usableDomain(config.TransportVayDNS, domain, config.VayDNSConfig{ClientIDSize: n}) != nil {
-					return errors.New("too large for a domain this long: enter a smaller size or none")
-				}
-				return nil
-			})
-		if err != nil || !ok {
-			return adv, false, err
-		}
-		if size != "" {
-			adv.clientIDSize, _ = strconv.Atoi(size)
-		}
 	}
 
 	adv.fallback, ok, err = promptUntilValid("Fallback Address",
