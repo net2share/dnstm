@@ -32,6 +32,15 @@ type ServiceConfig struct {
 	// it, and it is stopped and restarted with them. That includes systemd's
 	// own restart of one that crashed.
 	PartOf []string
+	// StopsWith is a dnstm service with which this one is stopped and
+	// restarted, or "". That one starts it (PartOf, the other way round).
+	StopsWith string
+	// RuntimeDirectory is a directory in /run for files of the service's own,
+	// or "". systemd deletes it when the service stops.
+	RuntimeDirectory string
+	// StopTimeout, if set, is how long the command has to stop. It stops its
+	// child processes itself; those that are left are killed after it.
+	StopTimeout time.Duration
 	// StartCheck, if set, is a command that must succeed before each start
 	// (executable path and arguments). systemd keeps retrying the start.
 	StartCheck []string
@@ -46,8 +55,9 @@ func GetServicePath(serviceName string) string {
 // exited (RestartSec=).
 const RestartDelay = 5 * time.Second
 
-// UnitDir is where dnstm writes its systemd unit files.
-const UnitDir = "/etc/systemd/system"
+// UnitDir is where dnstm writes its systemd unit files. It is a variable so
+// tests can point it at a temporary directory.
+var UnitDir = "/etc/systemd/system"
 
 // InstalledServices returns the names (without ".service") of unit files in
 // UnitDir whose name starts with prefix.
@@ -275,9 +285,13 @@ func IsServiceInstalled(serviceName string) bool {
 	return err == nil
 }
 
-// GetServiceLogs returns recent logs for a service.
-func GetServiceLogs(serviceName string, lines int) (string, error) {
-	cmd := syscmd.Command("journalctl", "-u", serviceName, "-n", fmt.Sprintf("%d", lines), "--no-pager")
+// GetServiceLogs returns recent logs of the services, by time.
+func GetServiceLogs(lines int, services ...string) (string, error) {
+	args := []string{"-n", fmt.Sprintf("%d", lines), "--no-pager"}
+	for _, name := range services {
+		args = append(args, "-u", name)
+	}
+	cmd := syscmd.Command("journalctl", args...)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("failed to get logs: %w", err)

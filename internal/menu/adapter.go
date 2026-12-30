@@ -73,7 +73,7 @@ func handleConfirmation(ctx *actions.Context, action *actions.Action, titleSuffi
 
 	confirm, err := ui.RunConfirm(tui.ConfirmConfig{
 		Title:       title,
-		Description: question.Description,
+		Description: question.Describe(ctx),
 		Default:     !question.DefaultNo,
 	})
 	if err != nil {
@@ -234,7 +234,7 @@ func refresh(action *actions.Action, ctx *actions.Context, fresh *config.Config)
 	question := func() string {
 		if action.MenuConfirm != nil {
 			if q := action.MenuConfirm(ctx); q != nil {
-				return q.Message + q.Description
+				return q.Message + q.Describe(ctx)
 			}
 		}
 		return ""
@@ -272,7 +272,7 @@ func collectInputs(ctx *actions.Context, action *actions.Action) error {
 		var value interface{}
 
 		switch input.Type {
-		case actions.InputTypeText, actions.InputTypePassword, actions.InputTypeNumber:
+		case actions.InputTypeText, actions.InputTypePassword, actions.InputTypeNumber, actions.InputTypeList:
 			preset, description := input.Default, input.Description
 			if input.DefaultFunc != nil {
 				preset = input.DefaultFunc(ctx)

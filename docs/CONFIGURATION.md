@@ -78,9 +78,9 @@
 
 ### Tags
 
-`tunnel add` and `backend add` accept tags of 3 to 63 characters: lowercase letters, digits and single hyphens, starting with a letter. They lowercase the tag and turn underscores into hyphens. `socks`, `dnsrouter`, `router`, `default`, `all` and `none` are reserved.
+`tunnel add`, `backend add`, `reverse add` and `reverse join` accept tags of 3 to 63 characters: lowercase letters, digits and single hyphens, starting with a letter. They lowercase the tag and turn underscores into hyphens. `socks`, `dnsrouter`, `router`, `default`, `all` and `none` are reserved.
 
-A loaded config may also use uppercase letters and underscores, and tags of any length up to 200 characters for tunnels. There the reserved tags are refused only for tunnels: `socks` is the built-in backend's tag.
+A loaded config may also use uppercase letters and underscores, and tags of any length up to 200 characters for tunnels. There the reserved tags are refused only for tunnels and exits: `socks` is the built-in backend's tag.
 
 ## Backend Types
 
@@ -172,6 +172,65 @@ Forward traffic to any custom address.
   "address": "192.168.1.100:8080"
 }
 ```
+
+### Reverse Backend
+
+The way out of a [reverse tunnel](REVERSE.md), on the server that needs one. `dnstm reverse add` creates it together with its tunnel.
+
+```json
+{
+  "tag": "way-out",
+  "type": "reverse",
+  "address": "127.0.0.1:41873",
+  "reverse": {
+    "secret": "64 hex digits",
+    "proxy": "127.0.0.1:1080",
+    "user": "generated-user",
+    "password": "generated-password"
+  }
+}
+```
+
+| Field            | Description                                                                                     |
+| ---------------- | ----------------------------------------------------------------------------------------------- |
+| `address`        | Loopback address where the tunnel delivers the connections that the other server has opened     |
+| `reverse.secret` | What the other server must know to be the way out: 32 random bytes in hex. It is part of the link |
+| `reverse.proxy`  | Loopback address of the SOCKS5 proxy for the programs on this server                            |
+| `reverse.user`, `reverse.password` | The proxy's login, at most 255 bytes each. Without both, it needs none: then everybody who can connect to 127.0.0.1 on this server, such as SSH tunnel users, gets out through the other one |
+
+It needs a VayDNS tunnel without `dnstt_compat` and `clientid_size`, and each reverse backend can have only one tunnel.
+
+## Exits
+
+`exits` lists the reverse tunnels for which this server is the way out. `dnstm reverse join` adds them.
+
+```json
+{
+  "exits": [
+    {
+      "tag": "way-out",
+      "enabled": true,
+      "domain": "r.example.com",
+      "pubkey": "64 hex digits",
+      "secret": "64 hex digits",
+      "resolvers": ["8.8.8.8", "tls://1.1.1.1"]
+    }
+  ]
+}
+```
+
+| Field           | Default              | Description                                                                                       |
+| --------------- | -------------------- | ------------------------------------------------------------------------------------------------- |
+| `tag`           | (required)           | Tag. It must differ from the tags of this server's own reverse tunnels                            |
+| `enabled`       | `true`               | Whether it runs. `reverse start` and `reverse stop` set it. The operating mode does not matter    |
+| `domain`        | (required)           | The tunnel's domain                                                                               |
+| `pubkey`        | (required)           | The tunnel's public key                                                                           |
+| `secret`        | (required)           | `reverse.secret` of the other server                                                              |
+| `resolvers`     | `8.8.8.8`, `1.1.1.1` | Tried in this order: an address with or without a port (UDP), `tcp://`, `tls://` or an `https://` URL |
+| `max_qname_len` | 253                  | Longest DNS name to send (60-253). Longer names carry more data                                   |
+| `record_type`   | `txt`                | As in the tunnel                                                                                  |
+| `idle_timeout`  | `10s`                | As in the tunnel                                                                                  |
+| `keep_alive`    | `2s`                 | As in the tunnel                                                                                  |
 
 ## Transport Types
 
@@ -273,11 +332,11 @@ VayDNS with dnstt-compatible wire format:
 
 ## Transport-Backend Compatibility
 
-| Transport  | socks | ssh | shadowsocks | custom |
-| ---------- | ----- | --- | ----------- | ------ |
-| slipstream | ✓     | ✓   | ✓           | ✓      |
-| dnstt      | ✓     | ✓   | ✗           | ✓      |
-| vaydns     | ✓     | ✓   | ✗           | ✓      |
+| Transport  | socks | ssh | shadowsocks | custom | reverse |
+| ---------- | ----- | --- | ----------- | ------ | ------- |
+| slipstream | ✓     | ✓   | ✓           | ✓      | ✗       |
+| dnstt      | ✓     | ✓   | ✗           | ✓      | ✗       |
+| vaydns     | ✓     | ✓   | ✗           | ✓      | ✓       |
 
 ## Route Configuration
 
@@ -423,6 +482,7 @@ Transport binaries are stored in `/usr/local/bin/`:
 - `slipstream-server` - Slipstream transport
 - `dnstt-server` - DNSTT transport
 - `vaydns-server` - VayDNS transport
+- `vaydns-client` - only on a server that is the way out of a reverse tunnel
 - `ssserver` - Shadowsocks server
 - `sshtun-user` - SSH user management tool
 
@@ -454,10 +514,12 @@ Loading replaces the running setup with the file's configuration:
    - Existing keys there are reused, so clients of tunnels that keep their tag keep working. An existing private key is never overwritten.
    - Missing keys are generated (for example, when loading on another server).
    - Any other path is user-provided: it is used as-is and never created or replaced. It is deleted only if it lies inside the key directory of a tunnel removed from the config (see Cleanup).
-3. **Services**: Units of tunnels not in the file are removed, the config and units are written, and the router is started.
+3. **Services**: Units of tunnels not in the file are removed, the config and units are written, and the router and the enabled exits are started. A file with `exits` first installs `vaydns-client`, if it is missing or too old.
 4. **Rollback**: If applying fails, or a service (including the SOCKS proxy, if it was running before) does not stay running for a few seconds after starting, the previous config file, unit files, generated tunnel files and service states are restored, and the restored services are checked. An interrupt (Ctrl-C, SIGTERM) or a dropped terminal during this phase takes effect only after the load has finished and reported its result.
 5. **Cleanup**: After a successful load, key directories of tunnels removed from the config are deleted, unless a configured tunnel still uses a file in them.
 6. **Output**: Displays connection info (fingerprints/public keys) and file paths
+
+A reverse tunnel loaded on another server gets a new key there, so its link changes: the other side must join again.
 
 To rotate a tunnel's keys, remove the tunnel and add it again.
 

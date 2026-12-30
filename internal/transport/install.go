@@ -7,6 +7,8 @@ import (
 
 	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/syscmd"
+	"github.com/net2share/go-corelib/binman"
 )
 
 // StatusFunc is a callback for reporting installation status messages.
@@ -130,4 +132,23 @@ func Redownload(binType binary.BinaryType, statusFn StatusFunc) (downloaded bool
 	}
 	statusFn(fmt.Sprintf("%s downloaded again", binType))
 	return true, nil
+}
+
+// EnsureVayDNSClient installs vaydns-client, which the outside server of a
+// reverse tunnel runs, unless a copy of the pinned version or a newer one is
+// there that the dnstm user can run: older ones lack options that dnstm uses.
+// It reports whether it downloaded it.
+func EnsureVayDNSClient() (downloaded bool, err error) {
+	if path, err := getBinManager().GetPath(binary.BinaryVayDNSClient); err == nil && isVayDNSClientUsable(path) {
+		return false, nil
+	}
+	return Redownload(binary.BinaryVayDNSClient, func(string) {})
+}
+
+func isVayDNSClientUsable(path string) bool {
+	if info, err := os.Stat(path); err != nil || info.Mode()&0001 == 0 {
+		return false
+	}
+	version, err := syscmd.Command(path, "-v").Output()
+	return err == nil && binman.CompareVersions(strings.TrimSpace(string(version)), binary.DefaultBinaries[binary.BinaryVayDNSClient].PinnedVersion) >= 0
 }

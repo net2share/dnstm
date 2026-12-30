@@ -36,7 +36,11 @@ func (c *Config) Validate() error {
 		return err
 	}
 
-	return nil
+	if err := c.validateExits(); err != nil {
+		return err
+	}
+
+	return c.validateReverseTags()
 }
 
 // reservedTags cannot name a tunnel. Tunnel units are dnstm-<tag>, and
@@ -124,6 +128,10 @@ func (c *Config) validateBackends() error {
 			if err := validateShadowsocksMethod(b.Shadowsocks.Method); err != nil {
 				return fmt.Errorf("backend '%s': %w", b.Tag, err)
 			}
+		case BackendReverse:
+			if err := b.validateReverse(); err != nil {
+				return fmt.Errorf("backend '%s': %w", b.Tag, err)
+			}
 		default:
 			return fmt.Errorf("backend '%s': unknown type %s", b.Tag, b.Type)
 		}
@@ -169,6 +177,12 @@ func (c *Config) validateTunnels() error {
 		// Check transport-backend compatibility
 		if err := CheckTransportBackend(t.Transport, backend.Type); err != nil {
 			return fmt.Errorf("tunnel '%s': %w", t.Tag, err)
+		}
+		if backend.Type == BackendReverse && t.VayDNS != nil && t.VayDNS.DnsttCompat {
+			return fmt.Errorf("tunnel '%s': vaydns.dnstt_compat cannot be set with a reverse backend", t.Tag)
+		}
+		if backend.Type == BackendReverse && t.VayDNS != nil && t.VayDNS.ClientIDSize != 0 {
+			return fmt.Errorf("tunnel '%s': vaydns.clientid_size cannot be set with a reverse backend", t.Tag)
 		}
 
 		// Check port uniqueness (if port is set)
@@ -299,6 +313,9 @@ func (c *Config) validateRoute() error {
 
 // CheckTransportBackend reports whether a transport can carry a backend type.
 func CheckTransportBackend(transport TransportType, backend BackendType) error {
+	if backend == BackendReverse && transport != TransportVayDNS {
+		return fmt.Errorf("a reverse backend needs the vaydns transport")
+	}
 	// DNSTT doesn't support shadowsocks (no SIP003 plugin support)
 	if transport == TransportDNSTT && backend == BackendShadowsocks {
 		return fmt.Errorf("dnstt transport does not support shadowsocks backend (no SIP003 plugin support)")

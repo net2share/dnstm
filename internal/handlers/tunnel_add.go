@@ -14,6 +14,7 @@ import (
 	"github.com/net2share/dnstm/internal/certs"
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/keys"
+	"github.com/net2share/dnstm/internal/reversesvc"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/transport"
 	"github.com/net2share/dnstm/internal/ui"
@@ -319,6 +320,11 @@ func tunnelFromFlags(ctx *actions.Context, cfg *config.Config) (*config.TunnelCo
 		return nil, actions.BackendNotFoundError(backendTag)
 	}
 
+	if backend.Type == config.BackendReverse {
+		return nil, actions.NewActionError(fmt.Sprintf("backend '%s' belongs to a reverse tunnel, and cannot get another one", backendTag),
+			"For a new reverse tunnel: 'dnstm reverse add'")
+	}
+
 	if err := config.CheckTransportBackend(transportType, backend.Type); err != nil {
 		return nil, actions.NewActionError("incompatible transport and backend", err.Error())
 	}
@@ -504,7 +510,10 @@ func switchToMultiForAdd(ctx *actions.Context, cfg *config.Config) error {
 	return nil
 }
 
-func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *config.Config) error {
+// createTunnel adds a tunnel and starts it. own is the backend that comes with
+// it, if it is a reverse tunnel.
+func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *config.Config, own ...config.BackendConfig) error {
+	title, name := tunnelNames(len(own) > 0)
 	if tunnelCfg.Port == 0 {
 		tunnelCfg.Port = cfg.AllocateNextPort()
 	}
@@ -514,7 +523,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	}
 
 	// Validate the resulting configuration before changing anything on the system.
-	if err := validateWithTunnel(cfg, tunnelCfg); err != nil {
+	if err := validateWithTunnel(cfg, tunnelCfg, own...); err != nil {
 		return err
 	}
 	if err := cfg.CheckTunnelUsable(tunnelCfg); err != nil {
@@ -549,7 +558,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 
 	// Start progress view in interactive mode
 	if ctx.IsInteractive {
-		ctx.Output.BeginProgress(fmt.Sprintf("Add Tunnel: %s", tunnelCfg.Tag))
+		ctx.Output.BeginProgress(fmt.Sprintf("Add %s: %s", title, tunnelCfg.Tag))
 	} else {
 		ctx.Output.Println()
 	}
@@ -637,6 +646,9 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 
 	// Get backend for service creation
 	backend := cfg.GetBackendByTag(tunnelCfg.Backend)
+	if len(own) > 0 {
+		backend = &own[0]
+	}
 	if backend == nil {
 		return failProgress(ctx, actions.BackendNotFoundError(tunnelCfg.Backend))
 	}
@@ -660,7 +672,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	// Step 6: Save config
 	currentStep++
 	ctx.Output.Step(currentStep, totalSteps, "Saving configuration...")
-	appendTunnel(cfg, *tunnelCfg)
+	appendTunnel(cfg, *tunnelCfg, own...)
 
 	if err := cfg.Save(); err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to save config: %w", err))
@@ -669,7 +681,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 
 	// In single mode only the active tunnel runs; the others wait for 'router switch'.
 	if cfg.IsSingleMode() && cfg.Route.Active != tunnelCfg.Tag {
-		ctx.Output.Success(fmt.Sprintf("Tunnel '%s' created (not active)", tunnelCfg.Tag))
+		ctx.Output.Success(fmt.Sprintf("%s '%s' created (not active)", name, tunnelCfg.Tag))
 	} else {
 		// Start the tunnel (and the DNS router in multi mode)
 		err := startTunnel(cfg, tunnel)
@@ -677,13 +689,21 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 			err = startRestAndCheck(ctx, cfg, tunnel, true)
 		}
 		if err != nil {
-			return failProgress(ctx, fmt.Errorf("tunnel '%[1]s' was created, but not everything is running: %[2]w\nFix the cause, then run '%[3]s'; 'dnstm tunnel share -t %[1]s' shows its client settings", tunnelCfg.Tag, err, startAgain(ctx, tunnelCfg.Tag)))
+			share := "dnstm tunnel share"
+			if len(own) > 0 {
+				share = "dnstm reverse share"
+			}
+			return failProgress(ctx, fmt.Errorf("tunnel '%[1]s' was created, but not everything is running: %[2]w\nFix the cause, then run '%[3]s'; '%[4]s -t %[1]s' shows its client settings", tunnelCfg.Tag, err, startAgain(ctx, tunnelCfg.Tag), share))
 		}
 		ctx.Output.Status("Tunnel started")
-		ctx.Output.Success(fmt.Sprintf("Tunnel '%s' created and started!", tunnelCfg.Tag))
+		ctx.Output.Success(fmt.Sprintf("%s '%s' created and started!", name, tunnelCfg.Tag))
 		noteStoppedTunnels(ctx, cfg)
 	}
 	ctx.Output.Println()
+
+	if len(own) > 0 {
+		return showNewReverse(ctx, cfg, tunnelCfg, backend)
+	}
 
 	// Show connection info
 	ctx.Output.Status(fmt.Sprintf("Transport: %s", config.GetTransportTypeDisplayName(tunnelCfg.Transport)))
@@ -733,7 +753,7 @@ func buildBackendOptions(cfg *config.Config, transportType config.TransportType)
 	var options []tui.MenuOption
 
 	for _, b := range cfg.Backends {
-		if config.CheckTransportBackend(transportType, b.Type) != nil {
+		if config.CheckTransportBackend(transportType, b.Type) != nil || b.Type == config.BackendReverse {
 			continue
 		}
 
@@ -760,21 +780,30 @@ func createTunnelService(cfg *config.Config, tunnelCfg *config.TunnelConfig, bac
 }
 
 // writeTunnelUnit builds a tunnel's service with the given bind options and
-// writes its systemd unit, replacing any existing unit of the same name.
+// writes its systemd unit, replacing any existing unit of the same name. For a
+// reverse tunnel, it also writes the one of its other service.
 func writeTunnelUnit(tunnelCfg *config.TunnelConfig, backend *config.BackendConfig, bindOpts *transport.BuildOptions) error {
 	result, err := transport.NewBuilder().BuildTunnelService(tunnelCfg, backend, bindOpts)
 	if err != nil {
 		return fmt.Errorf("failed to build service: %w", err)
 	}
-	return result.CreateService(router.GetServiceName(tunnelCfg.Tag))
+	name := router.GetServiceName(tunnelCfg.Tag)
+	if backend.Type == config.BackendReverse {
+		if err := reversesvc.CreateService(tunnelCfg.Tag, name); err != nil {
+			return err
+		}
+	}
+	return result.CreateService(name)
 }
 
 // appendTunnel adds a new tunnel to cfg as it is saved: enabled, and set as
-// the active (single mode) or default (multi mode) tunnel if none is set.
-func appendTunnel(cfg *config.Config, t config.TunnelConfig) {
+// the active (single mode) or default (multi mode) tunnel if none is set. own
+// is the backend that comes with it, if any.
+func appendTunnel(cfg *config.Config, t config.TunnelConfig, own ...config.BackendConfig) {
 	enabled := true
 	t.Enabled = &enabled
 	cfg.Tunnels = append(cfg.Tunnels, t)
+	cfg.Backends = append(cfg.Backends, own...)
 	if cfg.IsSingleMode() {
 		if cfg.Route.Active == "" {
 			cfg.Route.Active = t.Tag
@@ -784,15 +813,15 @@ func appendTunnel(cfg *config.Config, t config.TunnelConfig) {
 	}
 }
 
-// validateWithTunnel validates cfg as it would be after adding t, without
-// modifying cfg.
-func validateWithTunnel(cfg *config.Config, t *config.TunnelConfig) error {
+// validateWithTunnel validates cfg as it would be after adding t and its own
+// backend, if any, without modifying cfg.
+func validateWithTunnel(cfg *config.Config, t *config.TunnelConfig, own ...config.BackendConfig) error {
 	if err := cfg.Validate(); err != nil {
 		return invalidConfigError(err)
 	}
 	candidate := *cfg
-	candidate.Tunnels = slices.Clone(cfg.Tunnels)
-	appendTunnel(&candidate, *t)
+	candidate.Tunnels, candidate.Backends = slices.Clone(cfg.Tunnels), slices.Clone(cfg.Backends)
+	appendTunnel(&candidate, *t, own...)
 	if err := candidate.Validate(); err != nil {
 		return fmt.Errorf("invalid tunnel: %w", err)
 	}

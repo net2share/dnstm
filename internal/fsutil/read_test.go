@@ -18,6 +18,12 @@ func TestReadRegularFile(t *testing.T) {
 	if got, err := ReadRegularFile(file); err != nil || string(got) != "data" {
 		t.Fatalf("regular file: %q, %v", got, err)
 	}
+	if got, err := ReadRegularFileMax(file, 4); err != nil || string(got) != "data" {
+		t.Errorf("just small enough: %q, %v", got, err)
+	}
+	if got, err := ReadRegularFileMax(file, 3); err == nil {
+		t.Errorf("too large: %q", got)
+	}
 
 	fifo := filepath.Join(dir, "fifo")
 	if err := syscall.Mkfifo(fifo, 0600); err != nil {

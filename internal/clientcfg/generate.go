@@ -85,6 +85,12 @@ func Generate(tunnel *config.TunnelConfig, backend *config.BackendConfig, opts G
 		}
 		cfg.Backend.Method = backend.Shadowsocks.Method
 		cfg.Backend.Password = backend.Shadowsocks.Password
+
+	case config.BackendReverse:
+		if backend.Reverse == nil {
+			return nil, fmt.Errorf("reverse config is missing")
+		}
+		cfg.Backend.Secret = backend.Reverse.Secret
 	}
 
 	return cfg, nil

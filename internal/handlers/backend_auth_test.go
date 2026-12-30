@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -16,11 +17,19 @@ type recorder struct {
 	calls []string
 }
 
-func (r *recorder) BeginProgress(string) { r.calls = append(r.calls, "begin") }
-func (r *recorder) EndProgress()         { r.calls = append(r.calls, "end") }
-func (r *recorder) Error(m string)       { r.calls = append(r.calls, "error: "+m) }
-func (r *recorder) Success(m string)     { r.calls = append(r.calls, "success: "+m) }
-func (r *recorder) Info(m string)        { r.calls = append(r.calls, "info: "+m) }
+func (r *recorder) BeginProgress(string)  { r.calls = append(r.calls, "begin") }
+func (r *recorder) EndProgress()          { r.calls = append(r.calls, "end") }
+func (r *recorder) Error(m string)        { r.calls = append(r.calls, "error: "+m) }
+func (r *recorder) Success(m string)      { r.calls = append(r.calls, "success: "+m) }
+func (r *recorder) Info(m string)         { r.calls = append(r.calls, "info: "+m) }
+func (r *recorder) Warning(m string)      { r.calls = append(r.calls, "warning: "+m) }
+func (r *recorder) Status(string)         {}
+func (r *recorder) Step(int, int, string) {}
+func (r *recorder) Separator(int)         {}
+func (r *recorder) Println(a ...any)      { r.calls = append(r.calls, fmt.Sprint(a...)) }
+func (r *recorder) Printf(format string, a ...any) {
+	r.calls = append(r.calls, fmt.Sprintf(format, a...))
+}
 
 // The menu shows one result in one progress view. The command line gets the
 // error, and no view. A proxy of the user's own, so no service is touched.

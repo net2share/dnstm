@@ -166,8 +166,9 @@ func init() {
 			Message: "Remove tunnel?",
 			Description: "This also deletes the key or certificate in the tunnel's folder. " +
 				"Clients that check it cannot use a new tunnel.",
-			DefaultNo: true,
-			ForceFlag: "force",
+			DescriptionFunc: describeTunnelRemove,
+			DefaultNo:       true,
+			ForceFlag:       "force",
 			Check: func(ctx *Context) error {
 				if ctx.Config == nil {
 					return nil

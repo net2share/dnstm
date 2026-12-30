@@ -15,10 +15,12 @@ import (
 	"github.com/net2share/dnstm/internal/fsutil"
 )
 
-const (
-	ConfigDir  = "/etc/dnstm"
-	ConfigFile = "config.json"
-)
+// ConfigFile is the name of the config in ConfigDir.
+const ConfigFile = "config.json"
+
+// ConfigDir holds the configuration. It is a variable so tests can point it at
+// a temporary directory.
+var ConfigDir = "/etc/dnstm"
 
 // TunnelsDir holds one key-material directory per tunnel. It is a variable so
 // tests can point it at a temporary directory.
@@ -31,6 +33,7 @@ type Config struct {
 	Backends []BackendConfig `json:"backends,omitempty"`
 	Tunnels  []TunnelConfig  `json:"tunnels,omitempty"`
 	Route    RouteConfig     `json:"route,omitempty"`
+	Exits    []ExitConfig    `json:"exits,omitempty"`
 }
 
 // ProxyConfig configures the built-in SOCKS proxy.
@@ -86,6 +89,9 @@ func (c *Config) Normalize() {
 	}
 	for i := range c.Backends {
 		c.Backends[i].Address = strings.TrimSpace(c.Backends[i].Address)
+	}
+	for i := range c.Exits {
+		c.Exits[i].Domain = NormalizeDomain(c.Exits[i].Domain)
 	}
 }
 

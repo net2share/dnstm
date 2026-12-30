@@ -7,6 +7,7 @@ import (
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/reversesvc"
 	"github.com/net2share/dnstm/internal/router"
 )
 
@@ -45,7 +46,8 @@ func HandleTunnelRemove(ctx *actions.Context) error {
 	// Confirmation is handled by the adapter (CLI or menu)
 	// The handler assumes confirmation has already been obtained
 
-	beginProgress(ctx, fmt.Sprintf("Remove Tunnel: %s", tag))
+	title, name := tunnelNames(cfg.IsReverse(tunnelCfg))
+	beginProgress(ctx, fmt.Sprintf("Remove %s: %s", title, tag))
 	if !ctx.IsInteractive {
 		ctx.Output.Println()
 	}
@@ -78,6 +80,11 @@ func HandleTunnelRemove(ctx *actions.Context) error {
 	} else {
 		ctx.Output.Status("Service removed")
 	}
+	if cfg.IsReverse(tunnelCfg) {
+		if err := reversesvc.Remove(tag); err != nil {
+			ctx.Output.Warning(strayLeft(tag, err).Error())
+		}
+	}
 
 	// Step 3: Remove config directory, unless another tunnel's configured
 	// key is in it
@@ -98,7 +105,7 @@ func HandleTunnelRemove(ctx *actions.Context) error {
 		}
 	}
 
-	ctx.Output.Success(fmt.Sprintf("Tunnel '%s' removed!", tag))
+	ctx.Output.Success(fmt.Sprintf("%s '%s' removed!", name, tag))
 
 	// Warn after removal if it was the active tunnel in single mode
 	if wasActiveSingleMode {
@@ -116,10 +123,16 @@ func HandleTunnelRemove(ctx *actions.Context) error {
 	return nil
 }
 
-// withoutTunnel returns a copy of cfg with the tunnel removed and the routes
-// that pointed at it updated. cfg is not modified.
+// withoutTunnel returns a copy of cfg with the tunnel removed, with it the
+// backend of a reverse tunnel, and the routes that pointed at it updated. cfg
+// is not modified.
 func withoutTunnel(cfg *config.Config, tag string) *config.Config {
 	updated := *cfg
+	if t := cfg.GetTunnelByTag(tag); t != nil && cfg.IsReverse(t) {
+		updated.Backends = slices.DeleteFunc(slices.Clone(cfg.Backends), func(b config.BackendConfig) bool {
+			return b.Tag == t.Backend
+		})
+	}
 	updated.Tunnels = slices.DeleteFunc(slices.Clone(cfg.Tunnels), func(t config.TunnelConfig) bool {
 		return t.Tag == tag
 	})

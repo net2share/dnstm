@@ -191,13 +191,13 @@ func tunnelPortRow(cfg *config.Config, t *config.TunnelConfig) string {
 	return fmt.Sprintf("%d in multi mode (not active)", t.Port)
 }
 
-// heldLock releases the lock the menu took for the running action.
+// heldLock releases the lock that was taken for the running action.
 var heldLock func()
 
 // HoldLock records unlock as the lock the running action holds. The first
 // screen that waits for the user releases it: the change is done by then,
-// and the user may walk away from the screen. The returned func releases it
-// if no screen did.
+// and the user may walk away from the screen. So does a handler that only
+// waits once everything is saved. The returned func releases it if nothing did.
 func HoldLock(unlock func()) (release func()) {
 	heldLock = unlock
 	return releaseLock

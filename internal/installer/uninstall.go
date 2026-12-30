@@ -6,12 +6,15 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/net2share/dnstm/internal/actions"
+	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/dnsrouter"
 	"github.com/net2share/dnstm/internal/network"
 	"github.com/net2share/dnstm/internal/proxy"
+	"github.com/net2share/dnstm/internal/reversesvc"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/system"
@@ -82,7 +85,7 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 
 	output.Step(5, totalSteps, "Removing transport binaries...")
 	var binErrs []error
-	for _, bin := range transportBinaries {
+	for _, bin := range binariesOf(manifest) {
 		if manifest == nil || manifest.GetVersion(filepath.Base(bin)) == "" {
 			if _, err := os.Lstat(bin); err == nil {
 				kept = append(kept, "rm "+bin)
@@ -131,6 +134,17 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 	return nil
 }
 
+// binariesOf returns the binaries that uninstall looks after. vaydns-client is
+// one only if dnstm installed it, for a reverse tunnel: any other is not even
+// worth a word.
+func binariesOf(manifest *updater.VersionManifest) []string {
+	client := string(binary.BinaryVayDNSClient)
+	if manifest == nil || manifest.GetVersion(client) == "" {
+		return transportBinaries
+	}
+	return append(slices.Clone(transportBinaries), filepath.Join(binary.DefaultInstallDir, client))
+}
+
 // sshTunnelFiles are the sshd settings that sshtun-user writes.
 var sshTunnelFiles = "/etc/ssh/sshd_config.d/99-tunnel-*.conf"
 
@@ -166,8 +180,13 @@ func removeTunnelUnits() error {
 	if err != nil {
 		return err
 	}
+	reverse, err := reversesvc.Installed()
+	if err != nil {
+		return err
+	}
 	var errs []error
-	for _, name := range names {
+	// These first: a tunnel would stop its own without waiting for it.
+	for _, name := range append(reverse, names...) {
 		if err := stopThenRemove(name, func() error { return service.RemoveService(name) }); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", name, err))
 		}

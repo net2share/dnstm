@@ -11,6 +11,7 @@ import (
 	"github.com/net2share/dnstm/internal/dnsrouter"
 	"github.com/net2share/dnstm/internal/golden"
 	"github.com/net2share/dnstm/internal/proxy"
+	"github.com/net2share/dnstm/internal/reversesvc"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/system"
@@ -33,11 +34,14 @@ func TestServerNames(t *testing.T) {
 		{"tunnel unit", service.GetServicePath(router.GetServiceName("tag"))},
 		{"router unit", service.GetServicePath(dnsrouter.ServiceName)},
 		{"proxy unit", service.GetServicePath(proxy.ServiceName)},
+		{"reverse unit", service.GetServicePath(reversesvc.ServiceName("tag"))},
+		{"reverse state", reversesvc.StatePath("tag")},
 		{"built-in backend", config.BuiltinSocksTag},
 		{"backend type", string(config.BackendSOCKS)},
 		{"backend type", string(config.BackendSSH)},
 		{"backend type", string(config.BackendShadowsocks)},
 		{"backend type", string(config.BackendCustom)},
+		{"backend type", string(config.BackendReverse)},
 		{"transport", string(config.TransportSlipstream)},
 		{"transport", string(config.TransportDNSTT)},
 		{"transport", string(config.TransportVayDNS)},

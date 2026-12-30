@@ -8,7 +8,9 @@ import (
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/dnsrouter"
+	"github.com/net2share/dnstm/internal/reversesvc"
 	"github.com/net2share/dnstm/internal/router"
+	"github.com/net2share/dnstm/internal/service"
 )
 
 func init() {
@@ -32,6 +34,14 @@ func noteStoppedTunnels(ctx *actions.Context, cfg *config.Config) {
 	if len(stopped) > 0 {
 		ctx.Output.Info(fmt.Sprintf("Not running: %s. Start one with 'dnstm tunnel start -t <tag>', or all with 'dnstm router start', which also restarts the running ones", strings.Join(stopped, ", ")))
 	}
+}
+
+// tunnelNames returns what titles and results call a tunnel.
+func tunnelNames(reverse bool) (title, name string) {
+	if reverse {
+		return "Reverse Tunnel", "Reverse tunnel"
+	}
+	return "Tunnel", "Tunnel"
 }
 
 // HandleTunnelStart enables and starts a tunnel.
@@ -59,10 +69,11 @@ func HandleTunnelStart(ctx *actions.Context) error {
 	tunnel := router.NewTunnel(tunnelCfg)
 	isRunning := tunnel.IsRunning()
 
+	title, name := tunnelNames(cfg.IsReverse(tunnelCfg))
 	if isRunning {
-		beginProgress(ctx, fmt.Sprintf("Restart Tunnel: %s", tag))
+		beginProgress(ctx, fmt.Sprintf("Restart %s: %s", title, tag))
 	} else {
-		beginProgress(ctx, fmt.Sprintf("Start Tunnel: %s", tag))
+		beginProgress(ctx, fmt.Sprintf("Start %s: %s", title, tag))
 	}
 
 	// Stopping or restarting a tunnel can drop the SSH session it carries:
@@ -95,7 +106,7 @@ func HandleTunnelStart(ctx *actions.Context) error {
 	if err := startRestAndCheck(ctx, cfg, tunnel, true); err != nil {
 		return failProgress(ctx, fmt.Errorf("tunnel '%s' was %s, but not everything is running: %w", tag, done, err))
 	}
-	ctx.Output.Success(fmt.Sprintf("Tunnel '%s' %s", tag, done))
+	ctx.Output.Success(fmt.Sprintf("%s '%s' %s", name, tag, done))
 	noteStoppedTunnels(ctx, cfg)
 
 	endProgress(ctx)
@@ -120,12 +131,14 @@ func HandleTunnelStop(ctx *actions.Context) error {
 	}
 
 	tunnel := router.NewTunnel(tunnelCfg)
+	title, name := tunnelNames(cfg.IsReverse(tunnelCfg))
 
 	// Nothing to do only if the service is neither running (a crash-looping
 	// one counts) nor set to start at boot (a failed one may still be), and in
 	// multi mode the config would not bring it back at the next router start.
-	if !tunnel.IsRunning() && !tunnel.IsUnitEnabled() && !(cfg.IsMultiMode() && tunnelCfg.IsEnabled()) {
-		reportNoChange(ctx, fmt.Sprintf("Tunnel '%s' is not running", tag))
+	if !tunnel.IsRunning() && !tunnel.IsUnitEnabled() && !(cfg.IsMultiMode() && tunnelCfg.IsEnabled()) &&
+		!(cfg.IsReverse(tunnelCfg) && service.IsServiceRunning(reversesvc.ServiceName(tag))) {
+		reportNoChange(ctx, fmt.Sprintf("%s '%s' is not running", name, tag))
 		return nil
 	}
 
@@ -133,7 +146,7 @@ func HandleTunnelStop(ctx *actions.Context) error {
 		return invalidConfigError(err)
 	}
 
-	beginProgress(ctx, fmt.Sprintf("Stop Tunnel: %s", tag))
+	beginProgress(ctx, fmt.Sprintf("Stop %s: %s", title, tag))
 	ctx.Output.Info("Stopping tunnel...")
 	defer holdChange()()
 
@@ -162,7 +175,7 @@ func HandleTunnelStop(ctx *actions.Context) error {
 		}
 	}
 
-	ctx.Output.Success(fmt.Sprintf("Tunnel '%s' stopped", tag))
+	ctx.Output.Success(fmt.Sprintf("%s '%s' stopped", name, tag))
 
 	// Warn if stopping the active tunnel in single mode
 	if cfg.IsSingleMode() && cfg.Route.Active == tag {
@@ -197,7 +210,8 @@ func HandleTunnelRestart(ctx *actions.Context) error {
 		return fmt.Errorf("tunnel '%s' is not running. Use start instead", tag)
 	}
 
-	beginProgress(ctx, fmt.Sprintf("Restart Tunnel: %s", tag))
+	title, name := tunnelNames(cfg.IsReverse(tunnelCfg))
+	beginProgress(ctx, fmt.Sprintf("Restart %s: %s", title, tag))
 	ctx.Output.Info("Restarting tunnel...")
 	defer holdChange()()
 
@@ -211,7 +225,7 @@ func HandleTunnelRestart(ctx *actions.Context) error {
 		return failProgress(ctx, fmt.Errorf("tunnel '%s' was restarted, but not everything is running: %w", tag, err))
 	}
 
-	ctx.Output.Success(fmt.Sprintf("Tunnel '%s' restarted", tag))
+	ctx.Output.Success(fmt.Sprintf("%s '%s' restarted", name, tag))
 	noteStoppedTunnels(ctx, cfg)
 	endProgress(ctx)
 	return nil
@@ -240,6 +254,11 @@ func startTunnel(cfg *config.Config, tunnel *router.Tunnel) error {
 			return nil
 		}
 		return errors.Join(err, down)
+	}
+	// A reverse tunnel whose other service does not listen: systemd tries it
+	// again, and checkTunnels reports it.
+	if err != nil && cfg.IsReverse(tunnel.Config) && tunnel.IsRunning() {
+		return nil
 	}
 	return err
 }

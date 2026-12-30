@@ -7,6 +7,7 @@ import (
 	"github.com/net2share/dnstm/internal/certs"
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/keys"
+	"github.com/net2share/dnstm/internal/reversesvc"
 	"github.com/net2share/dnstm/internal/router"
 )
 
@@ -33,6 +34,9 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 	tunnel := router.NewTunnel(tunnelCfg)
 	cfg, _ := LoadConfig(ctx)
 	status := tunnel.StatusString()
+	if cfg != nil && cfg.IsReverse(tunnelCfg) { // which has a second service
+		status = router.TunnelStates(cfg)[tag].Word()
+	}
 
 	// Build info config
 	infoCfg := actions.InfoConfig{
@@ -115,6 +119,12 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 					Key: "Address", Value: backend.Address,
 				})
 			}
+			if backend.Type == config.BackendReverse {
+				backendSection.Rows = append(backendSection.Rows,
+					actions.InfoRow{Key: "Proxy", Value: backend.Reverse.Proxy},
+					actions.InfoRow{Key: "Service", Value: reversesvc.ServiceName(tag)},
+				)
+			}
 			if backend.Type == config.BackendSOCKS {
 				if backend.HasSocksAuth() {
 					backendSection.Rows = append(backendSection.Rows,
@@ -164,6 +174,10 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 			ctx.Output.Printf("  Type:    %s\n", config.GetBackendTypeDisplayName(backend.Type))
 			if backend.Address != "" {
 				ctx.Output.Printf("  Address: %s\n", backend.Address)
+			}
+			if backend.Type == config.BackendReverse {
+				ctx.Output.Printf("  Proxy:   %s\n", backend.Reverse.Proxy)
+				ctx.Output.Printf("  Service: %s\n", reversesvc.ServiceName(tag))
 			}
 			if backend.Type == config.BackendSOCKS {
 				if backend.HasSocksAuth() {

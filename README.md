@@ -29,6 +29,7 @@ A CLI tool to deploy and manage DNS tunnel servers on Linux. Run single tunnels 
 - systemd service management with security hardening
 - SSH tunnel user management with sshd hardening
 - Built-in SOCKS5 proxy with generated credentials that refuses private and local destinations
+- Reverse tunnels: a way out to the internet, through another server, for one that cannot reach it freely
 
 ## System Overview
 
@@ -252,7 +253,7 @@ Example `config.json` (certs/keys auto-generated when paths are omitted):
 
 ### Share with Client
 
-Generate a `dnst://` URL ([dnst-url-spec](https://github.com/net2share/dnst-url-spec) v1.0) to share tunnel configuration with a client such as [dnstc](https://github.com/net2share/dnstc). dnstc does not support VayDNS tunnels or custom backends yet; see [Client Setup](docs/CLIENT.md) for those:
+Generate a `dnst://` URL ([dnst-url-spec](https://github.com/net2share/dnst-url-spec) v1.1) to share tunnel configuration with a client such as [dnstc](https://github.com/net2share/dnstc). dnstc does not support VayDNS tunnels or custom backends yet; see [Client Setup](docs/CLIENT.md) for those:
 
 ```bash
 # SOCKS or Shadowsocks tunnel
@@ -262,6 +263,20 @@ sudo dnstm tunnel share -t slip-socks
 sudo dnstm tunnel share -t dnstt-ssh --user tunnel-user --password secret
 ```
 
+### Reverse Tunnels
+
+A server that cannot reach the internet freely can use another server as its way out. Its programs then connect through a SOCKS5 proxy on `127.0.0.1`.
+
+```bash
+# On the server that needs a way out. It prints the command for the other server
+sudo dnstm reverse add -d r.example.com
+
+# On a server with free internet access
+sudo dnstm reverse join 'dnst://...'
+```
+
+See [Reverse Tunnels](docs/REVERSE.md) for how programs use the proxy, what speed to expect, and the limits.
+
 ### Common Commands
 
 ```bash
@@ -269,6 +284,7 @@ sudo dnstm router status          # View router and tunnel status
 sudo dnstm tunnel list            # List all tunnels
 sudo dnstm tunnel share -t <tag>  # Generate shareable client config URL
 sudo dnstm tunnel logs -t <tag>   # View tunnel logs
+sudo dnstm reverse list           # List the reverse tunnels, on both of their servers
 sudo dnstm router logs            # View logs of the router, or of the active tunnel (single-mode)
 sudo dnstm update                 # List available updates
 sudo dnstm update --force         # Install them
@@ -304,6 +320,7 @@ sudo dnstm router mode multi
 - [CLI Reference](docs/CLI.md) - Complete command reference
 - [Configuration](docs/CONFIGURATION.md) - Configuration files and options
 - [Client Setup](docs/CLIENT.md) - Client-side connection guides
+- [Reverse Tunnels](docs/REVERSE.md) - A way out for a server that cannot reach the internet freely
 - [Upgrading](docs/UPGRADING.md) - Upgrading a server, also from v0.7.1
 - [Development](docs/DEVELOPMENT.md) - Action-based architecture and adding commands
 - [Testing](docs/TESTING.md) - Testing guide and remote test setup

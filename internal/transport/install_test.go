@@ -1,8 +1,11 @@
 package transport
 
 import (
+	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/net2share/dnstm/internal/binary"
@@ -57,5 +60,32 @@ func TestAvailabilityFollowsPlatforms(t *testing.T) {
 		if err := BackendAvailable(b); err != nil {
 			t.Errorf("BackendAvailable(%s) = %v", b, err)
 		}
+	}
+}
+
+func TestIsVayDNSClientUsable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vaydns-client")
+	pinned := strings.TrimPrefix(binary.DefaultBinaries[binary.BinaryVayDNSClient].PinnedVersion, "v")
+	for script, want := range map[string]bool{
+		"echo " + pinned: true, "echo 99.0.0": true, "echo 0.2.9": false, "echo dev": false, "exit 1": false, "echo " + pinned + "; exit 1": false,
+	} {
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n[ \"$1\" = -v ] || exit 1\n"+script+"\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if got := isVayDNSClientUsable(path); got != want {
+			t.Errorf("%s: %v", script, got)
+		}
+	}
+	if err := os.WriteFile(path, []byte("#!/bin/sh\necho 99.0.0\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if isVayDNSClientUsable(path) {
+		t.Error("the dnstm user cannot run it")
+	}
+	if isVayDNSClientUsable(path + "-gone") {
+		t.Error("a missing file")
 	}
 }

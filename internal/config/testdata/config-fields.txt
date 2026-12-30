@@ -13,6 +13,11 @@ backends[].shadowsocks.block_private bool omitempty
 backends[].socks *struct omitempty
 backends[].socks.user string
 backends[].socks.password string
+backends[].reverse *struct omitempty
+backends[].reverse.secret string
+backends[].reverse.proxy string
+backends[].reverse.user string omitempty
+backends[].reverse.password string omitempty
 tunnels[] struct omitempty
 tunnels[].tag string
 tunnels[].enabled *bool omitempty
@@ -43,3 +48,14 @@ route struct omitempty
 route.mode string omitempty
 route.active string omitempty
 route.default string omitempty
+exits[] struct omitempty
+exits[].tag string
+exits[].enabled *bool omitempty
+exits[].domain string
+exits[].pubkey string
+exits[].secret string
+exits[].resolvers[] string omitempty
+exits[].max_qname_len int omitempty
+exits[].record_type string omitempty
+exits[].idle_timeout string omitempty
+exits[].keep_alive string omitempty

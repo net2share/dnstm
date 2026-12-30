@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/net2share/dnstm/internal/actions"
 	// Import handlers to register them with actions
 	"github.com/net2share/dnstm/internal/handlers"
 
@@ -53,6 +54,9 @@ func init() {
 
 	// Register all action-based commands
 	RegisterActionsWithRoot(rootCmd)
+	if reverse, _, err := rootCmd.Find([]string{actions.ActionReverse}); err == nil {
+		reverse.AddCommand(reverseServeCmd)
+	}
 	rootCmd.SetHelpCommand(newHelpCommand())
 }
 

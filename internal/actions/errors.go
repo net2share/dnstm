@@ -35,6 +35,9 @@ var (
 	// ErrBackendExists indicates the backend already exists.
 	ErrBackendExists = errors.New("backend already exists")
 
+	// ErrReverseNotFound indicates the reverse tunnel was not found.
+	ErrReverseNotFound = errors.New("reverse tunnel not found")
+
 	// ErrBackendInUse indicates the backend is in use by tunnels.
 	ErrBackendInUse = errors.New("backend in use by tunnels")
 
@@ -119,6 +122,15 @@ func BackendInUseError(tag string, tunnels []string) *ActionError {
 		Message: fmt.Sprintf("backend '%s' is in use by tunnels: %v", tag, tunnels),
 		Hint:    "Remove the tunnels first",
 		Err:     ErrBackendInUse,
+	}
+}
+
+// ReverseNotFoundError creates a reverse tunnel not found error.
+func ReverseNotFoundError(tag string) *ActionError {
+	return &ActionError{
+		Message: fmt.Sprintf("reverse tunnel '%s' not found", tag),
+		Hint:    "Use 'dnstm reverse list' to see the reverse tunnels of this server",
+		Err:     ErrReverseNotFound,
 	}
 }
 

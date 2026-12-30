@@ -44,6 +44,9 @@ var upgradeSteps = []upgradeStep{
 	{"rewrite the units of Shadowsocks tunnels", rewriteShadowsocksUnits},
 	{"open port 53 for TCP", openPort53TCP},
 	{"let older VayDNS tunnels accept both client ID sizes", acceptBothClientIDSizes},
+	// Nothing to do: older versions, which would drop the config of reverse
+	// tunnels, notice the step.
+	{"add reverse tunnels to the config", func(UpgradeOutput) error { return nil }},
 }
 
 // clientIDSize2 is the option as units have it since v0.8.0, and before that

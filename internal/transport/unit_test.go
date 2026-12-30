@@ -27,6 +27,8 @@ func TestUnitText(t *testing.T) {
 		return &config.BackendConfig{Tag: "ss", Type: config.BackendShadowsocks,
 			Shadowsocks: &config.ShadowsocksConfig{Method: "aes-256-gcm", Password: "secret", BlockPrivate: blockPrivate}}
 	}
+	reverse := &config.BackendConfig{Tag: "tag", Type: config.BackendReverse, Address: "127.0.0.1:20963",
+		Reverse: &config.ReverseConfig{Secret: "secret", Proxy: "127.0.0.1:1080"}}
 	multi := &BuildOptions{BindHost: "127.0.0.1", BindPort: 5310}
 	single := &BuildOptions{BindHost: "198.51.100.7", BindPort: 53}
 
@@ -41,6 +43,7 @@ func TestUnitText(t *testing.T) {
 		"dnstt-single":              {dnstt, socks, single},
 		"vaydns-multi":              {vaydns, socks, multi},
 		"vaydns-single":             {vaydns, socks, single},
+		"vaydns-reverse":            {vaydns, reverse, multi},
 		"shadowsocks-multi":         {slipstream, shadowsocks(false), multi},
 		"shadowsocks-single":        {slipstream, shadowsocks(false), single},
 		"shadowsocks-block-private": {slipstream, shadowsocks(true), &BuildOptions{BindHost: "127.0.0.1", BindPort: 5310, Proxy: socks}},

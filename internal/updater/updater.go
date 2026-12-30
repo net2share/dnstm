@@ -12,6 +12,7 @@ import (
 	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/dnsrouter"
 	"github.com/net2share/dnstm/internal/proxy"
+	"github.com/net2share/dnstm/internal/reversesvc"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/syscmd"
 	"github.com/net2share/dnstm/internal/version"
@@ -107,9 +108,12 @@ func checkBinaryUpdates(manifest *VersionManifest) []BinaryUpdate {
 	var updates []BinaryUpdate
 	mgr := binary.NewDefaultManager()
 
-	for _, def := range binary.ServerBinaries() {
+	for _, def := range binary.ManagedBinaries() {
 		binType := def.Type
 		if def.PinnedVersion == "" {
+			continue
+		}
+		if binType == binary.BinaryVayDNSClient && !needsVayDNSClient(manifest) {
 			continue
 		}
 
@@ -134,6 +138,16 @@ func checkBinaryUpdates(manifest *VersionManifest) []BinaryUpdate {
 	return updates
 }
 
+// needsVayDNSClient reports whether vaydns-client is dnstm's to update: it
+// installed it, or a reverse tunnel needs it.
+func needsVayDNSClient(manifest *VersionManifest) bool {
+	if manifest.GetVersion(string(binary.BinaryVayDNSClient)) != "" {
+		return true
+	}
+	cfg, err := loadConfig()
+	return err == nil && len(cfg.Exits) > 0
+}
+
 // PerformSelfUpdate installs dnstm latestVersion at binary.DnstmPath after
 // checking it against the release's checksum. The services that run the
 // dnstm binary (DnstmServices) keep the old one until restarted.
@@ -153,7 +167,14 @@ func PerformSelfUpdate(latestVersion string, statusFn StatusFunc) error {
 
 // DnstmServices are the services that run the dnstm binary itself.
 func DnstmServices() []string {
-	return []string{dnsrouter.ServiceName, proxy.ServiceName}
+	reverse, _ := reversesvc.Installed() // it fails only for a bad pattern
+	if cfg, err := loadConfig(); err == nil {
+		// One that is not in the config cannot run.
+		for _, tag := range reversesvc.Strays(cfg) {
+			reverse = slices.DeleteFunc(reverse, func(name string) bool { return name == reversesvc.ServiceName(tag) })
+		}
+	}
+	return append([]string{dnsrouter.ServiceName, proxy.ServiceName}, reverse...)
 }
 
 // InstallBinaryUpdates installs every update, recording each in the

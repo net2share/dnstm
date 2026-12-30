@@ -7,7 +7,7 @@ func init() {
 		Exclusive:    true,
 		Use:          "uninstall",
 		Short:        "Completely uninstall dnstm",
-		Long:         "Remove all dnstm components from the system.\n\nThis will:\n  - Stop and remove all tunnel services\n  - Stop and remove DNS router service\n  - Stop and remove the SOCKS proxy service\n  - Remove all configuration in /etc/dnstm\n  - Remove dnstm user\n  - Remove transport binaries (dnstt-server, slipstream-server, ssserver, vaydns-server, sshtun-user)\n  - Remove firewall rules\n\nNote: The dnstm binary itself is kept for easy reinstallation.",
+		Long:         "Remove all dnstm components from the system.\n\nThis will:\n  - Stop and remove all tunnel services\n  - Stop and remove DNS router service\n  - Stop and remove the SOCKS proxy service\n  - Remove all configuration in /etc/dnstm\n  - Remove dnstm user\n  - Remove transport binaries (dnstt-server, slipstream-server, ssserver, vaydns-server, sshtun-user, and vaydns-client if dnstm installed it)\n  - Remove firewall rules\n\nNote: The dnstm binary itself is kept for easy reinstallation.",
 		MenuLabel:    "Uninstall",
 		RequiresRoot: true,
 		Confirm: &ConfirmConfig{
@@ -73,7 +73,7 @@ func init() {
 		Exclusive:         true,
 		Use:               "update",
 		Short:             "Check for and install updates",
-		Long:              "Check for available updates to dnstm and transport binaries.\n\nThis will:\n  - Check for a newer version of dnstm\n  - Check for updates to dnstt-server, slipstream-server, ssserver, sshtun-user, vaydns-server\n  - Download and verify new versions, replacing each binary in place\n  - Restart the running services that use an updated binary (the DNS router and SOCKS proxy after a dnstm update)",
+		Long:              "Check for available updates to dnstm and transport binaries.\n\nThis will:\n  - Check for a newer version of dnstm\n  - Check for updates to dnstt-server, slipstream-server, ssserver, sshtun-user, vaydns-server (and vaydns-client, where a reverse tunnel needs it)\n  - Download and verify new versions, replacing each binary in place\n  - Restart the running services that use an updated binary (the DNS router, SOCKS proxy and reverse tunnels after a dnstm update)",
 		MenuLabel:         "Update",
 		RequiresRoot:      true,
 		RequiresInstalled: false,

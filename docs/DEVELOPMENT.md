@@ -6,7 +6,7 @@ For setting up the testing environment and running tests, see the [Testing Guide
 
 ## Binary Version Pinning
 
-The versions of dnstt-server, slipstream-server, vaydns-server, ssserver and sshtun-user are pinned in the codebase, so each dnstm release installs exact versions. dnstt-server comes from the [dnstt fork](https://github.com/net2share/dnstt)'s releases, which build each signed upstream tag under the same name.
+The versions of dnstt-server, slipstream-server, vaydns-server, vaydns-client, ssserver and sshtun-user are pinned in the codebase, so each dnstm release installs exact versions. dnstt-server comes from the [dnstt fork](https://github.com/net2share/dnstt)'s releases, which build each signed upstream tag under the same name.
 
 ### How It Works
 
@@ -31,7 +31,7 @@ Every download is checked against a SHA-256. For net2share's own binaries it com
 
 To update a transport binary version:
 
-1. Update the `PinnedVersion` in `internal/binary/binary.go`
+1. Update the `PinnedVersion` in `internal/binary/binary.go`. vaydns-server and vaydns-client have the same one
 2. For shadowsocks-rust, also update `shadowsocksSHA256` there, with the SHA-256 of each platform's archive. Download the archives and compare their hashes with the published `.sha256` files
 3. Update the test expectations in `internal/binary/binary_test.go` if URL patterns changed
 4. Release a new dnstm version
@@ -61,7 +61,7 @@ The manifest at `/etc/dnstm/versions.json` tracks installed binary versions:
 }
 ```
 
-It records only what dnstm downloaded: `dnstm install` (and `tunnel add`) record the pinned version of each binary they download, keep the entry of a binary that was already there, and drop the entry of a binary that is missing. `dnstm update` treats a binary with no entry, or not on disk, as unknown and installs the pinned version. Each binary update updates its entry.
+It records only what dnstm downloaded: `dnstm install` (and `tunnel add`) record the pinned version of each binary they download, keep the entry of a binary that was already there, and drop the entry of a binary that is missing. `dnstm update` treats a binary with no entry, or not on disk, as unknown and installs the pinned version. vaydns-client is only for servers that are the way out of a reverse tunnel: `reverse join` installs it, and update leaves it alone where dnstm did not install it and the config has no `exits`. Each binary update updates its entry.
 
 `dnstm install` with the configuration present but required transport binaries missing (for example after an install that failed at a download) runs the whole install again, keeping the configuration and mode.
 
@@ -204,6 +204,8 @@ env.WriteConfig(cfg)
 loaded, err := env.ReadConfig()
 ```
 
+Run commands without systemd: `testutil.FakeServer(t, active, broken)` puts temporary directories in place of `/etc/dnstm` and the units, and a script in place of `systemctl`, and returns what it was asked to do.
+
 ## Action System
 
 dnstm uses a unified action system for both CLI and interactive menu modes.
@@ -263,6 +265,7 @@ func init() {
 - `InputTypeNumber` - Numeric input
 - `InputTypeSelect` - Single-select dropdown
 - `InputTypeBool` - Boolean flag (CLI-only)
+- `InputTypeList` - Text for several values, separated by commas; the flag can be repeated
 
 ### Conditional Inputs
 

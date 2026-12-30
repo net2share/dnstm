@@ -104,8 +104,24 @@ func TestServerBinaries(t *testing.T) {
 	}
 }
 
+// vaydns-client is installed on some servers only, so ServerBinaries, which
+// install downloads everywhere, does not have it. Both come from one release.
+func TestManagedBinaries(t *testing.T) {
+	if !CPUSupported() {
+		t.Skip("no builds for this CPU")
+	}
+	n := len(ServerBinaries())
+	if got := ManagedBinaries(); len(got) != n+1 || got[n].Type != BinaryVayDNSClient {
+		t.Errorf("ManagedBinaries() = %v", got)
+	}
+	client, server := DefaultBinaries[BinaryVayDNSClient], DefaultBinaries[BinaryVayDNSServer]
+	if client.PinnedVersion != server.PinnedVersion {
+		t.Errorf("vaydns-client %s and vaydns-server %s", client.PinnedVersion, server.PinnedVersion)
+	}
+}
+
 func TestChecksumURLs(t *testing.T) {
-	for _, def := range ServerBinaries() {
+	for _, def := range ManagedBinaries() {
 		if def.ChecksumURL == "" {
 			t.Errorf("%s should have a ChecksumURL", def.Type)
 		}

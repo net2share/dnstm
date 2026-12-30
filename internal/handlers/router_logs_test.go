@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/net2share/dnstm/internal/actions"
@@ -8,7 +9,7 @@ import (
 )
 
 func TestRouterLogs(t *testing.T) {
-	defer func(old func(string, int) (string, error)) { serviceLogs = old }(serviceLogs)
+	defer func(old func(int, ...string) (string, error)) { serviceLogs = old }(serviceLogs)
 	for name, tt := range map[string]struct {
 		menu  bool
 		route config.RouteConfig
@@ -24,8 +25,8 @@ func TestRouterLogs(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			shown, lines := "", 0
-			serviceLogs = func(service string, n int) (string, error) {
-				shown, lines = service, n
+			serviceLogs = func(n int, services ...string) (string, error) {
+				shown, lines = strings.Join(services, " "), n
 				return "", nil
 			}
 			out := &quietOutput{}

@@ -63,6 +63,9 @@ func HandleConfigValidate(ctx *actions.Context) error {
 	ctx.Output.Printf("  Mode:     %s\n", GetModeDisplayName(cfg.Route.Mode))
 	ctx.Output.Printf("  Backends: %d\n", len(cfg.Backends))
 	ctx.Output.Printf("  Tunnels:  %d\n", len(cfg.Tunnels))
+	if len(cfg.Exits) > 0 {
+		ctx.Output.Printf("  Exits:    %d\n", len(cfg.Exits))
+	}
 
 	// Show backends
 	if len(cfg.Backends) > 0 {
@@ -85,6 +88,15 @@ func HandleConfigValidate(ctx *actions.Context) error {
 				status = "running"
 			}
 			ctx.Output.Printf("  - %s (%s → %s, %s)\n", t.Tag, transportName, t.Backend, status)
+		}
+	}
+
+	// Show exits
+	if len(cfg.Exits) > 0 {
+		ctx.Output.Println()
+		ctx.Output.Info("Exits (reverse tunnels for which this server is the way out):")
+		for _, e := range cfg.Exits {
+			ctx.Output.Printf("  - %s (%s)\n", e.Tag, e.Domain)
 		}
 	}
 

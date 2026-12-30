@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/dnsrouter"
 	"github.com/net2share/dnstm/internal/proxy"
+	"github.com/net2share/dnstm/internal/reversesvc"
 	"github.com/net2share/dnstm/internal/service"
 )
 
@@ -39,6 +41,9 @@ func GenerateName() string {
 	return adj + "-" + noun
 }
 
+// MaxTagLen is the longest tag that ValidateTag accepts.
+const MaxTagLen = 63
+
 // ValidateTag validates a tag.
 func ValidateTag(tag string) error {
 	if tag == "" {
@@ -49,8 +54,8 @@ func ValidateTag(tag string) error {
 		return fmt.Errorf("tag must be at least 3 characters")
 	}
 
-	if len(tag) > 63 {
-		return fmt.Errorf("tag must be at most 63 characters")
+	if len(tag) > MaxTagLen {
+		return fmt.Errorf("tag must be at most %d characters", MaxTagLen)
 	}
 
 	if !nameRegex.MatchString(tag) {
@@ -76,19 +81,18 @@ func NormalizeTag(tag string) string {
 const ServicePrefix = "dnstm-"
 
 // InstalledTunnelUnits returns the installed tunnel units: every dnstm unit
-// but the DNS router and the SOCKS proxy.
+// but the DNS router, the SOCKS proxy and the services of reverse tunnels.
 func InstalledTunnelUnits() ([]string, error) {
 	names, err := service.InstalledServices(ServicePrefix)
 	if err != nil {
 		return nil, err
 	}
-	tunnels := names[:0]
-	for _, n := range names {
-		if n != dnsrouter.ServiceName && n != proxy.ServiceName {
-			tunnels = append(tunnels, n)
-		}
-	}
-	return tunnels, nil
+	return slices.DeleteFunc(names, func(n string) bool { return !isTunnelUnit(n) }), nil
+}
+
+// isTunnelUnit reports whether a dnstm unit is a tunnel's.
+func isTunnelUnit(name string) bool {
+	return name != dnsrouter.ServiceName && name != proxy.ServiceName && !strings.HasPrefix(name, reversesvc.ServicePrefix)
 }
 
 // GetServiceName returns the systemd service name for a tunnel.

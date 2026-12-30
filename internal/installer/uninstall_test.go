@@ -3,6 +3,7 @@ package installer
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/net2share/dnstm/internal/network"
@@ -46,5 +47,18 @@ func TestSSHTunnelsSetUp(t *testing.T) {
 		if got := sshTunnelsSetUp(); got != (i == 1) {
 			t.Errorf("with %s: %v", name, got)
 		}
+	}
+}
+
+// A vaydns-client that dnstm did not install is not named either.
+func TestBinariesOf(t *testing.T) {
+	const client = "/usr/local/bin/vaydns-client"
+	m := updater.NewManifest()
+	if slices.Contains(binariesOf(nil), client) || slices.Contains(binariesOf(m), client) {
+		t.Error("vaydns-client without a record of it")
+	}
+	m.SetVersion("vaydns-client", "v0.3.0")
+	if got := binariesOf(m); !slices.Contains(got, client) || len(got) != len(transportBinaries)+1 {
+		t.Errorf("binaries %v", got)
 	}
 }

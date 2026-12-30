@@ -1,5 +1,5 @@
 // Package clientcfg builds the dnst:// URLs that hand a tunnel's client
-// settings to a client, as defined by dnst-url-spec v1.0
+// settings to a client, as defined by dnst-url-spec v1.1
 // (https://github.com/net2share/dnst-url-spec).
 package clientcfg
 
@@ -28,9 +28,10 @@ type TransportConfig struct {
 
 // BackendConfig describes the backend service behind the tunnel.
 type BackendConfig struct {
-	Type     string `json:"type"`               // "socks", "ssh", "shadowsocks" or "custom"
+	Type     string `json:"type"`               // "socks", "ssh", "shadowsocks", "custom" or "reverse"
 	User     string `json:"user,omitempty"`     // socks, ssh
 	Password string `json:"password,omitempty"` // socks, ssh, shadowsocks
 	PK       string `json:"pk,omitempty"`       // ssh: PEM private key
 	Method   string `json:"method,omitempty"`   // shadowsocks
+	Secret   string `json:"secret,omitempty"`   // reverse: 64-char hex
 }

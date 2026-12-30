@@ -23,6 +23,18 @@ const (
 	ActionTunnelLogs    = "tunnel.logs"
 	ActionTunnelShare   = "tunnel.share"
 
+	// Reverse tunnel actions
+	ActionReverse       = "reverse"
+	ActionReverseAdd    = "reverse.add"
+	ActionReverseJoin   = "reverse.join"
+	ActionReverseList   = "reverse.list"
+	ActionReverseStatus = "reverse.status"
+	ActionReverseLogs   = "reverse.logs"
+	ActionReverseStart  = "reverse.start"
+	ActionReverseStop   = "reverse.stop"
+	ActionReverseRemove = "reverse.remove"
+	ActionReverseShare  = "reverse.share"
+
 	// Router actions
 	ActionRouter        = "router"
 	ActionRouterStatus  = "router.status"

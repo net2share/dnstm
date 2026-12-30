@@ -13,6 +13,7 @@ func TestBuiltInAndManaged(t *testing.T) {
 		{BackendConfig{Tag: "ssh2", Type: BackendSSH}, false, false},
 		{BackendConfig{Tag: "socks", Type: BackendCustom}, false, false},
 		{BackendConfig{Tag: "ss", Type: BackendShadowsocks}, false, true},
+		{BackendConfig{Tag: "way-out", Type: BackendReverse}, false, true},
 	} {
 		if got := c.b.IsBuiltIn(); got != c.builtIn {
 			t.Errorf("%s (%s): IsBuiltIn = %v", c.b.Tag, c.b.Type, got)
