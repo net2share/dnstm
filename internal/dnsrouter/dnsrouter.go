@@ -77,6 +77,9 @@ type Router struct {
 	maxUpstreams int64         // maxUpstreams, except in tests
 	upstreams    atomic.Int64  // connections to tunnels
 
+	mayAnswer  atomic.Int64      // how many more answers of its own it may send over UDP in this second
+	ownAnswers chan ownUDPAnswer // those over UDP
+
 	streamsMu   sync.Mutex
 	streams     map[*stream]struct{}
 	streamsFrom map[netip.Prefix]int // how many of them each resolver has
@@ -134,6 +137,7 @@ func NewRouter(listenAddr string, routes []Route, defaultBackend string) *Router
 		streamIdle:     streamIdleTimeout,
 		streamWrite:    streamWriteTimeout,
 		maxUpstreams:   maxUpstreams,
+		ownAnswers:     make(chan ownUDPAnswer, 64),
 		streams:        make(map[*stream]struct{}),
 		streamsFrom:    make(map[netip.Prefix]int),
 	}
@@ -189,7 +193,9 @@ func (r *Router) Start() error {
 		r.wg.Add(1)
 		go r.readResponses(b)
 	}
-	r.wg.Add(2)
+	r.mayAnswer.Store(maxOwnAnswers)
+	r.wg.Add(3)
+	go r.sendOwnAnswers()
 	go r.serve()
 	go r.expirePending()
 	if r.tcp != nil {
@@ -291,33 +297,40 @@ func (r *Router) serve() {
 
 // forward sends one query to its backend.
 func (r *Router) forward(packet []byte, client *net.UDPAddr) {
-	if b, question := r.route(packet); b != nil {
+	b, question, own := r.route(packet)
+	switch {
+	case b != nil:
 		r.ask(b, packet, pendingQuery{client: client, question: question})
+	case own != drop:
+		r.answerUDP(packet, own, client)
 	}
 }
 
-// route returns the backend for a query and its questionKey, or nil if the
-// query is to be dropped.
-func (r *Router) route(packet []byte) (*backend, uint64) {
+// route returns the backend for a query and its questionKey. Without one, own
+// says what the router answers itself.
+func (r *Router) route(packet []byte) (b *backend, question uint64, own ownAnswer) {
 	// Only standard queries: forwarding responses (QR set) or other opcodes
 	// would let anyone pin pending slots on backends that ignore them.
 	if len(packet) >= dnsHeaderSize && (packet[2]&0x80 != 0 || (packet[2]>>3)&0x0f != 0) {
 		r.errorsTotal.Add(1)
 		r.logs.Printf("notquery", "[dnsrouter] Dropping a packet that is not a standard query")
-		return nil, 0
+		return nil, 0, drop
 	}
 	name, question, err := questionKey(packet)
 	if err != nil {
 		r.errorsTotal.Add(1)
 		r.logs.Printf("parse", "[dnsrouter] Dropping malformed query: %v", err)
-		return nil, 0
+		return nil, 0, drop
 	}
-	b := r.backendFor(name)
-	if b == nil {
-		r.errorsTotal.Add(1)
-		r.logs.Printf("route", "[dnsrouter] No route for query: %q", name)
+	if b = r.backendFor(name); b != nil {
+		return b, question, drop
 	}
-	return b, question
+	if r.isAboveTunnel(name) {
+		return nil, question, noData
+	}
+	r.errorsTotal.Add(1)
+	r.logs.Printf("route", "[dnsrouter] Refusing a query for no running tunnel: %q", name)
+	return nil, question, refuse
 }
 
 // ask sends a query to its backend over UDP under a router-assigned ID. pq
@@ -342,7 +355,7 @@ func (r *Router) ask(b *backend, packet []byte, pq pendingQuery) {
 }
 
 // backendFor returns the backend of the longest route matching name, or nil
-// when none matches (the query is dropped). defaultBackend is kept for
+// when none matches (the query is refused). defaultBackend is kept for
 // display and mode-switching state only, not for routing.
 func (r *Router) backendFor(name string) *backend {
 	for _, route := range r.routes {
@@ -403,6 +416,7 @@ func (r *Router) expirePending() {
 		case <-r.done:
 			return
 		case <-ticker.C:
+			r.mayAnswer.Store(maxOwnAnswers)
 			now := time.Since(r.epoch)
 			for _, b := range r.backends {
 				r.errorsTotal.Add(uint64(b.expire(now)))

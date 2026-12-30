@@ -1,0 +1,181 @@
+package dnsrouter
+
+import (
+	"encoding/binary"
+	"net"
+	"slices"
+	"testing"
+	"time"
+)
+
+// refused returns the refusal that a query is to get.
+func refused(q []byte, edns bool) []byte { return own(q, rcodeRefused, 0, edns) }
+
+// own returns the router's answer to a query, with this code and AA bit.
+func own(q []byte, code, authoritative byte, edns bool) []byte {
+	_, end, _ := parseName(q, dnsHeaderSize)
+	want := slices.Clone(q[:end+4])
+	want[2], want[3] = 0x80|authoritative|q[2]&1, q[3]&0x10|code
+	copy(want[6:12], make([]byte, 6))
+	if edns {
+		want[11] = 1
+		want = append(want, 0, 0, typeOPT, 4, 208, 0, 0, 0, 0, 0, 0)
+	}
+	return want
+}
+
+func wantSilence(t *testing.T, c net.Conn) {
+	t.Helper()
+	c.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	buf := make([]byte, MaxPacketSize)
+	if n, err := c.Read(buf); err == nil {
+		t.Errorf("got the answer %x, want none", buf[:n])
+	}
+}
+
+func TestRefusesUnknownDomains(t *testing.T) {
+	b := startBackend(t, "x", false)
+	r := startRouter(t, []Route{{Domain: "t.example.com", Backend: b.addr()}})
+	udp, tcp := client(t, r), tcpClient(t, r)
+	checking := query(4, "a.example.org")
+	checking[3] = 0x30 // AD and CD
+	record := append(query(6, "a.example.org"), 1, 'x', 0, 0, 16, 0, 1, 0, 0, 0, 0, 0, 0)
+	record[11] = 1
+	for _, tt := range []struct {
+		name string
+		q    []byte
+		edns bool
+	}{
+		{"plain", query(1, "other.example.org"), false},
+		{"EDNS", ednsQuery(2, "OTHER.example.ORG", 512), true},
+		{"root", query(3, ""), false},
+		{"checking disabled", checking, false},
+		{"with a record", record, false},
+		{"top-level domain of a tunnel", query(5, "com"), false},
+		{"beside a tunnel", query(7, "xt.example.com"), false},
+	} {
+		want := refused(tt.q, tt.edns)
+		udp.Write(tt.q)
+		udp.SetReadDeadline(time.Now().Add(2 * time.Second))
+		buf := make([]byte, MaxPacketSize)
+		if n, err := udp.Read(buf); err != nil || !slices.Equal(buf[:n], want) {
+			t.Errorf("%s over UDP: %x, %v, want %x", tt.name, buf[:n], err, want)
+		}
+		if got := askTCP(t, tcp, tt.q); !slices.Equal(got, want) {
+			t.Errorf("%s over TCP: %x, want %x", tt.name, got, want)
+		}
+	}
+	r.streamsMu.Lock()
+	for s := range r.streams {
+		if s.lastQuery.Load() != 0 {
+			t.Error("a query for no tunnel counts as use of the connection")
+		}
+	}
+	r.streamsMu.Unlock()
+	ask(t, udp, 9, "ok.t.example.com") // still serving
+}
+
+// Answers, other opcodes and odd queries get no answer, so two servers cannot
+// keep each other busy.
+func TestRefusesOnlyPlainQueries(t *testing.T) {
+	r := startRouter(t, []Route{{Domain: "t.example.com", Backend: "127.0.0.1:9"}})
+	c := client(t, r)
+	name := "a.example.org"
+	answer, notify, none, two := query(1, name), query(2, name), query(3, name), query(4, name)
+	answer[2] |= 0x80
+	notify[2] |= 4 << 3
+	none[5] = 0
+	two[5] = 2
+	outside := append(query(5, name)[:dnsHeaderSize], 0xC0, 18, 0, 1, 0, 1, 1, 'x', 0) // its name follows the question
+	header := append(query(7, name)[:dnsHeaderSize], 0xC0, 2, 0, 1, 0, 1)              // its name is in the header
+	for _, q := range [][]byte{answer, notify, none, two, outside, header, refused(query(6, name), false)} {
+		c.Write(q)
+	}
+	wantSilence(t, c)
+}
+
+// A tunnel that is configured but down, or not up yet, is never refused.
+func TestTunnelDownIsNotRefused(t *testing.T) {
+	b := startBackend(t, "x", false)
+	r := startRouter(t, []Route{
+		{Domain: "t.example.com", Backend: b.addr()},
+		{Domain: "v.example.com", Backend: b.addr(), TCP: true},
+	})
+	b.conn.Close()
+	udp, tcp := client(t, r), tcpClient(t, r)
+	for range 20 { // the kernel reports the closed port on some of them
+		udp.Write(query(1, "a.t.example.com"))
+		udp.Write(query(2, "a.V.eXample.COM"))
+		udp.Write(query(5, "T.example.com"))
+		tcp.Write(framed(query(3, "a.t.example.com"), query(4, "a.v.example.com")))
+		time.Sleep(5 * time.Millisecond)
+	}
+	wantSilence(t, udp)
+	wantSilence(t, tcp)
+}
+
+// A name above a tunnel's domain exists, and has no records.
+func TestNameAboveTunnel(t *testing.T) {
+	b := startBackend(t, "x", false)
+	r := startRouter(t, []Route{{Domain: "a.t.example.com", Backend: b.addr()}, {Domain: "b.t.example.com", Backend: b.addr()}})
+	udp, tcp := client(t, r), tcpClient(t, r)
+	for _, name := range []string{"t.example.com", "T.Example.Com", "example.com"} {
+		q := ednsQuery(1, name, 1232)
+		want := own(q, 0, 4, true)
+		if got := askTCP(t, tcp, q); !slices.Equal(got, want) {
+			t.Errorf("%s over TCP: %x, want %x", name, got, want)
+		}
+		udp.Write(q)
+		udp.SetReadDeadline(time.Now().Add(2 * time.Second))
+		buf := make([]byte, MaxPacketSize)
+		if n, err := udp.Read(buf); err != nil || !slices.Equal(buf[:n], want) {
+			t.Errorf("%s over UDP: %x, %v, want %x", name, buf[:n], err, want)
+		}
+	}
+}
+
+func TestRefusalsPerSecond(t *testing.T) {
+	r := startRouter(t, nil)
+	r.mayAnswer.Store(0)
+	udp, tcp := client(t, r), tcpClient(t, r)
+	udp.Write(query(1, "a.example.org"))
+	if got := askTCP(t, tcp, query(2, "a.example.org")); got[3]&15 != rcodeRefused {
+		t.Errorf("got %x over TCP, want a refusal", got)
+	}
+	waitFor(t, "a refusal in the next second", func() bool {
+		udp.Write(query(3, "a.example.org"))
+		udp.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
+		buf := make([]byte, MaxPacketSize)
+		if _, err := udp.Read(buf); err != nil {
+			return false
+		}
+		if buf[1] == 1 {
+			t.Error("the query over the limit got an answer")
+		}
+		return true
+	})
+}
+
+func FuzzRefuse(f *testing.F) {
+	f.Add(ednsQuery(1, "a.example.org", 512))
+	f.Add(query(1, ""))
+	f.Fuzz(func(t *testing.T, q []byte) {
+		if _, _, own := NewRouter("", nil, "").route(q); own != refuse {
+			return
+		}
+		answer := refuse.to(q)
+		if answer == nil {
+			return
+		}
+		if len(answer) > len(q) {
+			t.Fatalf("%d bytes for a query of %d", len(answer), len(q))
+		}
+		_, before, _ := questionKey(q)
+		if _, after, err := questionKey(answer); err != nil || after != before {
+			t.Errorf("the question changed: %x, %x, %v", q, answer, err)
+		}
+		if answer[2]&0xfe != 0x80 || answer[3]&0xef != rcodeRefused || binary.BigEndian.Uint16(answer) != binary.BigEndian.Uint16(q) {
+			t.Errorf("header %x for %x", answer[:12], q[:12])
+		}
+	})
+}

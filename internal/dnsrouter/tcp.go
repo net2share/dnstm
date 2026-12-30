@@ -239,7 +239,12 @@ func (r *Router) readStream(s *stream) {
 			return
 		}
 		r.queriesTotal.Add(1)
-		b, question := r.route(buf[2 : 2+n])
+		b, question, own := r.route(buf[2 : 2+n])
+		if own != drop {
+			if a := own.to(buf[2 : 2+n]); a != nil {
+				r.answer(s, append(binary.BigEndian.AppendUint16(make([]byte, 0, 2+len(a)), uint16(len(a))), a...))
+			}
+		}
 		if b == nil {
 			continue
 		}
@@ -407,23 +412,29 @@ func (r *Router) readUpstream(s *stream, b *backend, up net.Conn) {
 // raiseUDPSize sets the answer size that a query announces to at least
 // tcpUDPSize. A query without EDNS stays as it is.
 func raiseUDPSize(query []byte) {
+	if i := findOPT(query); i >= 0 && binary.BigEndian.Uint16(query[i+2:]) < tcpUDPSize {
+		binary.BigEndian.PutUint16(query[i+2:], tcpUDPSize)
+	}
+}
+
+// findOPT returns where the fields of a query's OPT record start (type, size
+// and so on), or -1 if there is none.
+func findOPT(query []byte) int {
 	count := func(i int) int { return int(binary.BigEndian.Uint16(query[i:])) }
 	_, end, err := parseName(query, dnsHeaderSize)
 	if err != nil || count(4) != 1 {
-		return
+		return -1
 	}
 	end += 4 // type and class
 	for range count(6) + count(8) + count(10) {
 		_, fixed, err := parseName(query, end)
 		if err != nil || fixed+10 > len(query) {
-			return
+			return -1
 		}
 		if count(fixed) == typeOPT {
-			if count(fixed+2) < tcpUDPSize {
-				binary.BigEndian.PutUint16(query[fixed+2:], tcpUDPSize)
-			}
-			return
+			return fixed
 		}
 		end = fixed + 10 + count(fixed+8)
 	}
+	return -1
 }

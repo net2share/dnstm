@@ -148,15 +148,14 @@ func TestRestoresClientTransactionID(t *testing.T) {
 	}
 }
 
-func TestDropsUnroutedAndMalformed(t *testing.T) {
+func TestDropsMalformed(t *testing.T) {
 	b := startBackend(t, "x", false)
 	r := startRouter(t, []Route{{Domain: "t.example.com", Backend: b.addr()}})
 	c := client(t, r)
-	c.Write(query(1, "other.example.org"))
 	c.Write([]byte{1, 2, 3})
 	ask(t, c, 2, "ok.t.example.com") // still serving
-	if _, errs := r.Stats(); errs != 2 {
-		t.Errorf("errors = %d, want 2", errs)
+	if _, errs := r.Stats(); errs != 1 {
+		t.Errorf("errors = %d, want 1", errs)
 	}
 }
 

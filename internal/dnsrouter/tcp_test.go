@@ -313,21 +313,14 @@ func TestTCPDropsWhatUDPDrops(t *testing.T) {
 	c := tcpClient(t, r)
 	response := query(1, "a.t.example.com")
 	response[2] |= 0x80
-	c.Write(framed(nil, []byte("short"), response, query(2, "a.example.org")))
-	waitFor(t, "the errors", func() bool { _, errs := r.Stats(); return errs == 4 })
-	r.streamsMu.Lock()
-	for s := range r.streams {
-		if s.lastQuery.Load() != 0 {
-			t.Error("a query for no tunnel counts as use of the connection")
-		}
-	}
-	r.streamsMu.Unlock()
+	c.Write(framed(nil, []byte("short"), response))
+	waitFor(t, "the errors", func() bool { _, errs := r.Stats(); return errs == 3 })
 	// None of them got an answer, and the connection still works.
 	if got := askTCP(t, c, query(3, "a.t.example.com")); binary.BigEndian.Uint16(got) != 3 {
 		t.Errorf("got %q, want the answer to query 3 alone", got)
 	}
-	if _, errs := r.Stats(); errs != 4 {
-		t.Errorf("%d errors, want 4", errs)
+	if _, errs := r.Stats(); errs != 3 {
+		t.Errorf("%d errors, want 3", errs)
 	}
 	c.Write(framed(make([]byte, MaxPacketSize+1)))
 	wantClosed(t, c)
