@@ -170,9 +170,10 @@ func TestReverseStartStop(t *testing.T) {
 	defer func(old time.Duration) { exitWait = old }(exitWait)
 	exitWait = 0
 	const name = "dnstm-reverse@home"
+	var broken []string
 	run := func(handler actions.Handler, cfg *config.Config) (calls []string, enabled bool, err error) {
 		t.Helper()
-		asked := reverseServer(t, cfg, []string{name}, []string{name}, nil)
+		asked := reverseServer(t, cfg, []string{name}, []string{name}, broken)
 		fakeReverse(t, map[string]service.State{name: {Active: true}}, map[string]*reversesvc.State{"home": {Resolver: "8.8.8.8"}})
 		ctx, _ := reverseCommand("home")
 		err = handler(ctx)
@@ -191,6 +192,15 @@ func TestReverseStartStop(t *testing.T) {
 	if calls, enabled, err := run(HandleReverseStop, reverseConfig("multi")); err != nil || enabled || !slices.Equal(calls, []string{"stop " + name, "disable " + name}) {
 		t.Errorf("stop: %q, enabled %v, %v", calls, enabled, err)
 	}
+	// If the service cannot be started or stopped, the config stays as it was.
+	broken = []string{name}
+	if _, enabled, err := run(HandleReverseStart, cfg); err == nil || enabled {
+		t.Errorf("start fails: enabled %v, %v", enabled, err)
+	}
+	if _, enabled, err := run(HandleReverseStop, reverseConfig("multi")); err == nil || !enabled {
+		t.Errorf("stop fails: enabled %v, %v", enabled, err)
+	}
+	broken = nil
 	for what, handler := range map[string]actions.Handler{"start": HandleReverseStart, "stop": HandleReverseStop} {
 		cfg := reverseConfig("multi")
 		cfg.Exits[0].Secret = "x"
@@ -249,7 +259,11 @@ func TestInstallVayDNSClientInterrupted(t *testing.T) {
 	testutil.FakeServer(t, nil, nil)
 	defer func(old func() (bool, error)) { ensureVayDNSClient = old }(ensureVayDNSClient)
 	ensureVayDNSClient = func() (bool, error) {
-		return true, syscall.Kill(os.Getpid(), syscall.SIGTERM)
+		err := syscall.Kill(os.Getpid(), syscall.SIGTERM)
+		for end := time.Now().Add(10 * time.Second); !signalHeld() && time.Now().Before(end); { // it takes a moment
+			time.Sleep(time.Millisecond)
+		}
+		return true, err
 	}
 	defer func() {
 		held.Lock()

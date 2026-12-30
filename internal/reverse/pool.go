@@ -38,6 +38,10 @@ const (
 	checkEvery = 100 * time.Millisecond
 )
 
+// LogMain is the kind of message that says that another server takes the place
+// of the main one.
+const LogMain = "main"
+
 // Server is one that has opened streams.
 type Server struct {
 	Number uint64
@@ -231,7 +235,7 @@ func (p *Pool) add(c net.Conn, number uint64, first bool) *pooled {
 	}
 	isNew := srv == nil
 	if isNew && len(p.servers) >= maxServers {
-		p.Logf("servers", "%d other servers are connected; refusing one more", maxServers)
+		p.Logf("refused", "%d other servers are connected; refusing one more", maxServers)
 		return nil
 	}
 	if isNew {
@@ -241,7 +245,6 @@ func (p *Pool) add(c net.Conn, number uint64, first bool) *pooled {
 	s := &pooled{stream: stream{c, &srv.traffic}, server: srv, reply: make(chan byte, 1)}
 	srv.streams[s] = struct{}{}
 	if len(srv.idle) >= maxIdle {
-		srv.idle[0].state = stateClosed
 		srv.idle[0].Close()
 		srv.idle = slices.Delete(srv.idle, 0, 1)
 	}
@@ -355,7 +358,7 @@ func (p *Pool) another() *server {
 func (p *Pool) setMain(srv *server, why string) {
 	old := p.main
 	p.main = srv
-	p.Logf("main", "server %016x %s; %016x takes its place", old.number, why, srv.number)
+	p.Logf(LogMain, "server %016x %s; %016x takes its place", old.number, why, srv.number)
 	p.closeUnused(old, false)
 	p.forget(old)
 	for r := range p.requests {

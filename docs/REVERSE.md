@@ -25,7 +25,7 @@ Install dnstm on both servers first (`dnstm install`). If the server that needs 
 cd /usr/local/bin && sudo scp dnstm dnstt-server slipstream-server ssserver vaydns-server sshtun-user root@SERVER:/usr/local/bin/
 ```
 
-Then run `sudo dnstm install` on the server that needs a way out. Once the tunnel works, update through it. Do that in a root shell (`sudo -i`), as `sudo` itself would write the login to the system's log:
+Then run `sudo dnstm install` on the server that needs a way out. Once the tunnel works, update through it. The first update downloads the copied programs again, which can take half an hour. Do that in a root shell (`sudo -i`), as `sudo` itself would write the login to the system's log:
 
 ```bash
 HTTPS_PROXY=socks5h://USER:PASSWORD@127.0.0.1:1080 dnstm update --force
@@ -125,7 +125,7 @@ Several servers can join with the same link. One of them is in use: the first th
 - If the one in use is stopped with dnstm, updated or restarted, another takes its place at once. If it fails, that takes about 5 seconds.
 - Connections that are open then break, and programs must connect again.
 - When the first server returns, it stands by. dnstm does not switch back by itself.
-- After heavy use, a resolver can stop answering for a domain for some minutes, and then for all of these servers at once. So let one of them begin with another resolver: `--resolver 1.1.1.1,8.8.8.8` when it joins.
+- After heavy use, a resolver can stop answering for a domain for some minutes, and then for all of these servers at once, also for other tunnels with names below the same domain. So let one of them begin with another resolver: `--resolver 1.1.1.1,8.8.8.8` when it joins.
 
 A way out sends about 3 DNS queries a second also while nobody uses it, to keep the tunnel open. That is some 230,000 a day.
 
@@ -139,6 +139,7 @@ Data is fast only in one direction of a DNS tunnel, and here that is out of the 
 
 - TCP only: no UDP, so no QUIC, and no ping.
 - Websites see the address of the way out.
+- A connection on which nothing is sent for 10 minutes is closed. For SSH, set `ServerAliveInterval 60`.
 - The way out refuses connections to itself and to private networks.
 - Only VayDNS carries a reverse tunnel.
 

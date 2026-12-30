@@ -20,7 +20,14 @@ func Serve(ctx context.Context, cfg *config.Config, tag string) error {
 		return err
 	}
 	logs := &ratelog.Logger{}
-	logf := func(kind, format string, args ...any) { logs.Printf(kind, "[reverse] "+format, args...) }
+	logf := func(kind, format string, args ...any) {
+		format = "[reverse] " + format
+		if kind == change || kind == reverse.LogMain {
+			logs.Change(format, args...)
+		} else {
+			logs.Printf(kind, format, args...)
+		}
+	}
 	save := func(s *State) {
 		if err := s.write(tag); err != nil {
 			logf("state", "cannot save the state for 'reverse status': %v", err)
@@ -33,6 +40,9 @@ func Serve(ctx context.Context, cfg *config.Config, tag string) error {
 }
 
 type logFunc = func(kind, format string, args ...any)
+
+// change is the kind of message for a change of what 'reverse status' shows.
+const change = "change"
 
 // serveInside takes the streams that the tunnel server delivers at the
 // backend's address, and serves the proxy for this server's programs.
@@ -51,14 +61,14 @@ func serveInside(ctx context.Context, b *config.BackendConfig, logf logFunc, sav
 	defer streams.Close()
 	save(&State{})
 	in := &reverse.Inside{Pool: reverse.Pool{Secret: b.Reverse.SecretBytes(), Logf: logf, Changed: func(servers []reverse.Server) {
-		save(&State{Servers: servers})
+		text := "no server is connected"
 		for _, s := range servers {
 			if s.Main {
-				logf("servers", "servers connected: %d, in use: %s", len(servers), Number(s.Number))
-				return
+				text = fmt.Sprintf("servers connected: %d, in use: %s", len(servers), Number(s.Number))
 			}
 		}
-		logf("servers", "no server is connected")
+		logf(change, "%s", text)
+		save(&State{Servers: servers})
 	}}}
 	s := &socks.Server{User: b.Reverse.User, Password: b.Reverse.Password, Dial: in.Dial, DialTimeout: reverse.DialTimeout, Logf: logf}
 	defer context.AfterFunc(ctx, func() { s.Close() })()
@@ -89,10 +99,10 @@ func serveOutside(ctx context.Context, e *config.ExitConfig, logf logFunc, save 
 		if problem != nil {
 			text = problem.Error()
 			if !state.First {
-				logf("problem", "through %s: %s", resolver, text)
+				logf(change, "through %s: %s", resolver, text)
 			}
 		} else {
-			logf("works", "the tunnel works, through %s", resolver)
+			logf(change, "the tunnel works, through %s", resolver)
 		}
 		if (text == "") != (state.Problem == "") {
 			state.Since = time.Now()

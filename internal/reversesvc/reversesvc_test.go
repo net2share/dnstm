@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -134,6 +136,23 @@ func runFakeClient(inside string) {
 	}
 }
 
+type syncBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.String()
+}
+
 // serve runs Serve until the returned func is called.
 func serve(t *testing.T, cfg *config.Config, tag string) (stop func()) {
 	ctx, cancel := context.WithCancel(t.Context())
@@ -197,6 +216,9 @@ func TestServe(t *testing.T) {
 	t.Setenv(fakeClient, b.Address)
 	useRunDir(t, "way-out", "home")
 
+	var logged syncBuffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
 	stopInside := serve(t, cfg, "way-out")
 	waitState(t, "way-out", func(s *State) bool { return len(s.Servers) == 0 })
 	stopOutside := serve(t, cfg, "home")
@@ -234,6 +256,16 @@ func TestServe(t *testing.T) {
 
 	stopOutside() // with a goodbye
 	waitState(t, "way-out", func(s *State) bool { return len(s.Servers) == 0 })
+	// The log has every change of the state.
+	stopOutside = serve(t, cfg, "home")
+	waitState(t, "way-out", func(s *State) bool { return len(s.Servers) == 1 })
+	stopOutside()
+	waitState(t, "way-out", func(s *State) bool { return len(s.Servers) == 0 })
+	for text, want := range map[string]int{"servers connected: 1, in use: ": 2, "no server is connected": 2, "the tunnel works, through 192.0.2.1": 2} {
+		if n := strings.Count(logged.String(), text); n < want {
+			t.Errorf("%q is %d times in the log, want at least %d", text, n, want)
+		}
+	}
 	stopInside()
 	if c, err := net.Dial("tcp", b.Reverse.Proxy); err == nil {
 		c.Close()

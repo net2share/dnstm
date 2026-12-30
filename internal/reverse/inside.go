@@ -21,7 +21,7 @@ const (
 	DialTimeout = 60 * time.Second
 )
 
-var errNoOutside = errors.New("no outside server is connected, or it is too busy")
+var errNoOutside = errors.New("no server that is a way out is connected, or it is too busy")
 
 // Inside is the side that needs a way out. The outside servers' streams come
 // to its Pool.

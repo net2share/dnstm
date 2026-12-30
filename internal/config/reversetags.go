@@ -72,9 +72,6 @@ func (c *Config) CheckReverse(tag string) error {
 	return c.GetBackendByTag(t.Backend).validateReverse()
 }
 
-// Check checks an exit, which need not be in a config yet.
-func (e *ExitConfig) Check() error { return e.validate() }
-
 // validateReverseTags checks that a tag names one reverse tunnel, and that
 // each reverse backend has one tunnel: its service listens on its address.
 func (c *Config) validateReverseTags() error {

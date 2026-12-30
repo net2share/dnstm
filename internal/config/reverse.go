@@ -209,7 +209,7 @@ func (c *Config) validateExits() error {
 		if e.Tag == "" {
 			return fmt.Errorf("exits[%d]: tag is required", i)
 		}
-		if err := e.validate(); err != nil {
+		if err := e.Check(); err != nil {
 			return fmt.Errorf("exit '%s': %w", e.Tag, err)
 		}
 		if tags[e.Tag] {
@@ -220,7 +220,8 @@ func (c *Config) validateExits() error {
 	return nil
 }
 
-func (e *ExitConfig) validate() error {
+// Check checks an exit, which need not be in a config yet.
+func (e *ExitConfig) Check() error {
 	if !tagRegex.MatchString(e.Tag) {
 		return errors.New("tag must start with a letter and contain only alphanumeric characters, underscores, and hyphens")
 	}
