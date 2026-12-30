@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.9.1](https://github.com/net2share/dnstm/compare/v0.9.0...v0.9.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* clearer questions and messages in the menu ([#215](https://github.com/net2share/dnstm/issues/215)) ([9a166b2](https://github.com/net2share/dnstm/commit/9a166b2e75a461e711b842bc02b5323030793b54))
+* do not expect a crashing tunnel to run after a roll-back ([#208](https://github.com/net2share/dnstm/issues/208)) ([0549083](https://github.com/net2share/dnstm/commit/0549083960e8d649897394a015d685b28886df2c))
+* keep tunnel units that are links ([#207](https://github.com/net2share/dnstm/issues/207)) ([96aca30](https://github.com/net2share/dnstm/commit/96aca307473df0f53078d28ac22d183ee3644d66))
+* **router:** refuse queries for a tunnel that is down ([#206](https://github.com/net2share/dnstm/issues/206)) ([b6dd5ad](https://github.com/net2share/dnstm/commit/b6dd5adbf0d9a26772b2ab5bd3c6d0b70efae14b))
+* say before the switch that two tunnels share a domain ([#213](https://github.com/net2share/dnstm/issues/213)) ([b73400d](https://github.com/net2share/dnstm/commit/b73400d301ab774d8f0c8d47e388b1c396d92df0))
+* say if a domain is too long for dnstt-client ([#212](https://github.com/net2share/dnstm/issues/212)) ([261fa14](https://github.com/net2share/dnstm/commit/261fa14dea65e1bed3db446c8c9b05ecb6328a64))
+* say what keeps tunnels and the SOCKS proxy from running ([#209](https://github.com/net2share/dnstm/issues/209)) ([4d938e5](https://github.com/net2share/dnstm/commit/4d938e5827c098cc9ca7291026008b8d0e6a2e98))
+* use sshtun-user v0.3.16 ([#216](https://github.com/net2share/dnstm/issues/216)) ([e43d7c5](https://github.com/net2share/dnstm/commit/e43d7c5b7f9ce8d85c71d8816374fe2b2d37f5d5))
+* warn in router logs if the config cannot be read ([#210](https://github.com/net2share/dnstm/issues/210)) ([b74cf2b](https://github.com/net2share/dnstm/commit/b74cf2bad85b3fe98816f5d8cd82aeb9d0d3132e))
+
 ## [0.9.0](https://github.com/net2share/dnstm/compare/v0.8.2...v0.9.0) (2026-12-30)
 
 
