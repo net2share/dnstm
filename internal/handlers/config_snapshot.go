@@ -131,11 +131,13 @@ func takeSnapshot() (*systemSnapshot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to list services: %w", err)
 	}
+	states := serviceStates(names)
 	for _, name := range names {
-		state := service.ActiveState(name)
+		// One that keeps crashing is active for a moment each time.
+		up := states[name].Active && !states[name].Failing
 		u := unitState{
-			active:  service.IsRunningState(state),
-			up:      state == "active",
+			active:  up || service.IsServiceRunning(name),
+			up:      up,
 			enabled: service.IsServiceEnabled(name),
 		}
 		path := service.GetServicePath(name)
