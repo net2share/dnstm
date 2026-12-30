@@ -72,8 +72,10 @@ type Router struct {
 	stopOnce sync.Once
 	wg       sync.WaitGroup
 
-	streamIdle  time.Duration // streamIdleTimeout, except in tests
-	streamWrite time.Duration // streamWriteTimeout, except in tests
+	streamIdle   time.Duration // streamIdleTimeout, except in tests
+	streamWrite  time.Duration // streamWriteTimeout, except in tests
+	maxUpstreams int64         // maxUpstreams, except in tests
+	upstreams    atomic.Int64  // connections to tunnels
 
 	streamsMu   sync.Mutex
 	streams     map[*stream]struct{}
@@ -131,6 +133,7 @@ func NewRouter(listenAddr string, routes []Route, defaultBackend string) *Router
 		epoch:          time.Now(),
 		streamIdle:     streamIdleTimeout,
 		streamWrite:    streamWriteTimeout,
+		maxUpstreams:   maxUpstreams,
 		streams:        make(map[*stream]struct{}),
 		streamsFrom:    make(map[netip.Prefix]int),
 	}

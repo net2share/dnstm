@@ -218,6 +218,44 @@ func TestTCPTunnelRestart(t *testing.T) {
 	})
 }
 
+// One stranger can open many connections and ask for every tunnel on each. Then
+// the router does not connect to the tunnels without end, and still answers.
+func TestUpstreamLimit(t *testing.T) {
+	udp, tcp := startBoth(t)
+	r := NewRouter("127.0.0.1:0", []Route{{Domain: "t.example.com", Backend: udp.addr(), TCP: true}}, "")
+	r.maxUpstreams = 2
+	if err := r.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.Stop() })
+	var c []net.Conn
+	for i, want := range []string{"tcp", "tcp", "udp", "udp"} {
+		c = append(c, tcpClient(t, r))
+		if got := askTCP(t, c[i], query(1, "a.t.example.com")); !strings.HasSuffix(string(got), want) {
+			t.Errorf("connection %d: got %q, want an answer over %s", i, got, want)
+		}
+	}
+	if n := tcp.conns.Load(); n != 2 || r.upstreams.Load() != 2 {
+		t.Errorf("the tunnel saw %d connections, counted are %d, want 2", n, r.upstreams.Load())
+	}
+	// Those that end make room, also if a tunnel does not accept any.
+	c[0].Close()
+	waitFor(t, "room", func() bool { return r.upstreams.Load() == 1 })
+	if got := askTCP(t, c[2], query(1, "a.t.example.com")); !strings.HasSuffix(string(got), "tcp") {
+		t.Errorf("got %q, want an answer over tcp", got)
+	}
+	tcp.ln.Close()
+	c[1].Close()
+	waitFor(t, "room", func() bool { return r.upstreams.Load() == 1 })
+	for range 3 {
+		if got := askTCP(t, c[3], query(1, "a.t.example.com")); !strings.HasSuffix(string(got), "udp") {
+			t.Errorf("got %q, want an answer over udp", got)
+		}
+	}
+	c[2].Close()
+	waitFor(t, "the end of all", func() bool { return r.upstreams.Load() == 0 })
+}
+
 func upstreams(r *Router) (n int) {
 	r.streamsMu.Lock()
 	defer r.streamsMu.Unlock()

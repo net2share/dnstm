@@ -18,6 +18,11 @@ const (
 	// maxStreams is the most connections from resolvers at once.
 	maxStreams = 512
 
+	// maxUpstreams is the most connections to tunnels at once: each of those
+	// from resolvers can have one to every tunnel. Beyond it, tunnels are asked
+	// over UDP.
+	maxUpstreams = 1024
+
 	// streamIdleTimeout closes a connection without a query for this long.
 	streamIdleTimeout = 30 * time.Second
 
@@ -295,8 +300,8 @@ func (r *Router) answer(s *stream, answer []byte) {
 }
 
 // passOn sends a query, given with its length prefix, to a tunnel over TCP.
-// It returns false if the tunnel does not accept TCP: it is down, or an older
-// version. Each resolver's connection has its own to the tunnel, as the
+// It returns false if the tunnel does not accept TCP, as it is down or an older
+// version, or if there are too many connections to tunnels. Each resolver's connection has its own to the tunnel, as the
 // tunnel learns from its queries whether TCP reaches it.
 func (r *Router) passOn(s *stream, b *backend, query []byte) bool {
 	s.mu.Lock()
@@ -311,9 +316,15 @@ func (r *Router) passOn(s *stream, b *backend, query []byte) bool {
 	if time.Since(r.epoch) < time.Duration(b.tcpAfter.Load()) {
 		return false
 	}
+	if r.upstreams.Add(1) > r.maxUpstreams {
+		r.upstreams.Add(-1)
+		r.logs.Printf("upstreams", "[dnsrouter] %d TCP connections to tunnels are open; asking over UDP for now", r.maxUpstreams)
+		return false
+	}
 	// None yet, or the tunnel closed it: it was idle, or the tunnel restarted.
 	up, err := net.DialTimeout("tcp", b.addr, upstreamTimeout)
 	if err != nil {
+		r.upstreams.Add(-1)
 		b.tcpAfter.Store(int64(time.Since(r.epoch) + tcpRetryDelay))
 		return false
 	}
@@ -321,6 +332,7 @@ func (r *Router) passOn(s *stream, b *backend, query []byte) bool {
 	if s.closed {
 		s.mu.Unlock()
 		up.Close()
+		r.upstreams.Add(-1)
 		return true
 	}
 	if old := s.upstreams[b]; old != nil {
@@ -345,6 +357,7 @@ func (r *Router) readUpstream(s *stream, b *backend, up net.Conn) {
 	defer r.wg.Done()
 	defer func() {
 		up.Close()
+		r.upstreams.Add(-1)
 		s.mu.Lock()
 		if s.upstreams[b] == up {
 			delete(s.upstreams, b)
