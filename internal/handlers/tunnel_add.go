@@ -501,6 +501,9 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	if err := cfg.CheckTunnelUsable(tunnelCfg); err != nil {
 		return fmt.Errorf("invalid tunnel: %w", err)
 	}
+	if err := tunnelCfg.CheckDNSTTDomain(); err != nil { // the menu has refused it
+		ctx.Output.Warning(err.Error())
+	}
 	for _, d := range tunnelCfg.VayDNS.Deprecated() {
 		ctx.Output.Warning(d)
 	}
@@ -815,7 +818,7 @@ func promptUntilValid(title, description, def string, check func(string) error) 
 // settings.
 func usableDomain(transport config.TransportType, domain string, v config.VayDNSConfig) error {
 	t := config.TunnelConfig{Transport: transport, Domain: domain, VayDNS: &v}
-	return t.CheckUsable()
+	return errors.Join(t.CheckDNSTTDomain(), t.CheckUsable())
 }
 
 // vaydnsAdvanced holds the VayDNS settings the menu asks for only on

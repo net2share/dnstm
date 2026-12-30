@@ -274,6 +274,8 @@ Classic DNS tunnel using Curve25519 keys.
 
 **Note:** DNSTT does not support the `shadowsocks` backend type.
 
+The domain can have at most 101 characters: with a longer one, `dnstt-client` does not start.
+
 ### VayDNS
 
 Next-generation DNS tunnel using Curve25519 keys with KCP transport.

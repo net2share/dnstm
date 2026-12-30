@@ -125,6 +125,8 @@ Without `--clientid-size`, clients can use 2 or 4 bytes, and need no `-clientid-
 
 With vaydns-client's default `-max-qname-len` of 101, only about 27 bytes fit, and the domain can have up to 51 characters with 4 bytes and 54 with 2. Clients of a longer one need a higher `-max-qname-len`, and many resolvers drop such long names.
 
+With DNSTT, the domain can have at most 101 characters, since `dnstt-client` does not start with a longer one. The menu refuses that, and `tunnel add` warns.
+
 In the menu, Tunnels → Add asks for the VayDNS settings, except the deprecated ones. It asks for `--fallback`, `--kcp-window-size`, `--queue-overflow` and `--log-level` only if you answer Yes to "Advanced options?" (default No); otherwise they keep vaydns-server's defaults.
 
 ### Tunnel Share Flags

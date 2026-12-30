@@ -89,6 +89,20 @@ func (t *TunnelConfig) CheckUsable() error {
 	return nil
 }
 
+// maxDomainDNSTT is the longest domain with which dnstt-client starts: it
+// wants room for 80 bytes of data in a DNS name.
+const maxDomainDNSTT = 101
+
+// CheckDNSTTDomain refuses a domain with which dnstt-client does not start. It
+// is not in CheckUsable, as vaydns-client can use such a tunnel, with
+// -dnstt-compat and a longer -max-qname-len.
+func (t *TunnelConfig) CheckDNSTTDomain() error {
+	if t.Transport == TransportDNSTT && len(strings.TrimSuffix(t.Domain, ".")) > maxDomainDNSTT {
+		return fmt.Errorf("the domain %s is too long for dnstt-client: it can have at most %d characters", t.Domain, maxDomainDNSTT)
+	}
+	return nil
+}
+
 // MinMTURecordTypeA is the smallest MTU with which vaydns-server starts with
 // the record type a from v0.3.0 on; up to v0.2.9 it was 618. The other types
 // need less than Validate allows.
