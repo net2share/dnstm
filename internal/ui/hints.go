@@ -29,6 +29,7 @@ var inMenu = map[string]string{
 	"reverse share":  "Reverse tunnels → TAG → Share",
 	"reverse remove": "Reverse tunnels → TAG → Remove",
 	"backend list":   "Backends",
+	"backend status": "Backends → TAG → Status",
 	"backend add":    "Backends → Add",
 	"backend auth":   "Backends → TAG → Authentication",
 }

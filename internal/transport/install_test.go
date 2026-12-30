@@ -1,6 +1,9 @@
 package transport
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -60,6 +63,42 @@ func TestAvailabilityFollowsPlatforms(t *testing.T) {
 		if err := BackendAvailable(b); err != nil {
 			t.Errorf("BackendAvailable(%s) = %v", b, err)
 		}
+	}
+}
+
+// A download can take minutes, so what is downloaded is said before it.
+func TestInstallNamesDownloads(t *testing.T) {
+	const bin = binary.BinaryVayDNSClient
+	var said []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		said = append(said, "download")
+		fmt.Fprint(w, "program")
+	}))
+	defer server.Close()
+	old := binary.DefaultBinaries[bin]
+	defer func() { binary.DefaultBinaries[bin] = old }()
+	def := old
+	def.EnvVar, def.URLPattern, def.ChecksumURL, def.PinnedVersion = "", server.URL, "", "v1.2.3"
+	binary.DefaultBinaries[bin] = def
+
+	// Test programs install below the folder with the next go.mod.
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("go.mod", nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	status := func(msg string) { said = append(said, msg) }
+	for _, install := range []func(binary.BinaryType, StatusFunc) (bool, error){EnsureInstalled, EnsureInstalled, Redownload} {
+		if _, err := install(bin, status); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{
+		"Downloading vaydns-client v1.2.3...", "download", "vaydns-client installed",
+		"vaydns-client already installed",
+		"Downloading vaydns-client v1.2.3...", "download", "vaydns-client downloaded again",
+	}
+	if !slices.Equal(said, want) {
+		t.Errorf("got %q\nwant %q", said, want)
 	}
 }
 

@@ -143,13 +143,7 @@ func HandleUpdate(ctx *actions.Context) error {
 		ctx.Output.Println()
 	}
 
-	statusFn := func(msg string) {
-		if strings.HasSuffix(msg, "...") { // begun, not done
-			ctx.Output.Info(msg)
-			return
-		}
-		ctx.Output.Status(msg)
-	}
+	statusFn := statusTo(ctx.Output)
 
 	// Downloads may be interrupted: what is on disk always matches the
 	// manifest. Each binary takes effect when its services restart.
@@ -234,6 +228,17 @@ func HandleUpdate(ctx *actions.Context) error {
 		ctx.Output.EndProgress()
 	}
 	return nil
+}
+
+// statusTo returns a func that reports the steps of a download or restart.
+func statusTo(out actions.OutputWriter) func(msg string) {
+	return func(msg string) {
+		if strings.HasSuffix(msg, "...") { // begun, not done
+			out.Info(msg)
+			return
+		}
+		out.Status(msg)
+	}
 }
 
 // InstallUnfinished reports whether an install stopped before it set up the

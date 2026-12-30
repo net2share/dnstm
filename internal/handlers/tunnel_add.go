@@ -63,8 +63,9 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 		transportMenu = append(transportMenu, tui.MenuOption{Label: o.Label, Value: o.Value})
 	}
 	transportType, err := ui.RunMenu(tui.MenuConfig{
-		Title:   "Transport Type",
-		Options: transportMenu,
+		Title:       "Transport Type",
+		Description: "How the data travels in DNS. Clients need the same one. If unsure, choose VayDNS.",
+		Options:     transportMenu,
 	})
 	if err != nil {
 		return nil, err
@@ -83,8 +84,9 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 	}
 
 	backendTag, err := ui.RunMenu(tui.MenuConfig{
-		Title:   "Backend",
-		Options: backendOptions,
+		Title:       "Backend",
+		Description: "Where the tunnel's traffic goes. If unsure, choose socks, the built-in proxy.",
+		Options:     backendOptions,
 	})
 	if err != nil {
 		return nil, err
@@ -114,7 +116,7 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 	}
 	if tag == "" {
 		var ok bool
-		tag, ok, err = promptUntilValid("Tunnel Tag", "", router.GenerateUniqueTunnelTag(cfg.Tunnels), checkTag)
+		tag, ok, err = promptUntilValid("Tunnel Tag", "A short name for this tunnel", router.GenerateUniqueTunnelTag(cfg.Tunnels), checkTag)
 		if err != nil || !ok {
 			return nil, err
 		}
@@ -124,7 +126,7 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 	tag = router.NormalizeTag(tag)
 
 	// Get domain
-	domain, ok, err := promptUntilValid("Domain", "e.g., t1.example.com", "", func(v string) error {
+	domain, ok, err := promptUntilValid("Domain", "The one whose NS record points to this server, such as t1.example.com", "", func(v string) error {
 		if v = config.NormalizeDomain(v); v == "" {
 			return errors.New("domain is required")
 		}
@@ -141,7 +143,7 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 	// Get MTU for DNSTT/VayDNS
 	mtu := config.DefaultMTU
 	if config.TransportType(transportType) == config.TransportDNSTT || config.TransportType(transportType) == config.TransportVayDNS {
-		mtuStr, ok, err := promptUntilValid("MTU", "DNS packet MTU (512-1400)", strconv.Itoa(config.DefaultMTU), intBetween("MTU", 512, 1400))
+		mtuStr, ok, err := promptUntilValid("MTU", "Largest DNS answer in bytes (512-1400). The default suits most servers.", strconv.Itoa(config.DefaultMTU), intBetween("MTU", 512, 1400))
 		if err != nil || !ok {
 			return nil, err
 		}

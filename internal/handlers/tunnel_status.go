@@ -9,6 +9,7 @@ import (
 	"github.com/net2share/dnstm/internal/keys"
 	"github.com/net2share/dnstm/internal/reversesvc"
 	"github.com/net2share/dnstm/internal/router"
+	"github.com/net2share/dnstm/internal/ui"
 )
 
 func init() {
@@ -130,7 +131,7 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 					backendSection.Rows = append(backendSection.Rows,
 						actions.InfoRow{Key: "Auth", Value: "Enabled"},
 						actions.InfoRow{Key: "User", Value: backend.Socks.User},
-						actions.InfoRow{Key: "Password", Value: hiddenPassword(backend.Tag)},
+						actions.InfoRow{Key: "Password", Value: ui.MenuText(hiddenPassword(backend.Tag))},
 					)
 				} else {
 					backendSection.Rows = append(backendSection.Rows,
@@ -198,5 +199,5 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 // hiddenPassword stands in for a backend's password in tunnel status, whose
 // output is shared more readily; backend status and tunnel share show it.
 func hiddenPassword(backendTag string) string {
-	return "hidden (dnstm backend status -t " + backendTag + ")"
+	return fmt.Sprintf("hidden ('dnstm backend status -t %s')", backendTag)
 }

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/net2share/dnstm/internal/actions"
+	"github.com/net2share/dnstm/internal/ui"
 	"github.com/net2share/go-corelib/tui"
 )
 
@@ -25,6 +26,12 @@ func TestProgressNamesMenu(t *testing.T) {
 	}
 	if out.lines[0].msg != text {
 		t.Errorf("for the terminal: %q", out.lines[0].msg)
+	}
+}
+
+func TestHiddenPasswordNamesMenu(t *testing.T) {
+	if got := ui.MenuText(hiddenPassword("socks")); got != "hidden (Backends → socks → Status)" {
+		t.Errorf("menu: %q", got)
 	}
 }
 

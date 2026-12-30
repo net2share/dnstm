@@ -21,7 +21,7 @@ const lockHeldEnv = "DNSTM_LOCK_HELD"
 func LockHeldEnv() string { return lockHeldEnv + "=1" }
 
 // ErrBusy means another dnstm command holds the lock.
-var ErrBusy = errors.New("another dnstm command is changing this server; try again when it has finished")
+var ErrBusy = errors.New("another dnstm command is changing this server; try again when it has finished. It may also be a dnstm menu that waits for an answer")
 
 // Lock takes the lock that keeps two dnstm commands from changing the
 // server at once: their changes, made from the configuration each read,

@@ -319,3 +319,12 @@ func TestMenuDomainLimits(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// The first questions help somebody who has never set up a tunnel.
+func TestMenuExplainsFirstQuestions(t *testing.T) {
+	uitest.Answer(t, choose("Transport Type", "VayDNS").Shows("If unsure, choose VayDNS"), choose("Backend", "socks").Shows("If unsure, choose socks"),
+		enter("Tunnel Tag", "new").Shows("short name"), enter("Domain", "n.example.com").Shows("NS record"), cancel("MTU").Shows("default suits"))
+	if _, err := askTunnel(&actions.Context{Values: map[string]any{}}, menuConfig()); err != nil {
+		t.Error(err)
+	}
+}

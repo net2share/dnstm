@@ -42,7 +42,8 @@ func showServiceLogs(ctx *actions.Context, title string, services ...string) err
 	if lines == 0 {
 		lines = 50 // default
 	}
-	logs, err := serviceLogs(lines, services...)
+	hostname := !ctx.IsInteractive // on a phone, it would fill much of each line
+	logs, err := serviceLogs(lines, hostname, services...)
 	if err != nil {
 		return fmt.Errorf("failed to get logs: %w", err)
 	}
