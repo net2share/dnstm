@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 162" role="img" aria-labelledby="d">
+<title id="d">Reverse tunnel: a program on the server that needs a way out uses a SOCKS5 proxy on the same server. The proxy sends the traffic through vaydns-server and a DNS resolver to vaydns-client on another server, the way out, which connects to the internet. The way out opens the tunnel.</title>
+<style>text{font:16px -apple-system,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif;text-anchor:middle;fill:#1F2328}.m{font:15.5px ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace}.s{font-size:14px;fill:#59636E}rect,path{fill:none;stroke:#1F2328;stroke-width:1.3}.n{stroke:#59636E;stroke-width:1}.h{stroke:#AFB8C1;stroke-width:1.2}.t{stroke:#FF4A1C;stroke-width:3}</style>
+<path class="n" d="M1 44v-8H383v8"/><text class="s" x="192" y="25">server that needs a way out</text>
+<path class="n" d="M638 44v-8H772v8"/><text class="s" x="705" y="25">the way out</text>
+<path class="h" d="M414 50L420 44M414 59L429 44M414 68L438 44M414 77L438 53M414 86L438 62M414 95L438 71M414 104L438 80M414 113L438 89M414 122L438 98M414 131L438 107M420 134L438 116M429 134L438 125"/>
+<path d="M81 91H103M219 91H241M772 91H794"/>
+<rect x="1" y="62" width="80" height="58"/><text x="41" y="96">program</text>
+<rect x="103" y="62" width="116" height="58"/><text x="161" y="87">SOCKS5 proxy</text><text class="s" x="161" y="107">127.0.0.1:1080</text>
+<rect x="241" y="62" width="142" height="58"/><text class="m" x="312" y="96">vaydns-server</text>
+<rect x="470" y="62" width="116" height="58"/><text x="528" y="87">DNS resolver</text>
+<rect x="638" y="62" width="134" height="58"/><text class="m" x="705" y="96">vaydns-client</text>
+<rect x="794" y="62" width="85" height="58"/><text x="836.5" y="96">internet</text>
+<path class="t" d="M383.7 103H470M586 103H637.3"/>
+<path class="t" d="M470 103H586" stroke-dasharray="3 5"/>
+<text class="s" x="705" y="154">opens the tunnel</text>
+<text class="s" x="426" y="154">restricted network</text>
+</svg>

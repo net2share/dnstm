@@ -33,49 +33,19 @@ A CLI tool to deploy and manage DNS tunnel servers on Linux. Run single tunnels 
 
 ## System Overview
 
-```mermaid
-flowchart TB
-    subgraph Client
-        C[DNS Client]
-    end
+In single mode, one tunnel is active:
 
-    subgraph "DNS Resolver"
-        R[Public DNS<br/>1.1.1.1 / 8.8.8.8]
-    end
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/single-mode-dark.svg">
+  <img src="docs/images/single-mode-light.svg" alt="Single mode: DNS resolvers send the queries to port 53 of your server, where the active tunnel listens. It hands the traffic to its backend, which connects to the internet.">
+</picture>
 
-    subgraph Server["dnstm Server"]
-        subgraph SingleMode["Single-Tunnel Mode"]
-            T1[Active Transport<br/>:53]
-        end
+In multi mode, several tunnels run at once behind a DNS router:
 
-        subgraph MultiMode["Multi-Tunnel Mode"]
-            DR[DNS Router<br/>:53]
-            T2[Transport 1<br/>:5310]
-            T3[Transport 2<br/>:5311]
-            T4[Transport N<br/>:531N]
-        end
-
-        subgraph Backends["Backends"]
-            SSH[SSH Server<br/>:22]
-            SOCKS[Built-in<br/>SOCKS5]
-            SS[Shadowsocks]
-            CUSTOM[Custom]
-        end
-    end
-
-    C -->|DNS Queries| R
-    R -->|DNS :53| T1
-    R -->|DNS :53| DR
-
-    DR --> T2
-    DR --> T3
-    DR --> T4
-
-    T1 --> Backends
-    T2 --> Backends
-    T3 --> Backends
-    T4 --> Backends
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/multi-mode-dark.svg">
+  <img src="docs/images/multi-mode-light.svg" alt="Multi mode: DNS resolvers send the queries to port 53 of your server, where the DNS router listens. It passes each query on to the tunnel of that domain. The tunnels listen on 127.0.0.1, from port 5310 on, and hand the traffic to their backends, which connect to the internet.">
+</picture>
 
 ## Quick Start
 
