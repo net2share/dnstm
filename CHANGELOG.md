@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.9.2](https://github.com/net2share/dnstm/compare/v0.9.1...v0.9.2) (2026-12-31)
+
+
+### Features
+
+* suggest an SSH key for root when a tunnel to SSH is added ([#223](https://github.com/net2share/dnstm/issues/223)) ([105c0fe](https://github.com/net2share/dnstm/commit/105c0fe22544646f7a72bd21b7f9c31f4714d942))
+
+
+### Bug Fixes
+
+* say when a reverse tunnel helps, and when a direct one is better ([#225](https://github.com/net2share/dnstm/issues/225)) ([038d71c](https://github.com/net2share/dnstm/commit/038d71c46b202c700f8f3c2fce35923e4228cabb))
+* start on the recommended backend, and offer no Remove for that of a reverse tunnel ([#217](https://github.com/net2share/dnstm/issues/217)) ([1b05186](https://github.com/net2share/dnstm/commit/1b05186a308a109f68aef75a624ea79aa9d4eaa7))
+* use go-corelib v0.1.21 ([#227](https://github.com/net2share/dnstm/issues/227)) ([d1f21cb](https://github.com/net2share/dnstm/commit/d1f21cba7eb3d4e2b4f5484dab4135d4146cd819))
+* warn on the command line when the login of the SOCKS proxy is turned off ([#222](https://github.com/net2share/dnstm/issues/222)) ([ca6ac0c](https://github.com/net2share/dnstm/commit/ca6ac0c6910d092ad87953d46cab493b11ea0c6b))
+
 ## [0.9.1](https://github.com/net2share/dnstm/compare/v0.9.0...v0.9.1) (2026-12-30)
 
 
