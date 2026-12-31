@@ -79,3 +79,45 @@ func TestNewLoginNote(t *testing.T) {
 		}
 	}
 }
+
+// The command line says who gets in without the login of the built-in proxy.
+// The menu has said it before, in its question.
+func TestLoginOffWarning(t *testing.T) {
+	defer func(f func(*config.Config) error) { saveConfig = f }(saveConfig)
+	saveConfig = func(*config.Config) error { return nil }
+	t.Setenv("PATH", t.TempDir()) // no systemctl: the proxy does not run
+
+	const everyone = "warning: Everyone who can use a tunnel to this backend now gets in without a user and password."
+	const domain = " With Slipstream, knowing the domain is enough."
+	for name, tt := range map[string]struct {
+		menu      bool
+		backend   string
+		transport config.TransportType
+		want      string
+	}{
+		"command":                    {false, config.BuiltinSocksTag, config.TransportVayDNS, everyone},
+		"command, Slipstream":        {false, config.BuiltinSocksTag, config.TransportSlipstream, everyone + domain},
+		"command, Slipstream to own": {false, "own", config.TransportSlipstream, everyone},
+		"menu, Slipstream":           {true, config.BuiltinSocksTag, config.TransportSlipstream, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := &config.Config{
+				Backends: []config.BackendConfig{{Tag: config.BuiltinSocksTag, Type: config.BackendSOCKS, Address: "127.0.0.1:1"}},
+				Tunnels:  []config.TunnelConfig{{Tag: "a", Backend: tt.backend, Transport: tt.transport}},
+			}
+			out := &recorder{}
+			if err := applyLogin(&actions.Context{Output: out, IsInteractive: tt.menu}, cfg, &cfg.Backends[0]); err != nil {
+				t.Fatal(err)
+			}
+			got := ""
+			for _, c := range out.calls {
+				if strings.HasPrefix(c, "warning: ") {
+					got += c
+				}
+			}
+			if got != tt.want {
+				t.Errorf("got  %q\nwant %q", got, tt.want)
+			}
+		})
+	}
+}
