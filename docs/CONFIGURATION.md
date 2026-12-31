@@ -100,13 +100,15 @@ Forward traffic to a SOCKS5 proxy. The built-in `socks` backend is served by dns
 }
 ```
 
-Without `socks`, the proxy needs no authentication; it still listens only on loopback. A config loaded without a `socks` backend keeps the server's current one, credentials included.
+Without `socks`, the proxy needs no authentication. It listens only on loopback, but everyone who can use a tunnel to it then gets to the internet through your server. With a Slipstream tunnel, knowing its domain is enough. A config loaded without a `socks` backend keeps the server's current one, credentials included.
 
 Authentication can also be configured via CLI: `dnstm backend auth -t socks --user myuser --password mypass`, or turned off with `--disable`. User and password are at most 255 bytes each. The config file is readable only by root and the `dnstm` group (mode 0640), since it holds these credentials.
 
 ### SSH Backend
 
-Forward traffic to an SSH server.
+Forward traffic to an SSH server. Create its users with `sudo dnstm ssh-users`, see [SSH Users](CLI.md#ssh-users). Unlike clients of the SOCKS5 proxy, they can connect to everything that the server can reach, also to services on its `127.0.0.1` and in its private network.
+
+If root can log in to this server with a password, an SSH key is safer. Once root can log in with one, set `PermitRootLogin` to `prohibit-password` in sshd's configuration, and reload sshd.
 
 ```json
 {
@@ -236,7 +238,7 @@ It needs a VayDNS tunnel without `dnstt_compat` and `clientid_size`, and each re
 
 ### Slipstream
 
-High-performance DNS tunnel with TLS encryption.
+DNS tunnel with TLS encryption.
 
 ```json
 {
@@ -278,7 +280,7 @@ The domain can have at most 101 characters: with a longer one, `dnstt-client` do
 
 ### VayDNS
 
-Next-generation DNS tunnel using Curve25519 keys with KCP transport.
+Our own fork of DNSTT, suggested for new tunnels. It uses Curve25519 keys.
 
 ```json
 {
@@ -305,7 +307,7 @@ Next-generation DNS tunnel using Curve25519 keys with KCP transport.
 | `private_key`     | string | (auto-generated)                     | Path to Curve25519 private key                                                                               |
 | `idle_timeout`    | string | `10s` (native) / `2m` (dnstt-compat) | Connection idle timeout                                                                                      |
 | `keep_alive`      | string | `2s` (native) / `10s` (dnstt-compat) | Keepalive interval (must be < idle_timeout)                                                                  |
-| `fallback`        | string | (empty)                              | UDP endpoint for non-DNS packets                                                                             |
+| `fallback`        | string | (empty)                              | UDP endpoint for non-DNS packets. Only in single mode: in multi mode, the DNS router drops them                                                                             |
 | `dnstt_compat`    | bool   | false                                | Deprecated, see below: dnstt-compatible wire format (8-byte client IDs)                                       |
 | `clientid_size`   | int    | (empty)                              | Deprecated, see below: client ID size in bytes that every client must use. Empty or 2: clients can use 2 or 4. The longest depends on the domain (not allowed with dnstt_compat, which uses 8) |
 | `queue_size`      | int    | 512                                  | Packet queue size (min 32; above 131071, set kcp_window_size too)                                            |

@@ -111,7 +111,7 @@ dnstm tunnel add -t my-tunnel \
 | `--clientid-size`   | VayDNS: client ID size in bytes (default: 2 or 4; see below); [deprecated](CONFIGURATION.md#deprecated-vaydns-settings) |
 | `--idle-timeout`    | VayDNS: idle timeout duration (default: 10s, 2m with dnstt-compat) |
 | `--keepalive`       | VayDNS: keepalive interval (default: 2s, 10s with dnstt-compat)    |
-| `--fallback`        | VayDNS: UDP fallback endpoint for non-DNS packets                  |
+| `--fallback`        | VayDNS: UDP fallback endpoint for non-DNS packets. Only in single mode: in multi mode, the DNS router drops them |
 | `--queue-size`      | VayDNS: packet queue size (min 32, default: 512)                   |
 | `--kcp-window-size` | VayDNS: KCP window size (max 65535, default: queue_size/2)         |
 | `--queue-overflow`  | VayDNS: queue overflow strategy (`drop` or `block`)                |
@@ -133,6 +133,8 @@ In the menu, Tunnels → Add asks for the VayDNS settings, except the deprecated
 ### Tunnel Share Flags
 
 Generate a `dnst://` URL containing all connection info needed by the client (dnstc), as defined by the [dnst:// URL specification](https://github.com/net2share/dnst-url-spec) v1.1. By default it prints the base64-JSON form, which keeps the domain and settings out of plain sight; `--readable` prints the human-readable form (`dnst://<domain>/<transport>/<backend>?<params>#<tag>`). The menu shows both.
+
+Anyone who has the URL can use the tunnel, and it contains the password or key, in the base64 form too. Send it only to people who may use the tunnel.
 
 ```bash
 # Share a SOCKS/Shadowsocks tunnel
@@ -158,7 +160,7 @@ dnstm tunnel share -t slip-socks --readable
 | `--password`  | SSH password (required if no key, SSH backend)    |
 | `--password-stdin` | Read the SSH password from standard input    |
 | `--key`       | Path to SSH private key (alternative to password) |
-| `--no-cert`   | Skip embedding TLS certificate (Slipstream)       |
+| `--no-cert`   | Skip embedding TLS certificate (Slipstream). The client then cannot check that it talks to your server |
 | `--readable`  | Print the human-readable form                     |
 
 For an SSH backend, share first logs in to the SSH server with the credentials given, so a URL with wrong ones is never made. Given both `--password` and `--key`, it checks them together, as for a server that wants both (`AuthenticationMethods publickey,password`), and each on its own otherwise.
@@ -167,7 +169,7 @@ The generated URL encodes transport config (domain, cert/pubkey), backend config
 
 ### Passwords
 
-Other users of the server can see a password given with `--password` in the process list, and the shell saves it in its history. `--password-stdin` reads it from standard input instead, as one line:
+Other users of the server can see a password given with `--password` in the process list, the shell saves it in its history, and `sudo` writes it to the system's log. `--password-stdin` reads it from standard input instead, as one line:
 
 ```bash
 dnstm backend auth -t socks -u me --password-stdin < password.txt
@@ -221,7 +223,7 @@ dnstm backend add [flags]                  # Add new backend
 dnstm backend remove -t <tag> --force      # Remove backend (not built-in, not in use)
 dnstm backend status -t <tag>              # Show backend status
 dnstm backend auth -t socks -u <user> -p <password>  # Set SOCKS5 credentials
-dnstm backend auth -t socks --disable      # Turn SOCKS5 authentication off
+dnstm backend auth -t socks --disable      # Turn SOCKS5 authentication off: everyone who can use a tunnel to it gets in
 ```
 
 ### Backend Add Flags
@@ -346,12 +348,14 @@ Like a mode switch, a tunnel switch is restored to the previous state if it fail
 
 ## SSH Users
 
-Manage SSH tunnel users. Available from the interactive menu (hidden from CLI help).
+Create and manage the users for tunnels with the SSH backend. They can only open tunnels, and have no shell. But they can connect to everything that the server can reach, also to services on its `127.0.0.1` and in its private network. Available from the interactive menu (hidden from CLI help).
 
 ```bash
 sudo dnstm                 # Main menu → SSH Users
 sudo dnstm ssh-users       # Direct access (hidden from --help)
 ```
+
+This opens [sshtun-user](https://github.com/net2share/sshtun-user#readme), which dnstm installs. The first time, choose "Configure sshd hardening". It is for all SSH logins of the server, also yours, so keep your session open until a new login works. For scripts, run `sudo sshtun-user configure` once, and then `sudo sshtun-user create NAME --pubkey KEY`. It needs OpenSSH 8.2 or newer.
 
 ## Update Command
 

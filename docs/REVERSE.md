@@ -16,7 +16,7 @@ It is the opposite of an ordinary tunnel, where clients go out through the serve
 
 ## Setup
 
-You need a domain whose NS record points to the server that needs a way out, as for any tunnel (see [DNS Setup](../README.md#dns-setup)). Choose a short, neutral name: some networks block names that hint at a tunnel or a VPN. A short one also leaves more room for data in each query.
+You need a domain whose NS record points to the server that needs a way out, as for any tunnel (see [DNS Setup](../README.md#dns-setup)). Choose a short, neutral name: some networks block names that hint at a tunnel or a VPN. A short one also leaves more room for data in each query. Give the server's name no AAAA record.
 
 Install dnstm on both servers first (`dnstm install`). If the server that needs a way out cannot download it, install it on the other one first, and copy the programs from there. Both need the same type of processor:
 
@@ -197,6 +197,6 @@ If the way out reports "no answer from the other server", check:
 1. The other server: does `dnstm reverse status` there show its services as running? In single mode, is this tunnel the active one?
 2. The DNS records. `dig +trace NS r.example.com` must show a line like `r.example.com. 300 IN NS ns.example.com.`, and `dig A ns.example.com` the address of that server. A plain `dig NS r.example.com` shows nothing, even when all is right.
 3. The other server's firewall, and that of its provider: UDP port 53 must be open, and TCP port 53 should be.
-4. The resolver: try another one with `--resolver`.
+4. The resolver: try another one with `--resolver`. Some resolvers drop long names: then set `max_qname_len` of the exit to 101 or less on the way out, see [Exits](CONFIGURATION.md#exits).
 
 The logs never name the sites that programs connect to.

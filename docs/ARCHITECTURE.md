@@ -8,9 +8,9 @@ dnstm manages DNS tunnel services on Linux servers. It supports three transport 
 
 | Transport    | Description                                                |
 | ------------ | ---------------------------------------------------------- |
-| `slipstream` | High-performance DNS tunnel with TLS encryption            |
+| `slipstream` | DNS tunnel with TLS encryption                             |
 | `dnstt`      | Classic DNS tunnel with Curve25519 encryption              |
-| `vaydns`     | Next-gen DNS tunnel with Curve25519 keys and KCP transport |
+| `vaydns`     | Our own fork of DNSTT, suggested for new tunnels           |
 
 Transports forward traffic to backends:
 
@@ -38,7 +38,7 @@ Transports forward traffic to backends:
 
 ### Multi-Tunnel Mode
 
-> **Note:** Multi-mode overhead is typically minimal. Performance varies by transport and connection method. See [Benchmarks](BENCHMARKS-v0.5.0.md) for details.
+Each query goes through the router first.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/multi-mode-dark.svg">
