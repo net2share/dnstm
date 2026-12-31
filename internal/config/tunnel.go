@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"fmt"
 	"path/filepath"
 )
@@ -136,6 +137,30 @@ func (v *VayDNSConfig) Deprecated() []string {
 		out = append(out, "The client ID size (clientid_size) is deprecated, and VayDNS 0.5 will ignore it. Keep it as long as clients set it.")
 	}
 	return out
+}
+
+// minGoodKCPWindow is the smallest KCP window with which vaydns-server v0.4.1
+// and later keep fast downloads fast.
+const minGoodKCPWindow = 128
+
+// SmallWindow returns a warning if the KCP window is so small that it slows
+// downloads down, or "". VayDNS v0.4.0 recommended 64 packets.
+func (v *VayDNSConfig) SmallWindow() string {
+	if v == nil {
+		return ""
+	}
+	fromQueue := cmp.Or(v.QueueSize, DefaultVayDNSQueueSize) / 2 // vaydns-server's default
+	window := cmp.Or(v.KCPWindowSize, fromQueue)
+	if window >= minGoodKCPWindow {
+		return ""
+	}
+	settings := "kcp_window_size"
+	if v.KCPWindowSize == 0 {
+		settings = "queue_size"
+	} else if fromQueue < minGoodKCPWindow {
+		settings = "queue_size and kcp_window_size"
+	}
+	return fmt.Sprintf("The KCP window of %d packets makes fast downloads much slower with vaydns-server v0.4.1 or later. Remove %s from the config (config export, config load)", window, settings)
 }
 
 // IsEnabled returns true if the tunnel is enabled.

@@ -310,13 +310,19 @@ Our own DNS tunnel, suggested for new tunnels. It uses Curve25519 keys.
 | `fallback`        | string | (empty)                              | UDP endpoint for non-DNS packets. Only in single mode: in multi mode, the DNS router drops them                                                                             |
 | `dnstt_compat`    | bool   | false                                | Deprecated, see below: dnstt-compatible wire format (8-byte client IDs)                                       |
 | `clientid_size`   | int    | (empty)                              | Deprecated, see below: client ID size in bytes that every client must use. Empty or 2: clients can use 2 or 4. The longest depends on the domain (not allowed with dnstt_compat, which uses 8) |
-| `queue_size`      | int    | 512                                  | Packet queue size (min 32; above 131071, set kcp_window_size too)                                            |
-| `kcp_window_size` | int    | 0                                    | KCP window size (0 = queue_size/2, must be ≤ queue_size and at most 65535)                                   |
+| `queue_size`      | int    | 512                                  | Packet queue size (min 32; below 256, fast downloads get much slower; above 131071, set kcp_window_size too) |
+| `kcp_window_size` | int    | 0                                    | KCP window size (0 = queue_size/2, must be ≤ queue_size and at most 65535). See [KCP Window](#kcp-window)     |
 | `queue_overflow`  | string | `drop`                               | Queue overflow strategy: `drop` or `block`                                                                   |
 | `log_level`       | string | `info`                               | Server log level: `debug`, `info`, `warning`, `error`                                                        |
 | `record_type`     | string | `txt`                                | DNS record type that share links give to clients: `txt`, `cname`, `a`, `aaaa`, `mx`, `ns`, `srv` (must be `txt` when dnstt_compat is enabled). With `a`, the server answers only this one, otherwise all. With `cname`, `mx`, `ns` and `srv`, the domain can have at most 118 characters |
 
 **Note:** VayDNS does not support the `shadowsocks` backend type.
+
+#### KCP Window
+
+`kcp_window_size` limits how many packets of a download can wait at the server in front of new data. Keep the default, half of `queue_size` and so 256. VayDNS v0.4.0 recommended 64 for websites that load slowly beside a download. If you have set 64 or 128 for that, remove it: with vaydns-server v0.4.1 or later, it no longer helps if there are few queries per second, and on a fast path, 64 halves the speed of downloads and 128 makes them 9 to 16 % slower. See [Websites load slowly beside a download](https://github.com/net2share/vaydns/blob/main/docs/tuning.md#websites-load-slowly-beside-a-download) of VayDNS.
+
+`tunnel add`, `config load` and `config validate` name the tunnels with a smaller window, and so does `dnstm update` when it installs a new vaydns-server. To change one, use `config export`, remove `kcp_window_size` from its `vaydns` block, and also a `queue_size` below 256, and load the config with `config load`. The clients need no change.
 
 #### Deprecated VayDNS Settings
 

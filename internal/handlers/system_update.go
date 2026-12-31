@@ -187,6 +187,9 @@ func HandleUpdate(ctx *actions.Context) error {
 	restarted, err := updater.RestartRunning(restart, statusFn)
 	errs = append(errs, err, checkRestarted(restarted))
 	release()
+	if !selfUpdated && !selfOnly { // otherwise the new version did it
+		warnAfterUpdate(ctx, report.BinaryUpdates)
+	}
 
 	if err := errors.Join(errs...); err != nil {
 		if checkFailed {
@@ -228,6 +231,17 @@ func HandleUpdate(ctx *actions.Context) error {
 		ctx.Output.EndProgress()
 	}
 	return nil
+}
+
+// warnAfterUpdate names the tunnels with a setting that suits a new
+// vaydns-server less than the one before.
+func warnAfterUpdate(ctx *actions.Context, updates []updater.BinaryUpdate) {
+	if !slices.ContainsFunc(updates, func(u updater.BinaryUpdate) bool { return u.Binary == binary.BinaryVayDNSServer }) {
+		return
+	}
+	if cfg, err := config.Load(); err == nil {
+		warnSmallWindows(ctx, cfg)
+	}
 }
 
 // statusTo returns a func that reports the steps of a download or restart.

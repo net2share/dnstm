@@ -1,6 +1,7 @@
 package config
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -84,6 +85,30 @@ func TestVayDNSConfigDeprecated(t *testing.T) {
 	} {
 		got := tt.v.Deprecated()
 		if tt.want == "" && len(got) != 0 || tt.want != "" && (len(got) != 1 || !strings.Contains(got[0], "("+tt.want+")")) {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+// A small window can come from its own setting or from the queue. The settings
+// to remove are named: without them, the window is the default again.
+func TestVayDNSConfigSmallWindow(t *testing.T) {
+	for name, tt := range map[string]struct {
+		v    *VayDNSConfig
+		want string
+	}{
+		"nil":                      {nil, ""},
+		"default":                  {&VayDNSConfig{}, ""},
+		"default queue":            {&VayDNSConfig{QueueSize: 512}, ""},
+		"128":                      {&VayDNSConfig{QueueSize: 512, KCPWindowSize: 128}, ""},
+		"127":                      {&VayDNSConfig{QueueSize: 512, KCPWindowSize: 127}, "127 packets makes.* Remove kcp_window_size from"},
+		"64":                       {&VayDNSConfig{KCPWindowSize: 64}, "64 packets makes.* Remove kcp_window_size from"},
+		"queue 256":                {&VayDNSConfig{QueueSize: 256}, ""},
+		"queue 100":                {&VayDNSConfig{QueueSize: 100}, "50 packets makes.* Remove queue_size from"},
+		"small queue, good window": {&VayDNSConfig{QueueSize: 200, KCPWindowSize: 200}, ""},
+		"both small":               {&VayDNSConfig{QueueSize: 100, KCPWindowSize: 64}, "64 packets makes.* Remove queue_size and kcp_window_size from"},
+	} {
+		if got := tt.v.SmallWindow(); tt.want == "" && got != "" || !regexp.MustCompile(tt.want).MatchString(got) {
 			t.Errorf("%s: %q", name, got)
 		}
 	}

@@ -403,7 +403,7 @@ func init() {
 				Name:        "queue-size",
 				Label:       "VayDNS queue size",
 				Type:        InputTypeNumber,
-				Description: "VayDNS: packet queue size (default 512). Must be at least 32; above 131071, set --kcp-window-size too",
+				Description: "VayDNS: packet queue size (default 512). Must be at least 32; below 256, fast downloads get much slower; above 131071, set --kcp-window-size too",
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.IsInteractive && config.TransportType(ctx.GetString("transport")) == config.TransportVayDNS
 				},
@@ -412,7 +412,7 @@ func init() {
 				Name:        "kcp-window-size",
 				Label:       "VayDNS KCP window size",
 				Type:        InputTypeNumber,
-				Description: "VayDNS: KCP send/receive window in packets (default: queue-size/2). Must be <= queue-size and at most 65535",
+				Description: "VayDNS: KCP send/receive window in packets (default: queue-size/2). Must be <= queue-size and at most 65535. Below 128, fast downloads get much slower",
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.IsInteractive && config.TransportType(ctx.GetString("transport")) == config.TransportVayDNS
 				},

@@ -177,7 +177,7 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 		}
 
 		// queue-size
-		qsStr, ok, err := promptUntilValid("Queue Size", "Packet queue size for transport (32-65535)", "512", intBetween("Queue size", 32, 65535))
+		qsStr, ok, err := promptUntilValid("Queue Size", "Packet queue size for transport (32-65535). Below 256, fast downloads get much slower", "512", intBetween("Queue size", 32, 65535))
 		if err != nil || !ok {
 			return nil, err
 		}
@@ -718,6 +718,10 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 			rt = "txt"
 		}
 		ctx.Output.Status(fmt.Sprintf("Record Type: %s", rt))
+		if w := v.SmallWindow(); w != "" {
+			ctx.Output.Println()
+			ctx.Output.Warning(w)
+		}
 	}
 
 	if note := rootKeyNote(backend); note != "" {
@@ -864,7 +868,7 @@ func promptVayDNSAdvanced(queueSize int) (adv vaydnsAdvanced, ok bool, err error
 	adv.fallback = strings.TrimSpace(adv.fallback)
 
 	window, ok, err := promptUntilValid("KCP Window Size",
-		fmt.Sprintf("Send and receive window in packets (1-%d); leave empty for half the queue size", queueSize), "",
+		fmt.Sprintf("Send and receive window in packets (1-%d); leave empty for half the queue size. Below 128, fast downloads get much slower", queueSize), "",
 		func(v string) error {
 			if v == "" {
 				return nil
