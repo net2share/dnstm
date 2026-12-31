@@ -60,7 +60,7 @@ t.example.com.   IN  NS  ns.example.com.
 
 Add no AAAA record for `ns`: by default, dnstm answers over IPv4 only, and queries over IPv6 would be lost. See [DNS zone](https://github.com/net2share/vaydns/blob/main/docs/dns-setup.md#dns-zone) of VayDNS for more about these records. If your hosting provider has a firewall of its own, open port 53 there for UDP and TCP.
 
-Choose a short, neutral name for the tunnel, like `t` here: some networks block names that hint at a tunnel or a VPN.
+Choose a short, neutral name for the tunnel, like `t` here: some networks block names that hint at a tunnel or a VPN. Others let only short names through. There, only VayDNS can work, with a domain of at most 14 characters in all, such as `t.example.com`, see [Short names](docs/CLI.md#short-names).
 
 ### Concepts
 

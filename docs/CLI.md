@@ -104,7 +104,7 @@ dnstm tunnel add -t my-tunnel \
 | `--tag`, `-t`       | Tunnel tag (auto-generated if omitted; see [Tags](CONFIGURATION.md#tags)) |
 | `--transport`       | Transport type: `slipstream`, `dnstt`, or `vaydns`                 |
 | `--backend`, `-b`   | Backend tag to forward traffic to                                  |
-| `--domain`, `-d`    | Domain name                                                        |
+| `--domain`, `-d`    | Domain whose NS record points to this server; for networks with a limit, see [Short Names](#short-names) |
 | `--port`, `-p`      | Local port the tunnel listens on in multi mode (assigned if omitted) |
 | `--mtu`             | DNSTT and VayDNS: MTU (512-1400, default: 1232; at least 730 with `--record-type a`) |
 | `--dnstt-compat`    | VayDNS: dnstt-compatible wire format; [deprecated](CONFIGURATION.md#deprecated-vaydns-settings) |
@@ -122,13 +122,17 @@ An option of another transport, such as `--queue-size` with `--transport dnstt`,
 
 The longest client ID depends on the domain, since both share a DNS name: 120 bytes for `t.example.com`, less for a longer domain. dnstm refuses one that no client can use. The same goes for a KCP window over 65535, also when it comes from the default of half the queue.
 
-Without `--clientid-size`, clients can use 2 or 4 bytes, and need no `-clientid-size`: vaydns-client uses 4 if that fits the domain, and before v0.3.0 always 2. The same goes for `--clientid-size 2`. With another size, every client needs the same `-clientid-size`. For a tunnel with hundreds of clients, `--clientid-size 4` is better: two clients with the same ID interrupt each other, which happens now and then with 2 bytes.
+Without `--clientid-size`, clients can use 2 or 4 bytes, and need no `-clientid-size`: vaydns-client uses 4, or 2 if a query has little room for data, and before v0.3.0 always 2. The same goes for `--clientid-size 2`. With another size, every client needs the same `-clientid-size`. For a tunnel with hundreds of clients, `--clientid-size 4` is better: two clients with the same ID interrupt each other, which happens now and then with 2 bytes.
 
 With vaydns-client's default `-max-qname-len` of 101, only about 27 bytes fit, and the domain can have up to 51 characters with 4 bytes and 54 with 2. Clients of a longer one need a higher `-max-qname-len`, and many resolvers drop such long names.
 
 With DNSTT, the domain can have at most 101 characters, since `dnstt-client` does not start with a longer one. The menu refuses that, and `tunnel add` warns.
 
 In the menu, Tunnels → Add asks for the VayDNS settings, except the deprecated ones. It asks for `--fallback`, `--kcp-window-size`, `--queue-overflow` and `--log-level` only if you answer Yes to "Advanced options?" (default No); otherwise they keep vaydns-server's defaults.
+
+#### Short Names
+
+Some networks let only names of about 60 characters through. Clients of VayDNS need `-max-qname-len 61` there, and the domain can have at most 14 characters and 4 labels, or 11 characters with a client ID size of 4, which tunnels from v0.8.1 and v0.8.2 have. It does not work with `--dnstt-compat`. Downloads work, but uploads are very slow. See [Resolvers that take only short names](https://github.com/net2share/vaydns/blob/main/docs/resolvers.md#resolvers-that-take-only-short-names) of VayDNS.
 
 ### Tunnel Share Flags
 
