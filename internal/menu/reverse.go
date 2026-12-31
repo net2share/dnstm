@@ -23,7 +23,7 @@ func runReverseMenu() error {
 		options := reverseMenu(handlers.ReverseTunnels(cfg))
 		choice, err := ui.RunMenu(tui.MenuConfig{
 			Title:       "Reverse tunnels",
-			Description: "Fast uploads from a restricted server, through another one. It might also help if that server cannot reach a DNS resolver. For downloads, use a direct tunnel. Begin on the restricted server.",
+			Description: "Fast uploads from a restricted server, through another one. This might also help if that server cannot reach any DNS resolver. For downloads, use a direct tunnel. Begin on the restricted server.",
 			Options:     options,
 			Selected:    indexOf(options, cursor),
 		})

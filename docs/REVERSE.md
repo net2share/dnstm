@@ -6,14 +6,14 @@ For downloads, a direct tunnel is better: the restricted server is then the clie
 
 | The restricted server needs | Use |
 | --------------------------- | --- |
-| Fast downloads, such as updates and images | A **direct tunnel.** Run `vaydns-client` on the restricted server, and connect to a tunnel server with free internet access, see [Client Setup](CLIENT.md#manual-setup). Uploads are slow. |
+| Fast downloads, such as updates and images | A **direct tunnel.** Run `vaydns-client` on the restricted server, and connect to a tunnel server with free internet access, see [Client Setup](CLIENT.md#manual-setup) and the command in [VayDNS SOCKS](CLIENT.md#vaydns-socks). Uploads are slow. |
 | Fast uploads, such as backups and files | A **reverse tunnel** |
-| Both | Both at the same time. Each needs a domain of its own. |
-| A connection at all, because it cannot reach any DNS resolver itself | A **reverse tunnel** might help: the restricted server only has to answer the queries that arrive. Its port 53 must be reachable from the internet. |
+| Both | Both at the same time. Each needs a domain of its own, and its proxy a port of its own. |
+| A connection at all, because it cannot reach any DNS resolver itself | A **reverse tunnel** might help: the restricted server only has to answer the queries that arrive. |
 
 Two servers take part in a reverse tunnel, both with dnstm:
 
-- **The restricted server.** It runs a VayDNS tunnel and a SOCKS5 proxy for its own programs.
+- **The restricted server.** It runs a VayDNS tunnel and a SOCKS5 proxy for its own programs. Its port 53 must be reachable from the internet.
 - **The way out.** A server with free internet access. It opens the tunnel through public DNS resolvers and makes the connections. It needs no domain and no open port.
 
 It is the opposite of a direct tunnel, where clients go out through the server that runs it.
@@ -65,11 +65,11 @@ With `curl -x`, other users of the server could see the login in the process lis
 
 In the menu, both are under Reverse tunnels: "This server is restricted" and "This server is the way out".
 
-If the restricted server already has a tunnel, the two run together only in [multi mode](../README.md#multi-tunnel-mode). The menu offers the switch; on the command line, run `dnstm router mode multi`. For the way out, the mode does not matter.
+If dnstm already runs another tunnel on the restricted server, the two run together only in [multi mode](../README.md#multi-tunnel-mode). The menu offers the switch; on the command line, run `dnstm router mode multi`. For the way out, the mode does not matter.
 
 ## Using the Proxy
 
-The proxy is SOCKS5 on `127.0.0.1`, for programs on the server itself. Its port is 1080, or the next free one; `--proxy-port` sets another.
+The proxy is SOCKS5 on `127.0.0.1`, for programs on the server itself. The settings below also work with the SOCKS5 proxy of a direct tunnel, which is better for large downloads. Its port is 1080, or the next free one; `--proxy-port` sets another.
 
 It needs a login, which `reverse add` generates. `dnstm reverse status -t <tag>` shows the whole address again:
 

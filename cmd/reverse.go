@@ -17,10 +17,10 @@ var reverseServeCmd = &cobra.Command{
 	Args:   cobra.ExactArgs(1),
 	Short:  "Run a reverse tunnel",
 	Hidden: true,
-	Long: `Run the reverse tunnel of this tag from the config file. On the server that
-needs a way out: take the tunnel's streams, and serve the SOCKS5 proxy for the
-programs on it. On the way out: open the tunnel with vaydns-client, and connect
-to the destinations.`,
+	Long: `Run the reverse tunnel of this tag from the config file. On the restricted
+server: take the tunnel's streams, and serve the SOCKS5 proxy for the programs
+on it. On the way out: open the tunnel with vaydns-client, and connect to the
+destinations.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := config.Load()
 		if err != nil {
