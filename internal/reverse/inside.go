@@ -14,8 +14,9 @@ import (
 
 const (
 	// noStream is how long a connection waits for a stream. Usually there is
-	// one; after an interruption the outside server first has to notice.
-	noStream = 20 * time.Second
+	// one; after an interruption the outside server first has to notice, or
+	// another one has to take its place.
+	noStream = 30 * time.Second
 	// DialTimeout is how long a connection may take in all: that, and the
 	// time that the outside server has for the destination.
 	DialTimeout = 60 * time.Second
@@ -23,7 +24,7 @@ const (
 
 var errNoOutside = errors.New("no server that is a way out is connected, or it is too busy")
 
-// Inside is the side that needs a way out. The outside servers' streams come
+// Inside is the restricted server's side. The outside servers' streams come
 // to its Pool.
 type Inside struct{ Pool }
 

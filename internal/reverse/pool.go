@@ -31,6 +31,13 @@ const (
 	// another server has answered the question whether it is there.
 	askAfter  = 1500 * time.Millisecond
 	goneAfter = 3 * time.Second
+	// Behind resolvers that are overloaded, all servers are slow, and each change
+	// makes the waiting requests start again. If one that was replaced answers
+	// after all, the change was for nothing: goneAfter then grows to twice the
+	// time that this answer took, up to goneAtMost. It halves again after each
+	// calmAfter in which no answer comes later than a quarter of it.
+	goneAtMost = 15 * time.Second
+	calmAfter  = time.Minute
 	// emptyAfter is how long it may have no stream: for a moment, all can be
 	// used up before the next ones have come.
 	emptyAfter = time.Second
@@ -69,6 +76,9 @@ type Pool struct {
 	left     uint64     // number of the last server that has ended
 	requests map[*request]struct{}
 	news     chan struct{} // closed when a request may get a stream
+	// tolerance is what goneAfter is now, and since when.
+	tolerance      time.Duration
+	toleranceSince time.Time
 }
 
 // server is one of the others.
@@ -80,9 +90,12 @@ type server struct {
 	// another server had answered after that. Only what was heard of it since
 	// asked counts as an answer.
 	asked, other time.Time
-	streams      map[*pooled]struct{}
-	idle         []*pooled // of these, those in stateIdle, oldest first
-	empty        time.Time // since when it has no stream
+	// late is since when another server had answered and it had not, also if
+	// that one has taken its place since then.
+	late    time.Time
+	streams map[*pooled]struct{}
+	idle    []*pooled // of these, those in stateIdle, oldest first
+	empty   time.Time // since when it has no stream
 }
 
 // pooled is a stream in a pool. The pool's lock guards its state.
@@ -232,6 +245,7 @@ func (p *Pool) add(c net.Conn, number uint64, first bool) *pooled {
 		for old := range srv.streams {
 			old.Close()
 		}
+		srv.late = time.Time{} // it was away, not slow
 	}
 	isNew := srv == nil
 	if isNew && len(p.servers) >= maxServers {
@@ -302,8 +316,32 @@ func (p *Pool) ask(srv *server) {
 	}
 }
 
+// learn sets tolerance by how late the answers come.
+func (p *Pool) learn() {
+	now := time.Now()
+	if now.Sub(p.toleranceSince) >= calmAfter {
+		p.tolerance, p.toleranceSince = p.tolerance/2, now
+	}
+	p.tolerance = max(p.tolerance, goneAfter)
+	for _, s := range p.servers {
+		took := s.heard.get().Sub(s.late)
+		if s.late.IsZero() || took < 0 {
+			continue
+		}
+		s.late = time.Time{}
+		if 2*took <= p.tolerance/2 {
+			continue
+		}
+		p.toleranceSince = now
+		if s != p.main { // it has been replaced for nothing
+			p.tolerance = min(2*took, goneAtMost)
+		}
+	}
+}
+
 // check makes another server the main one if that is gone.
 func (p *Pool) check() {
+	p.learn()
 	m := p.main
 	other := p.another()
 	if m == nil || other == nil {
@@ -321,12 +359,12 @@ func (p *Pool) check() {
 	heard := m.heard.get()
 	asked := m.asked.After(heard)
 	if asked && m.other.IsZero() && !other.heard.get().Before(m.asked) {
-		m.other = now
+		m.other, m.late = now, now
 	}
 	if len(p.requests) == 0 {
 		return
 	}
-	if !asked || m.other.IsZero() && now.Sub(m.asked) >= goneAfter {
+	if !asked || m.other.IsZero() && now.Sub(m.asked) >= p.tolerance {
 		for r := range p.requests {
 			if now.Sub(r.since) >= askAfter && now.Sub(heard) >= askAfter {
 				for _, s := range p.servers {
@@ -335,7 +373,7 @@ func (p *Pool) check() {
 				return
 			}
 		}
-	} else if !m.other.IsZero() && now.Sub(m.other) >= goneAfter {
+	} else if !m.other.IsZero() && now.Sub(m.other) >= p.tolerance {
 		p.setMain(other, "does not answer")
 	}
 }

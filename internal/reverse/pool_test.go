@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -675,5 +676,109 @@ func TestFirstStreamReplacesDeadOnes(t *testing.T) {
 		}
 		conn.Close()
 		in.check(t, "it is still the main server", "1*", "1* 2", "2")
+	})
+}
+
+// Behind overloaded resolvers, answers come late. If a main server that was
+// replaced was only slow, the next one gets more time. That goes back in quiet
+// times. A server that is gone or was away does not count.
+func TestSlowServers(t *testing.T) {
+	testInside(t, func(t *testing.T, in *insideTest) {
+		// How late a server answers a request, and the questions that come
+		// askAfter later, and how many of those it got.
+		var delay, questions [30]atomic.Int64
+		open := func(number uint64, kind byte) {
+			c := in.open(t, number, kind)
+			go func() {
+				for ask := make([]byte, 1); ; {
+					if _, err := c.Read(ask); err != nil {
+						return
+					}
+					after := time.Duration(delay[number].Load())
+					if ask[0] == askConnect {
+						readRequest(c, askConnect)
+					} else {
+						questions[number].Add(1)
+						after = max(after-askAfter, 0)
+					}
+					time.AfterFunc(after, func() { c.Write([]byte{replyYes}) })
+				}
+			}()
+		}
+		main, other := uint64(1), uint64(2)
+		// request makes one while the main server answers so much later than the
+		// other one, and returns how much later the reply comes.
+		request := func(later time.Duration) time.Duration {
+			t.Helper()
+			for range 3 {
+				open(main, helloMore)
+				open(other, helloMore)
+			}
+			delay[main].Store(int64(askAfter + later))
+			d := <-in.dialHost("a.example")
+			if d.err != nil {
+				t.Fatalf("%v later: %v", later, d.err)
+			}
+			d.Close()
+			return d.took - askAfter
+		}
+		stays := func(later time.Duration) {
+			t.Helper()
+			if took := request(later); took != later {
+				t.Errorf("reply of the main server after %v, want %v", took, later)
+			}
+			time.Sleep(2 * askAfter) // for the rest of its answers
+			delay[main].Store(0)
+		}
+		// replaced wants the other one to take the place of the main server
+		// after that time.
+		replaced := func(when string, later, after time.Duration) {
+			t.Helper()
+			if took := request(later); (took - after).Abs() > 5*checkEvery {
+				t.Errorf("%s: replaced after %v, want %v", when, took, after)
+			}
+			if main, other = other, main; later < time.Hour {
+				time.Sleep(later)
+				delay[other].Store(0)
+			} else {
+				other = max(main, other) + 1
+			}
+		}
+		const never = 24 * time.Hour
+		open(main, helloFirst)
+		open(other, helloFirst)
+
+		// The other one may be better: a slow main server gets no more time.
+		for range 3 {
+			stays(goneAfter - 2*checkEvery)
+		}
+		replaced("gone", never, goneAfter)
+		replaced("the one before was gone", goneAfter+time.Second, goneAfter)
+		replaced("the one before was only slow", 10*time.Second, 2*(goneAfter+time.Second))
+		replaced("the one before was slower", 20*time.Second, goneAtMost)
+
+		// If the network here was away, no server answers. One question is enough.
+		before := questions[other].Load()
+		delay[other].Store(int64(askAfter + goneAtMost*2/3))
+		stays(goneAtMost * 2 / 3)
+		if n := questions[other].Load() - before; n != 1 {
+			t.Errorf("asked %d times, want 1", n)
+		}
+		delay[other].Store(0)
+
+		time.Sleep(calmAfter / 4)
+		stays(goneAtMost / 3)
+		time.Sleep(calmAfter / 2)
+		replaced("still slow", never, goneAtMost)
+		stays(goneAtMost / 5)
+		time.Sleep(calmAfter / 2)
+		replaced("after a quiet minute", never, goneAtMost/2)
+		time.Sleep(2 * calmAfter)
+		was := main
+		replaced("after some more", never, goneAfter)
+		time.Sleep(time.Minute)
+		open(was, helloFirst)
+		time.Sleep(checkEvery)
+		replaced("the one before was away", never, goneAfter)
 	})
 }

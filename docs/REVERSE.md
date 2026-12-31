@@ -130,7 +130,7 @@ Programs inside containers reach the proxy only with `--network host`, as it lis
 
 Several servers can join with the same link. One of them is in use: the first that connected. The others stand by, so that websites see one address.
 
-- If the one in use is stopped with dnstm, updated or restarted, another takes its place at once. If it fails, that takes about 5 seconds.
+- If the one in use is stopped with dnstm, updated or restarted, another takes its place at once. If it fails, that takes about 5 seconds. It can take longer, up to about 20, if answers came late in the last few minutes, for example because a resolver is overloaded.
 - Connections that are open then break, and programs must connect again.
 - When the first server returns, it stands by. dnstm does not switch back by itself.
 - After heavy use, a resolver can stop answering for a domain for some minutes, and then for all of these servers at once, also for other tunnels with names below the same domain. So let one of them begin with another resolver: `--resolver 1.1.1.1,8.8.8.8` when it joins.
