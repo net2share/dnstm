@@ -23,12 +23,17 @@ A link from `dnstm reverse add`, for a [reverse tunnel](REVERSE.md), looks simil
 dnstc install
 dnstc tunnel import 'dnst://...'
 
-# Linux: install the service once, then start it
+# Linux with systemd: install the service once, then start it
 sudo dnstc daemon enable
 dnstc daemon start
 ```
 
-Without systemd, run `dnstc` for its interactive menu. See the [dnstc README](https://github.com/net2share/dnstc#readme) for installing it.
+Without systemd (macOS, some Linux systems), run `dnstc daemon run` instead of the last two commands and keep that terminal open: it starts the tunnels. In a second terminal, `dnstc daemon status` shows the proxy address (usually `127.0.0.1:1080`), and `dnstc` opens the menu. If you add another tunnel later, run `dnstc daemon start` there.
+
+- **macOS**: dnstc runs only DNSTT tunnels. `dnstc install` shows an error for `slipstream-client`: ignore it.
+- **Windows**: dnstc can't download its tunnel programs. Use the [manual setup](#manual-setup) for DNSTT and VayDNS tunnels. Slipstream has no Windows version there.
+
+See the [dnstc README](https://github.com/net2share/dnstc#readme) for installing dnstc.
 
 ## Manual Setup
 
