@@ -23,7 +23,7 @@ func runReverseMenu() error {
 		options := reverseMenu(handlers.ReverseTunnels(cfg))
 		choice, err := ui.RunMenu(tui.MenuConfig{
 			Title:       "Reverse tunnels",
-			Description: "A way out, through another server, for one that cannot reach the internet freely. Begin on the one that needs it.",
+			Description: "Fast uploads from a restricted server, through another one. This might also help if that server cannot reach any DNS resolver. For downloads, use a direct tunnel. Begin on the restricted server.",
 			Options:     options,
 			Selected:    indexOf(options, cursor),
 		})
@@ -49,7 +49,11 @@ func reverseMenu(list []handlers.ReverseTunnel) []tui.MenuOption {
 		options = append(options, tui.MenuOption{Separator: true})
 	}
 	for _, r := range list {
-		options = append(options, tui.MenuOption{Label: fmt.Sprintf("%s %s (%s)", r.Symbol(), r.Tag, r.Side()), Value: "reverse:" + r.Tag})
+		side := r.Side()
+		if !r.Stray && r.Exit == nil {
+			side = "restricted side" // "is restricted" would sound as if the tunnel was
+		}
+		options = append(options, tui.MenuOption{Label: fmt.Sprintf("%s %s (%s)", r.Symbol(), r.Tag, side), Value: "reverse:" + r.Tag})
 	}
 	return append(options, tui.MenuOption{Separator: true}, tui.MenuOption{Label: "Back", Value: "back"})
 }

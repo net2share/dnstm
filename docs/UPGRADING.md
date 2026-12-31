@@ -26,7 +26,7 @@ In multi mode, the server now answers queries for unknown domains, and for tunne
 
 Remove the [reverse tunnels](REVERSE.md) first: versions before v0.9.0 do not know them. If you already went back:
 
-- On the server that needs a way out, the older version refuses most commands that change something: `unknown type reverse`. The other tunnels keep running; the reverse tunnel fails from the next restart on.
+- On the restricted server, the older version refuses most commands that change something: `unknown type reverse`. The other tunnels keep running; the reverse tunnel fails from the next restart on.
 - On a way out, it drops `exits` from the config the first time it saves it. The service that is left fails every few seconds.
 
 Update again, and a reverse tunnel that is still in the config works as before. If a way out has lost its `exits`, remove what is left with `dnstm reverse remove -t <tag> --force`, and join again.

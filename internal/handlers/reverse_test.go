@@ -197,7 +197,7 @@ func TestReverseInfo(t *testing.T) {
 	})
 	cfg := reverseConfig("multi")
 	if got, want := text(cfg, "way-out"), `
-This server=needs a way out
+This server=is restricted
 Domain=way-out.example.com
 Status=Connected
 Proxy=socks5h://me:pw1@127.0.0.1:2003

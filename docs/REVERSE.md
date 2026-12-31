@@ -1,36 +1,45 @@
 # Reverse Tunnels
 
-A reverse tunnel gives the programs on a server a way out to the internet through another server. Use it when a server can be reached through DNS, but its own connections to the internet are blocked or unreliable: to install updates, pull images, call an API, or send a proxy's traffic on.
+A reverse tunnel gives the programs on a restricted server, one whose own connections to the internet are blocked or unreliable, a way out through another server. They **upload fast** through it, and download slowly.
 
-Two servers take part, both with dnstm:
+For downloads, a direct tunnel is better: the restricted server is then the client of an ordinary tunnel, like any other computer.
 
-- **The server that needs a way out.** It runs a VayDNS tunnel and a SOCKS5 proxy for its own programs.
+| The restricted server needs | Use |
+| --------------------------- | --- |
+| Fast downloads, such as updates and images | A **direct tunnel.** Run `vaydns-client` on the restricted server, and connect to a tunnel server with free internet access, see [Client Setup](CLIENT.md#manual-setup) and the command in [VayDNS SOCKS](CLIENT.md#vaydns-socks). Uploads are slow. |
+| Fast uploads, such as backups and files | A **reverse tunnel** |
+| Both | Both at the same time. Each needs a domain of its own, and its proxy a port of its own. |
+| A connection at all, because it cannot reach any DNS resolver itself | A **reverse tunnel** might help: the restricted server only has to answer the queries that arrive. |
+
+Two servers take part in a reverse tunnel, both with dnstm:
+
+- **The restricted server.** It runs a VayDNS tunnel and a SOCKS5 proxy for its own programs. Its port 53 must be reachable from the internet.
 - **The way out.** A server with free internet access. It opens the tunnel through public DNS resolvers and makes the connections. It needs no domain and no open port.
 
-It is the opposite of an ordinary tunnel, where clients go out through the server that runs it.
+It is the opposite of a direct tunnel, where clients go out through the server that runs it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/reverse-tunnel-dark.svg">
-  <img src="images/reverse-tunnel-light.svg" alt="A program on the server that needs a way out uses a SOCKS5 proxy on 127.0.0.1:1080. The proxy sends the traffic through vaydns-server and a DNS resolver to vaydns-client on the way out, which connects to the internet. The way out opens the tunnel.">
+  <img src="images/reverse-tunnel-light.svg" alt="A program on the restricted server uses a SOCKS5 proxy on 127.0.0.1:1080. The proxy sends the traffic through vaydns-server and a DNS resolver to vaydns-client on the way out, which connects to the internet. The way out opens the tunnel.">
 </picture>
 
 ## Setup
 
-You need a domain whose NS record points to the server that needs a way out, as for any tunnel (see [DNS Setup](../README.md#dns-setup)). Choose a short, neutral name: some networks block names that hint at a tunnel or a VPN. A short one also leaves more room for data in each query. Give the server's name no AAAA record.
+You need a domain whose NS record points to the restricted server, as for any tunnel (see [DNS Setup](../README.md#dns-setup)). Choose a short, neutral name: some networks block names that hint at a tunnel or a VPN. A short one also leaves more room for data in each query. Give the server's name no AAAA record.
 
-Install dnstm on both servers first (`dnstm install`). If the server that needs a way out cannot download it, install it on the other one first, and copy the programs from there. Both need the same type of processor:
+Install dnstm on both servers first (`dnstm install`). If the restricted server cannot download it, install it on the other one first, and copy the programs from there. Both need the same type of processor:
 
 ```bash
 cd /usr/local/bin && sudo scp dnstm dnstt-server slipstream-server ssserver vaydns-server sshtun-user root@SERVER:/usr/local/bin/
 ```
 
-Then run `sudo dnstm install` on the server that needs a way out. Once the tunnel works, update through it. The first update downloads the copied programs again, which can take half an hour. Do that in a root shell (`sudo -i`), as `sudo` itself would write the login to the system's log:
+Then run `sudo dnstm install` on the restricted server. Once the tunnel works, update through it. The first update downloads the copied programs again, which can take half an hour. Do that in a root shell (`sudo -i`), as `sudo` itself would write the login to the system's log:
 
 ```bash
 HTTPS_PROXY=socks5h://USER:PASSWORD@127.0.0.1:1080 dnstm update --force
 ```
 
-**1. On the server that needs a way out:**
+**1. On the restricted server:**
 
 ```bash
 sudo dnstm reverse add -d r.example.com
@@ -54,13 +63,13 @@ ALL_PROXY=socks5h://USER:PASSWORD@127.0.0.1:1080 curl https://example.com
 
 With `curl -x`, other users of the server could see the login in the process list.
 
-In the menu, both are under Reverse tunnels: "This server needs a way out" and "This server is the way out".
+In the menu, both are under Reverse tunnels: "This server is restricted" and "This server is the way out".
 
-If the server that needs a way out already has a tunnel, the two run together only in [multi mode](../README.md#multi-tunnel-mode). The menu offers the switch; on the command line, run `dnstm router mode multi`. For the way out, the mode does not matter.
+If dnstm already runs another tunnel on the restricted server, the two run together only in [multi mode](../README.md#multi-tunnel-mode). The menu offers the switch; on the command line, run `dnstm router mode multi`. For the way out, the mode does not matter.
 
 ## Using the Proxy
 
-The proxy is SOCKS5 on `127.0.0.1`, for programs on the server itself. Its port is 1080, or the next free one; `--proxy-port` sets another.
+The proxy is SOCKS5 on `127.0.0.1`, for programs on the server itself. The settings below also work with the SOCKS5 proxy of a direct tunnel, which is better for large downloads. Its port is 1080, or the next free one; `--proxy-port` sets another.
 
 It needs a login, which `reverse add` generates. `dnstm reverse status -t <tag>` shows the whole address again:
 
@@ -72,7 +81,7 @@ The login is there because not only programs of the server can reach `127.0.0.1`
 
 To change the login or the port, edit `user`, `password` and `proxy` of the [reverse backend](CONFIGURATION.md#reverse-backend) with `config export` and `config load`. The link stays the same. If you empty both `user` and `password`, the proxy asks for none, and everybody who can connect to `127.0.0.1` on this server gets out through the other one.
 
-Write `socks5h`, not `socks5`, where a program knows both. With `socks5h`, the way out looks up the names. With `socks5`, the program looks them up itself, on the server that needs the way out, where the answers may be wrong.
+Write `socks5h`, not `socks5`, where a program knows both. With `socks5h`, the way out looks up the names. With `socks5`, the program looks them up itself, on the restricted server, where the answers may be wrong.
 
 **curl, and programs that read these variables:**
 
@@ -128,11 +137,11 @@ Several servers can join with the same link. One of them is in use: the first th
 
 A way out sends about 3 DNS queries a second also while nobody uses it, to keep the tunnel open. That is some 230,000 a day.
 
-`dnstm reverse status -t <tag>` on the server that needs a way out lists the servers by number, and says which one is in use. The same command on a way out shows its own number. A server gets a new number each time its service starts.
+`dnstm reverse status -t <tag>` on the restricted server lists the servers by number, and says which one is in use. The same command on a way out shows its own number. A server gets a new number each time its service starts.
 
 ## Speed
 
-Data is fast only in one direction of a DNS tunnel, and here that is out of the server that needs a way out. So its programs **upload fast and download slowly**. Between two real servers, through public resolvers, we measured 160 to 450 kB/s for uploads and 20 to 40 kB/s for downloads. A download of 100 MB takes an hour or more. Small requests take a fraction of a second. For web requests, packages and messages that is enough; for large downloads, take your time or another way.
+Data is fast only in one direction of a DNS tunnel, and here that is out of the restricted server. So its programs **upload fast and download slowly**. Between two real servers, through public resolvers, we measured 160 to 450 kB/s for uploads and 20 to 40 kB/s for downloads. A download of 100 MB takes an hour or more. Small requests take a fraction of a second. For web requests, packages and messages that is enough; for large downloads, use a direct tunnel.
 
 ## Limits
 
@@ -157,7 +166,7 @@ sudo dnstm reverse join -
 To replace the link, for example because somebody else has seen it, make the reverse tunnel again. It gets a new key, a new secret and a new login for the proxy:
 
 ```bash
-# On the server that needs a way out
+# On the restricted server
 sudo dnstm reverse remove -t <tag> --force
 sudo dnstm reverse add -t <tag> -d r.example.com
 
