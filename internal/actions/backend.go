@@ -215,7 +215,7 @@ func init() {
 			}
 			tag := ctx.GetString("tag")
 			question := &ConfirmConfig{Message: fmt.Sprintf("Turn off authentication for '%s'?", tag), DefaultNo: true,
-				Description: "The user and password are deleted. Everyone who can use a tunnel to this backend then gets in without them."}
+				Description: "The user and password are deleted. Everyone who can use a tunnel to this backend then gets in without them." + domainIsEnough(ctx.Config)}
 			if tag != config.BuiltinSocksTag {
 				question.Description = "dnstm forgets the user and password and leaves them out of shared URLs. The proxy itself does not change."
 			}
@@ -363,4 +363,26 @@ func CheckBackendRemovable(cfg *config.Config, tag string) error {
 		return BackendInUseError(tag, tags)
 	}
 	return nil
+}
+
+// NoLoginWarning says who can use the SOCKS proxy of backend tag once it needs
+// no login, or returns "" for a proxy that dnstm does not run.
+func NoLoginWarning(cfg *config.Config, tag string) string {
+	if tag != config.BuiltinSocksTag {
+		return ""
+	}
+	return "Everyone who can use a tunnel to this backend now gets in without a user and password." + domainIsEnough(cfg)
+}
+
+// domainIsEnough is the sentence to add if a Slipstream tunnel leads to the
+// built-in SOCKS proxy: its clients need no key, unlike those of the others.
+func domainIsEnough(cfg *config.Config) string {
+	if cfg != nil {
+		for _, t := range cfg.GetTunnelsUsingBackend(config.BuiltinSocksTag) {
+			if t.Transport == config.TransportSlipstream {
+				return " With Slipstream, knowing the domain is enough."
+			}
+		}
+	}
+	return ""
 }

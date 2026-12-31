@@ -86,6 +86,10 @@ func applyLogin(ctx *actions.Context, cfg *config.Config, backend *config.Backen
 
 	if backend.Socks == nil {
 		ctx.Output.Success("SOCKS5 authentication disabled")
+		// The menu has said it in its question.
+		if note := actions.NoLoginWarning(cfg, backend.Tag); !ctx.IsInteractive && note != "" {
+			ctx.Output.Warning(note)
+		}
 	} else {
 		ctx.Output.Success(fmt.Sprintf("SOCKS5 authentication enabled (user: %s)", backend.Socks.User))
 		if note := newLoginNote(cfg, backend); ctx.IsInteractive && note != "" {
