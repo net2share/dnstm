@@ -47,7 +47,7 @@ func TestReverseForms(t *testing.T) {
 		"add": {actions.ActionReverseAdd, [][]uitest.Step{domain, tag, proxy, {accept("Advanced options?").Offers("No", "Yes")}},
 			map[string]any{"domain": "n.example.com", "tag": "New_One", "proxy-port": n, "advanced": "no"}},
 		"add, advanced": {actions.ActionReverseAdd, [][]uitest.Step{{enter("Domain", "n.example.com"), enter("Tag", "new"), accept("Proxy Port"), choose("Advanced options?", "Yes"),
-			choose("DNS Record Type", "A").Offers("TXT", "CNAME", "A", "AAAA", "MX", "NS", "SRV"), enter("MTU", "1500").Has("1232"), enter("MTU", "700").Shows("between 512 and 1400"), enter("MTU", "730").Shows("at least 730")}},
+			choose("DNS Record Type", "A").Offers("Automatic (TXT first)", "CNAME", "A", "AAAA", "MX", "NS", "SRV"), enter("MTU", "1500").Has("1232"), enter("MTU", "700").Shows("between 512 and 1400"), enter("MTU", "730").Shows("at least 730")}},
 			map[string]any{"domain": "n.example.com", "tag": "new", "proxy-port": n, "advanced": "yes", "record-type": "a", "mtu": 730}},
 		"join": {actions.ActionReverseJoin, [][]uitest.Step{{enter("Link", ""), enter("Link", "way-out").Shows("Link is required"),
 			enter("Link", "dnst://t.example.com/vaydns/socks?pubkey="+hexKey).Shows("not a dnst:// link"), enter("Link", strings.Replace(link, "n.", "h.", 1)).Shows("for clients of a tunnel"),

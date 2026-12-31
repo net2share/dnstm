@@ -129,6 +129,8 @@ func TestNewOutside(t *testing.T) {
 		"-pubkey KEY -domain t.example.com -max-qname-len 253 -udp-queries-per-socket 50 -log-level warning": {},
 		"-pubkey KEY -domain t.example.com -max-qname-len 101 -udp-queries-per-socket 50 -log-level warning -record-type cname -idle-timeout 30s -keepalive 5s": {
 			MaxQnameLen: 101, RecordType: "cname", IdleTimeout: "30s", KeepAlive: "5s"},
+		// Links had txt also if nobody chose it.
+		"-pubkey KEY -domain t.example.com -max-qname-len 253 -udp-queries-per-socket 50 -log-level warning -idle-timeout 10s": {RecordType: "txt", IdleTimeout: "10s"},
 	} {
 		c.Domain, c.PubKey, c.Secret, c.Resolvers = "t.example.com", key, key, []string{"8.8.8.8", "tls://1.1.1.1"}
 		o, err := NewOutside(&c, "/client")

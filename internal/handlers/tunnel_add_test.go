@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -47,6 +48,51 @@ func TestNewTunnelClientIDSize(t *testing.T) {
 		tunnel := router.NewTunnel(&config.TunnelConfig{Transport: config.TransportVayDNS, VayDNS: &config.VayDNSConfig{ClientIDSize: size}})
 		if info := tunnel.GetFormattedInfo("", ""); !strings.Contains(info, "ClientID:  "+want+"\n") {
 			t.Errorf("status of a tunnel with a size of %d:\n%s", size, info)
+		}
+	}
+}
+
+func TestStatusShowsRecordType(t *testing.T) {
+	for recordType, want := range map[string]string{"": "automatic", "txt": "automatic", "cname": "cname"} {
+		tunnel := router.NewTunnel(&config.TunnelConfig{Transport: config.TransportVayDNS, VayDNS: &config.VayDNSConfig{RecordType: recordType}})
+		if info := tunnel.GetFormattedInfo("", ""); !strings.Contains(info, "Record:    "+want+"\n") {
+			t.Errorf("status of a tunnel with the record type %q:\n%s", recordType, info)
+		}
+	}
+}
+
+// infoOutput keeps the page that a handler shows.
+type infoOutput struct {
+	actions.OutputWriter
+	page actions.InfoConfig
+}
+
+func (o *infoOutput) ShowInfo(page actions.InfoConfig) error { o.page = page; return nil }
+
+// The menu's status page, too.
+func TestStatusPageShowsRecordType(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // no systemctl
+	old := config.ConfigDir
+	t.Cleanup(func() { config.ConfigDir = old })
+	config.ConfigDir = t.TempDir()
+	if err := os.WriteFile(config.GetConfigPath(), nil, 0600); err != nil { // the page needs an installed DNSTM
+		t.Fatal(err)
+	}
+	for recordType, want := range map[string]string{"": "automatic", "txt": "automatic", "cname": "cname"} {
+		out := &infoOutput{}
+		cfg := &config.Config{Tunnels: []config.TunnelConfig{{Tag: "one", Transport: config.TransportVayDNS, VayDNS: &config.VayDNSConfig{RecordType: recordType}}}}
+		ctx := &actions.Context{Config: cfg, Output: out, IsInteractive: true, Values: map[string]interface{}{"tag": "one"}}
+		if err := HandleTunnelStatus(ctx); err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, row := range out.page.Sections[0].Rows {
+			if row.Key == "Record Type" {
+				got = row.Value
+			}
+		}
+		if got != want {
+			t.Errorf("record type %q is shown as %q, want %q", recordType, got, want)
 		}
 	}
 }

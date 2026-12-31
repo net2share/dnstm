@@ -240,7 +240,7 @@ curl -x socks5h://127.0.0.1:1080 https://httpbin.org/ip
 
 | `tunnel add` flag | `vaydns-client` flag | Default                              |
 | ----------------- | -------------------- | ------------------------------------ |
-| `--record-type`   | `-record-type`       | `txt`                                |
+| `--record-type`   | `-record-type`       | none (see below)                     |
 | `--clientid-size` | `-clientid-size`     | `2` or `4` (see below)               |
 | `--idle-timeout`  | `-idle-timeout`      | `10s` (`2m` with `-dnstt-compat`)    |
 | `--keepalive`     | `-keepalive`         | `2s` (`10s` with `-dnstt-compat`)    |
@@ -250,6 +250,8 @@ curl -x socks5h://127.0.0.1:1080 https://httpbin.org/ip
 
 - **2 or 4 bytes** (the default): clients need no `-clientid-size`.
 - **Another size**, such as 4 for the tunnels that v0.8.1 and v0.8.2 added: add `-clientid-size` with that size to the commands below. Only `vaydns-client` v0.3.0 and later finds out by itself that it is 4.
+
+If `tunnel status` shows the record type `automatic`, clients need no `-record-type`. Without a record type, or with `txt`, links name none, except in dnstt-compat mode, which knows only TXT. `vaydns-client` then starts with TXT, and from v0.4.1 on, it looks for another type if TXT does not work. With `-record-type`, also with `-record-type txt`, it uses only that one.
 
 With the record types `a` and `aaaa`, clients need `vaydns-client` v0.3.0 or later.
 

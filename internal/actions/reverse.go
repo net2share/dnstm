@@ -106,9 +106,9 @@ func init() {
 				Type:        InputTypeSelect,
 				Required:    true,
 				Options:     recordTypeOptions(),
-				Description: "DNS record type (" + strings.Join(config.ValidVayDNSRecordTypes, ", ") + "). Default: txt",
+				Description: "DNS record type (" + strings.Join(config.ValidVayDNSRecordTypes, ", ") + "). Without it, or with txt, the way out starts with txt, and a newer one tries others if it does not work",
 				DescriptionFunc: func(*Context) string {
-					return "The type of the DNS answers that carry the data"
+					return "The type of the DNS answers that carry the data. Automatic: a newer way out tries others if TXT does not work"
 				},
 				ShowIf: advancedReverse,
 			},
@@ -341,10 +341,18 @@ func reverseTag() *ArgsSpec {
 	}
 }
 
+// AutomaticRecordType is how the menu calls txt, see
+// config.VayDNSConfig.RecordTypeForClients.
+const AutomaticRecordType = "Automatic (TXT first)"
+
 func recordTypeOptions() []SelectOption {
 	var options []SelectOption
 	for _, t := range config.ValidVayDNSRecordTypes {
-		options = append(options, SelectOption{Label: strings.ToUpper(t), Value: t})
+		label := strings.ToUpper(t)
+		if t == "txt" {
+			label = AutomaticRecordType
+		}
+		options = append(options, SelectOption{Label: label, Value: t})
 	}
 	return options
 }

@@ -230,7 +230,7 @@ It needs a VayDNS tunnel without `dnstt_compat` and `clientid_size`, and each re
 | `secret`        | (required)           | `reverse.secret` of the other server                                                              |
 | `resolvers`     | `8.8.8.8`, `1.1.1.1` | Tried in this order: an address with or without a port (UDP), `tcp://`, `tls://` or an `https://` URL |
 | `max_qname_len` | 253                  | Longest DNS name to send (60-253). Longer names carry more data                                   |
-| `record_type`   | `txt`                | As in the tunnel                                                                                  |
+| `record_type`   | (empty)              | As in the tunnel. Empty or `txt`: `vaydns-client` [starts with TXT](CLIENT.md#vaydns-settings)    |
 | `idle_timeout`  | `10s`                | As in the tunnel                                                                                  |
 | `keep_alive`    | `2s`                 | As in the tunnel                                                                                  |
 
@@ -314,7 +314,7 @@ Our own fork of DNSTT, suggested for new tunnels. It uses Curve25519 keys.
 | `kcp_window_size` | int    | 0                                    | KCP window size (0 = queue_size/2, must be ≤ queue_size and at most 65535)                                   |
 | `queue_overflow`  | string | `drop`                               | Queue overflow strategy: `drop` or `block`                                                                   |
 | `log_level`       | string | `info`                               | Server log level: `debug`, `info`, `warning`, `error`                                                        |
-| `record_type`     | string | `txt`                                | DNS record type that share links give to clients: `txt`, `cname`, `a`, `aaaa`, `mx`, `ns`, `srv` (must be `txt` when dnstt_compat is enabled). With `a`, the server answers only this one, otherwise all. With `cname`, `mx`, `ns` and `srv`, the domain can have at most 118 characters |
+| `record_type`     | string | (empty)                              | DNS record type that share links give to clients: `txt`, `cname`, `a`, `aaaa`, `mx`, `ns`, `srv` (must be empty or `txt` when dnstt_compat is enabled). Empty or `txt`: links name none (with `dnstt_compat`: `txt`), and clients [start with TXT](CLIENT.md#vaydns-settings). With `a`, the server answers only this one, otherwise all. With `cname`, `mx`, `ns` and `srv`, the domain can have at most 118 characters |
 
 **Note:** VayDNS does not support the `shadowsocks` backend type.
 

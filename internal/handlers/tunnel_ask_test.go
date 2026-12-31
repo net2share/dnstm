@@ -132,7 +132,7 @@ func TestMenuAsksAgain(t *testing.T) {
 		enter("Idle Timeout", "soon"), enter("Idle Timeout", "10s").Shows("⚠"),
 		enter("Keepalive Interval", "10s"), enter("Keepalive Interval", " 2s").Shows("keepalive must be less than idle timeout"),
 		enter("Queue Size", "31"), enter("Queue Size", "32").Shows("between 32 and 65535"),
-		choose("DNS Record Type", "TXT"), choose("Advanced options?", "Yes"),
+		choose("DNS Record Type", "Automatic"), choose("Advanced options?", "Yes"),
 		enter("Fallback Address", "nowhere"), enter("Fallback Address", "").Shows("⚠"),
 		enter("KCP Window Size", "33"), enter("KCP Window Size", "").Shows("between 1 and 32"),
 		accept("Queue Overflow"), accept("Log Level"))
@@ -146,7 +146,7 @@ func TestMenuAsksAgain(t *testing.T) {
 func TestMenuLabels(t *testing.T) {
 	first := menuTunnels["vaydns with every option"].steps
 	for _, tt := range []struct{ record, level, wantRecord, wantLevel string }{
-		{"TXT", "Info", "txt", ""}, {"CNAME", "Debug", "cname", "debug"}, {"NS", "Warning", "ns", "warning"}, {"MX", "Error", "mx", "error"},
+		{"Automatic", "Info", "txt", ""}, {"CNAME", "Debug", "cname", "debug"}, {"NS", "Warning", "ns", "warning"}, {"MX", "Error", "mx", "error"},
 		{"SRV", "Info", "srv", ""}, {"AAAA", "Info", "aaaa", ""},
 	} {
 		t.Run(tt.record+" "+tt.level, func(t *testing.T) {
@@ -258,7 +258,7 @@ func TestMenuRefusesLongDomains(t *testing.T) {
 	uitest.Answer(t, choose("Transport Type", "VayDNS"), choose("Backend", "socks"), enter("Tunnel Tag", "new"),
 		enter("Domain", tooLong), enter("Domain", long).Shows("too long for VayDNS").Has(tooLong),
 		accept("MTU"), accept("Idle Timeout"), accept("Keepalive Interval"), accept("Queue Size"),
-		choose("DNS Record Type", "CNAME"), choose("DNS Record Type", "TXT").Shows("too long for the record type cname"), cancel("Advanced options?"))
+		choose("DNS Record Type", "CNAME"), choose("DNS Record Type", "Automatic").Shows("too long for the record type cname"), cancel("Advanced options?"))
 	if _, err := askTunnel(&actions.Context{Values: map[string]any{}}, menuConfig()); err != nil {
 		t.Error(err)
 	}

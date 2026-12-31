@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"fmt"
 	"path/filepath"
 )
@@ -57,6 +58,25 @@ type VayDNSConfig struct {
 
 // ValidVayDNSRecordTypes returns the valid record types for VayDNS.
 var ValidVayDNSRecordTypes = []string{"txt", "cname", "a", "aaaa", "mx", "ns", "srv"}
+
+// RecordTypeForClients returns the record type that links name, or "" for
+// none: then clients begin with txt, and newer ones look for another if it does
+// not work. A stored txt counts as none, as it does not tell whether somebody
+// chose it: the menu stores it as the default.
+func (v *VayDNSConfig) RecordTypeForClients() string {
+	if v.DnsttCompat {
+		return "txt" // the server answers no other
+	}
+	if v.RecordType == "txt" {
+		return ""
+	}
+	return v.RecordType
+}
+
+// RecordTypeText is the record type as shown to people.
+func (v *VayDNSConfig) RecordTypeText() string {
+	return cmp.Or(v.RecordTypeForClients(), "automatic")
+}
 
 // ResolvedVayDNSIdleTimeout returns the idle-timeout string for vaydns-server, applying defaults when empty.
 func (v *VayDNSConfig) ResolvedVayDNSIdleTimeout() string {

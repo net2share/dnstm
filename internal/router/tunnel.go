@@ -194,11 +194,7 @@ Status:    %s
 		} else {
 			info += fmt.Sprintf("ClientID:  %s\n", v.ClientIDSizeText())
 		}
-		rt := v.RecordType
-		if rt == "" {
-			rt = "txt"
-		}
-		info += fmt.Sprintf("Record:    %s\n", rt)
+		info += fmt.Sprintf("Record:    %s\n", v.RecordTypeText())
 	}
 	return info
 }

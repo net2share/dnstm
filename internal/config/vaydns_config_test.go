@@ -69,6 +69,26 @@ func TestVayDNSConfig_VayDNSClientIDSizeForFlag(t *testing.T) {
 	}
 }
 
+// Links name a type only if somebody chose one, or if the server answers no
+// other.
+func TestRecordTypeForClients(t *testing.T) {
+	for _, tt := range []struct {
+		v           VayDNSConfig
+		named, text string
+	}{
+		{VayDNSConfig{}, "", "automatic"},
+		{VayDNSConfig{RecordType: "txt"}, "", "automatic"},
+		{VayDNSConfig{RecordType: "a"}, "a", "a"},
+		{VayDNSConfig{RecordType: "cname"}, "cname", "cname"},
+		{VayDNSConfig{DnsttCompat: true}, "txt", "txt"},
+		{VayDNSConfig{DnsttCompat: true, RecordType: "txt"}, "txt", "txt"},
+	} {
+		if named, text := tt.v.RecordTypeForClients(), tt.v.RecordTypeText(); named != tt.named || text != tt.text {
+			t.Errorf("%+v: %q, shown as %q", tt.v, named, text)
+		}
+	}
+}
+
 // The settings that go away are named, and only those that have an effect: a
 // size of 2, which older versions of dnstm saved, has none.
 func TestVayDNSConfigDeprecated(t *testing.T) {

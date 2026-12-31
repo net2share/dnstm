@@ -257,13 +257,17 @@ func TestGenerateFields(t *testing.T) {
 	}{
 		{"dnstt ignores a stray vaydns block", tunnel("d", config.TransportDNSTT, &config.VayDNSConfig{RecordType: "cname"}), socks,
 			"dnst://d.example.com/dnstt/socks?pubkey=PK#d"},
-		{"vaydns defaults, record type filled in", tunnel("v", config.TransportVayDNS, &config.VayDNSConfig{}), socks,
-			"dnst://v.example.com/vaydns/socks?pubkey=PK&record-type=txt&idle-timeout=10s&keepalive=2s#v"},
+		{"vaydns defaults, no record type", tunnel("v", config.TransportVayDNS, &config.VayDNSConfig{}), socks,
+			"dnst://v.example.com/vaydns/socks?pubkey=PK&idle-timeout=10s&keepalive=2s#v"},
+		{"vaydns with txt, which the menu stores as the default", tunnel("t", config.TransportVayDNS, &config.VayDNSConfig{RecordType: "txt"}), socks,
+			"dnst://t.example.com/vaydns/socks?pubkey=PK&idle-timeout=10s&keepalive=2s#t"},
+		{"vaydns with another record type", tunnel("r", config.TransportVayDNS, &config.VayDNSConfig{RecordType: "a"}), socks,
+			"dnst://r.example.com/vaydns/socks?pubkey=PK&record-type=a&idle-timeout=10s&keepalive=2s#r"},
 		{"vaydns with a size of 2, which clients need not set", tunnel("two", config.TransportVayDNS, &config.VayDNSConfig{ClientIDSize: 2}), socks,
-			"dnst://two.example.com/vaydns/socks?pubkey=PK&record-type=txt&idle-timeout=10s&keepalive=2s#two"},
+			"dnst://two.example.com/vaydns/socks?pubkey=PK&idle-timeout=10s&keepalive=2s#two"},
 		{"vaydns with another size", tunnel("four", config.TransportVayDNS, &config.VayDNSConfig{ClientIDSize: 4}), socks,
-			"dnst://four.example.com/vaydns/socks?pubkey=PK&record-type=txt&clientid-size=4&idle-timeout=10s&keepalive=2s#four"},
-		{"vaydns dnstt-compat has no clientid-size", tunnel("c", config.TransportVayDNS, &config.VayDNSConfig{DnsttCompat: true, RecordType: "txt"}), socks,
+			"dnst://four.example.com/vaydns/socks?pubkey=PK&clientid-size=4&idle-timeout=10s&keepalive=2s#four"},
+		{"vaydns dnstt-compat answers only txt, and has no clientid-size", tunnel("c", config.TransportVayDNS, &config.VayDNSConfig{DnsttCompat: true}), socks,
 			"dnst://c.example.com/vaydns/socks?pubkey=PK&record-type=txt&dnstt-compat=true&idle-timeout=2m&keepalive=10s#c"},
 		{"socks without auth has no user", tunnel("s", config.TransportDNSTT, nil),
 			&config.BackendConfig{Tag: "socks", Type: config.BackendSOCKS, Socks: &config.SocksConfig{User: "u"}},
@@ -293,6 +297,13 @@ func TestGenerateFields(t *testing.T) {
 			}
 			if want := strings.Replace(tt.want, "PK", cfg.Transport.PubKey, 1); u != want {
 				t.Errorf("got  %s\nwant %s", u, want)
+			}
+			encoded, err := Encode(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, named := decodeJSONForm(t, encoded)["transport"].(map[string]any)["record_type"]; named != strings.Contains(tt.want, "record-type") {
+				t.Errorf("the JSON form names a record type: %v", named)
 			}
 		})
 	}

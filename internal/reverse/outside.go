@@ -86,7 +86,9 @@ func clientArgs(c *config.ExitConfig) []string {
 			args = append(args, name, value)
 		}
 	}
-	add("-record-type", c.RecordType)
+	if c.RecordType != "txt" { // up to v0.9.2, links named it also if nobody chose it
+		add("-record-type", c.RecordType)
+	}
 	add("-idle-timeout", c.IdleTimeout)
 	add("-keepalive", c.KeepAlive)
 	return args

@@ -72,11 +72,7 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 		} else {
 			mainSection.Rows = append(mainSection.Rows, actions.InfoRow{Key: "Client ID", Value: v.ClientIDSizeText()})
 		}
-		rt := v.RecordType
-		if rt == "" {
-			rt = "txt"
-		}
-		mainSection.Rows = append(mainSection.Rows, actions.InfoRow{Key: "Record Type", Value: rt})
+		mainSection.Rows = append(mainSection.Rows, actions.InfoRow{Key: "Record Type", Value: v.RecordTypeText()})
 	}
 	infoCfg.Sections = append(infoCfg.Sections, mainSection)
 

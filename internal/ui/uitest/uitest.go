@@ -27,12 +27,14 @@ type dialog struct {
 	password    bool             // the text is hidden
 }
 
-// Choose picks the option whose label starts with label.
+// Choose picks the option with this label, or the first one that starts with it.
 func Choose(title, label string) Step {
 	return Step{title: title, answer: func(t *testing.T, d dialog) (string, bool) {
-		for _, o := range d.options {
-			if !o.Separator && strings.HasPrefix(o.Label, label) {
-				return o.Value, true
+		for _, matches := range []func(string, string) bool{func(a, b string) bool { return a == b }, strings.HasPrefix} {
+			for _, o := range d.options {
+				if !o.Separator && matches(o.Label, label) {
+					return o.Value, true
+				}
 			}
 		}
 		t.Fatalf("%q has no option %q: %+v", d.title, label, d.options)

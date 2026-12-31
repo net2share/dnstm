@@ -116,7 +116,7 @@ dnstm tunnel add -t my-tunnel \
 | `--kcp-window-size` | VayDNS: KCP window size (max 65535, default: queue_size/2)         |
 | `--queue-overflow`  | VayDNS: queue overflow strategy (`drop` or `block`)                |
 | `--log-level`       | VayDNS: server log level (debug, info, warning, error)             |
-| `--record-type`     | VayDNS: DNS record type that share links give to clients (txt, cname, a, aaaa, mx, ns, srv). With `a`, the server answers only this one, otherwise all |
+| `--record-type`     | VayDNS: DNS record type that share links give to clients (txt, cname, a, aaaa, mx, ns, srv). Without it, or with `txt`, links name none, except with `--dnstt-compat`, and clients [start with TXT](CLIENT.md#vaydns-settings). With `a`, the server answers only this one, otherwise all |
 
 An option of another transport, such as `--queue-size` with `--transport dnstt`, is an error.
 
@@ -202,7 +202,7 @@ dnstm reverse share -t <tag>               # Print the link again (only where it
 | `--domain`, `-d`      | Domain name (required)                                                                       |
 | `--tag`, `-t`         | Tag (auto-generated if omitted; see [Tags](CONFIGURATION.md#tags))                           |
 | `--proxy-port`        | Port of the SOCKS5 proxy on 127.0.0.1 (default: 1080, or the next free one)                  |
-| `--record-type`       | DNS record type (txt, cname, a, aaaa, mx, ns, srv)                                           |
+| `--record-type`       | DNS record type (txt, cname, a, aaaa, mx, ns, srv). Without it, or with `txt`, the way out [starts with TXT](CLIENT.md#vaydns-settings) |
 | `--mtu`               | MTU (512-1400, default: 1232; at least 730 with `--record-type a`)                           |
 
 | Flag of `reverse join` | Description                                                                                 |

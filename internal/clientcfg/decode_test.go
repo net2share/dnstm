@@ -68,7 +68,7 @@ func TestGenerateReverse(t *testing.T) {
 	}
 	tunnel := &config.TunnelConfig{Tag: "way-out", Transport: config.TransportVayDNS, Domain: "r.example.com", VayDNS: &config.VayDNSConfig{PrivateKey: key.PrivateKeyPath}}
 	c, err := Generate(tunnel, &config.BackendConfig{Type: config.BackendReverse, Reverse: &config.ReverseConfig{Secret: secret, Proxy: "127.0.0.1:1080"}}, GenerateOptions{})
-	if err != nil || c.Backend != (BackendConfig{Type: "reverse", Secret: secret}) || c.Transport.ClientIDSize != 0 || c.Transport.DnsttCompat {
+	if err != nil || c.Backend != (BackendConfig{Type: "reverse", Secret: secret}) || c.Transport.ClientIDSize != 0 || c.Transport.DnsttCompat || c.Transport.RecordType != "" {
 		t.Errorf("%+v, %v", c, err)
 	}
 	if _, err := Generate(tunnel, &config.BackendConfig{Type: config.BackendReverse}, GenerateOptions{}); err == nil {

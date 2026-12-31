@@ -185,7 +185,7 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 
 		// record-type
 		rtOptions := []tui.MenuOption{
-			{Label: "TXT", Value: "txt"},
+			{Label: actions.AutomaticRecordType, Value: "txt"},
 			{Label: "CNAME", Value: "cname"},
 			{Label: "NS", Value: "ns"},
 			{Label: "MX", Value: "mx"},
@@ -193,7 +193,7 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 			{Label: "A", Value: "a"},
 			{Label: "AAAA", Value: "aaaa"},
 		}
-		about := "The type that share links give to clients. With A, the server answers only this one, otherwise all"
+		about := "The type that share links give to clients. Automatic: newer clients try others if TXT does not work. With A, the server answers only this one, otherwise all"
 		for {
 			vaydnsRecordType, err = ui.RunMenu(tui.MenuConfig{
 				Title:       "DNS Record Type",
@@ -713,11 +713,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 		} else {
 			ctx.Output.Status("Client ID Size: " + v.ClientIDSizeText())
 		}
-		rt := v.RecordType
-		if rt == "" {
-			rt = "txt"
-		}
-		ctx.Output.Status(fmt.Sprintf("Record Type: %s", rt))
+		ctx.Output.Status("Record Type: " + v.RecordTypeText())
 	}
 
 	if note := rootKeyNote(backend); note != "" {

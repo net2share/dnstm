@@ -190,8 +190,7 @@ Example `config.json` (certs/keys auto-generated when paths are omitted):
         "mtu": 1232,
         "idle_timeout": "10s",
         "keep_alive": "2s",
-        "queue_size": 512,
-        "record_type": "txt"
+        "queue_size": 512
       }
     },
     {

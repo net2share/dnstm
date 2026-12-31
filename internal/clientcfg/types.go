@@ -19,7 +19,7 @@ type TransportConfig struct {
 	Cert   string `json:"cert,omitempty"`   // PEM certificate (slipstream)
 
 	// VayDNS settings the client must match.
-	RecordType   string `json:"record_type,omitempty"`   // server -record-type (default txt)
+	RecordType   string `json:"record_type,omitempty"`   // empty: the client may choose, beginning with txt
 	DnsttCompat  bool   `json:"dnstt_compat,omitempty"`  // server uses -dnstt-compat
 	ClientIDSize int    `json:"clientid_size,omitempty"` // server -clientid-size
 	IdleTimeout  string `json:"idle_timeout,omitempty"`  // server -idle-timeout
