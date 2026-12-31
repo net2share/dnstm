@@ -142,14 +142,19 @@ func (r *Router) serveTCP() {
 // resolverOf returns what counts as one resolver: an IPv4 address or an IPv6
 // /64.
 func resolverOf(addr net.Addr) netip.Prefix {
-	tcp, ok := addr.(*net.TCPAddr)
+	return prefixOf(addr, 32, 64)
+}
+
+// prefixOf returns the network of a resolver, of bits4 for IPv4 or bits6 for
+// IPv6.
+func prefixOf(addr net.Addr, bits4, bits6 int) netip.Prefix {
+	a, ok := addr.(interface{ AddrPort() netip.AddrPort })
 	if !ok {
 		return netip.Prefix{}
 	}
-	ip := tcp.AddrPort().Addr().Unmap().WithZone("")
-	bits := 64
+	ip, bits := a.AddrPort().Addr().Unmap().WithZone(""), bits6
 	if ip.Is4() {
-		bits = 32
+		bits = bits4
 	}
 	prefix, _ := ip.Prefix(bits)
 	return prefix
@@ -323,11 +328,12 @@ func (r *Router) passOn(s *stream, b *backend, query []byte) bool {
 	s.mu.Lock()
 	up := s.upstreams[b]
 	s.mu.Unlock()
+	from := r.sourceFor(b, s.conn.RemoteAddr()) // also if up is there: the address stays in use
 	if up != nil {
-		if writeUpstream(up, query) {
+		if (b.sources == nil || resolverOf(up.LocalAddr()).Addr() == from) && writeUpstream(up, query) {
 			return true
 		}
-		up.Close() // it may have got half of the query
+		up.Close() // it is from another address, which may not work any more, or got half of the query
 	}
 	if time.Since(r.epoch) < time.Duration(b.tcpAfter.Load()) {
 		return false
@@ -336,7 +342,7 @@ func (r *Router) passOn(s *stream, b *backend, query []byte) bool {
 		r.closeBusiest()
 	}
 	// None yet, or the tunnel closed it: it was idle, or the tunnel restarted.
-	up, err := net.DialTimeout("tcp", b.addr, upstreamTimeout)
+	up, err := dialFrom(from, b.addr, upstreamTimeout)
 	if err != nil {
 		r.upstreams.Add(-1)
 		b.tcpAfter.Store(int64(time.Since(r.epoch) + tcpRetryDelay))

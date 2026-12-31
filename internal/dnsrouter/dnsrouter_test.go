@@ -3,6 +3,7 @@ package dnsrouter
 import (
 	"encoding/binary"
 	"net"
+	"net/netip"
 	"runtime"
 	"strings"
 	"sync"
@@ -68,6 +69,7 @@ func startRouter(t *testing.T, routes []Route, set ...func(*Router)) *Router {
 	t.Helper()
 	for range 20 {
 		r := NewRouter("127.0.0.1:0", routes, "")
+		r.asks = func(string, netip.Addr, netip.AddrPort) bool { return false } // some tests count what a tunnel gets
 		for _, f := range set {
 			f(r)
 		}
@@ -364,7 +366,10 @@ func TestReadBuffers(t *testing.T) {
 	if probe, err := net.ListenUDP("udp", nil); err != nil || probe.SetReadBuffer(readBuffer) != nil || size(probe) <= size(usual) {
 		t.Skip("this system does not give more than its usual buffer")
 	}
-	r := NewRouter("127.0.0.1:0", []Route{{Domain: "t.example.com", Backend: usual.LocalAddr().String()}}, "")
+	r := NewRouter("127.0.0.1:0", []Route{
+		{Domain: "t.example.com", Backend: usual.LocalAddr().String()},
+		{Domain: "v.example.com", Backend: "127.0.0.1:9", TCP: true, TellsApart: always},
+	}, "")
 	if err := r.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -373,8 +378,14 @@ func TestReadBuffers(t *testing.T) {
 		t.Errorf("for queries: %d bytes, usual are %d", got, size(usual))
 	}
 	for _, b := range r.backends {
-		if got := size(b.conn); got <= size(usual) {
-			t.Errorf("for answers: %d bytes, usual are %d", got, size(usual))
+		conns := []*net.UDPConn{b.conn}
+		if b.sources != nil {
+			conns = append(conns, b.sources.conn)
+		}
+		for _, conn := range conns {
+			if got := size(conn); got <= size(usual) {
+				t.Errorf("for answers: %d bytes, usual are %d", got, size(usual))
+			}
 		}
 	}
 }

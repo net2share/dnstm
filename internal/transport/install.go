@@ -1,9 +1,13 @@
 package transport
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/config"
@@ -160,6 +164,47 @@ func isVayDNSClientUsable(path string) bool {
 		return false
 	}
 	return isAtLeast(path, binary.DefaultBinaries[binary.BinaryVayDNSClient].PinnedVersion)
+}
+
+var (
+	cgroups        = "/sys/fs/cgroup" // replaced in tests
+	versionTimeout = 5 * time.Second  // for a running program to say its version; replaced in tests
+)
+
+// TellsResolversApart returns a function that reports whether the VayDNS that a
+// tunnel's unit runs at the moment gains from being asked from an address of its
+// own for each network of resolvers: v0.4.0 and older do not, and a few resolvers
+// get slower. It asks the running program for its version, as its file may be a
+// newer one already. That is not known while none runs, and one that does not say
+// its version counts as old.
+func TellsResolversApart(unit string) func() (yes, known bool) {
+	var asked string
+	var yes bool
+	return func() (bool, bool) {
+		procs := filepath.Join("system.slice", unit+".service", "cgroup.procs")
+		pids, err := os.ReadFile(filepath.Join(cgroups, procs))
+		if err != nil {
+			pids, _ = os.ReadFile(filepath.Join(cgroups, "systemd", procs)) // cgroup v1
+		}
+		pid, _, _ := strings.Cut(string(pids), "\n")
+		program := filepath.Join("/proc", pid, "exe")
+		file, err := os.Readlink(program)
+		if err != nil {
+			return false, false
+		}
+		if file += " " + pid; file != asked {
+			ctx, cancel := context.WithTimeout(context.Background(), versionTimeout)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, program, "-v")
+			cmd.WaitDelay = time.Second // for a child that keeps the output open
+			out, err := cmd.Output()
+			yes = err == nil && binman.CompareVersions(strings.TrimSpace(string(out)), "v0.4.1") >= 0
+			if cmd.ProcessState != nil && ctx.Err() == nil { // else ask again at the next check
+				asked = file
+			}
+		}
+		return yes, true
+	}
 }
 
 // isAtLeast tells whether the VayDNS program at path says that it has this

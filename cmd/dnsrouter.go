@@ -10,6 +10,8 @@ import (
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/dnsrouter"
 	"github.com/net2share/dnstm/internal/network"
+	"github.com/net2share/dnstm/internal/router"
+	"github.com/net2share/dnstm/internal/transport"
 	"github.com/spf13/cobra"
 )
 
@@ -34,11 +36,15 @@ func init() {
 func dnsRoutes(cfg *config.Config) (routes []dnsrouter.Route) {
 	for _, t := range cfg.Tunnels {
 		if t.IsEnabled() {
-			routes = append(routes, dnsrouter.Route{
+			route := dnsrouter.Route{
 				Domain:  t.Domain,
 				Backend: fmt.Sprintf("127.0.0.1:%d", t.Port),
-				TCP:     t.Transport == config.TransportVayDNS,
-			})
+			}
+			if t.Transport == config.TransportVayDNS {
+				route.TCP = true
+				route.TellsApart = transport.TellsResolversApart(router.GetServiceName(t.Tag))
+			}
+			routes = append(routes, route)
 		}
 	}
 	return routes

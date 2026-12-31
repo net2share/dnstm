@@ -41,13 +41,19 @@ type Route struct {
 	Domain  string // Domain suffix to match (e.g., "example.com")
 	Backend string // Backend address (e.g., "127.0.0.1:5310")
 	TCP     bool   // The backend may also take queries over TCP
+
+	// TellsApart reports whether the backend that runs at the moment tells
+	// resolvers apart by their address, if that is known. Then it is asked from
+	// an address of its own for each network of them. nil means never.
+	TellsApart func() (yes, known bool)
 }
 
 // Router forwards DNS queries to backends by domain suffix.
 //
-// Each backend has one socket. A query's transaction ID is rewritten to one
-// the router assigns on that socket and restored on the response, so no
-// goroutine, buffer or socket is held per query. Pending queries live in a
+// Each backend has one socket, and another one if it may tell resolvers apart
+// (sources.go). A query's transaction ID is rewritten to one the router assigns
+// for that backend and restored on the response, so no goroutine, buffer or
+// socket is held per query. Pending queries live in a
 // fixed table of maxPending slots indexed by the assigned ID, linked in the
 // order they were sent. Freed IDs are reused last; only when every ID is
 // pending is the oldest query dropped for a new one. A flood of stray
@@ -71,6 +77,10 @@ type Router struct {
 	done     chan struct{}
 	stopOnce sync.Once
 	wg       sync.WaitGroup
+
+	sourceCheck time.Duration // sourceCheck, except in tests
+	asks        asksFunc      // asks, except in tests
+	loopback    string        // loopback, except in tests
 
 	streamIdle   time.Duration // streamIdleTimeout, except in tests
 	streamWrite  time.Duration // streamWriteTimeout, except in tests
@@ -100,11 +110,14 @@ type pendingQuery struct {
 	prev, next uint16        // neighbours in send order, while pending
 }
 
-// backend is the shared socket to one tunnel and its pending queries.
+// backend is the shared socket to one tunnel and its pending queries, also of
+// the socket in sources.
 type backend struct {
 	addr string
 	conn *net.UDPConn
 	tcp  bool // it may also take queries over TCP
+
+	sources *sources // the other addresses to ask it from; nil if there are none
 
 	tcpAfter atomic.Int64 // try TCP again then, since the router's epoch
 
@@ -141,6 +154,9 @@ func NewRouter(listenAddr string, routes []Route, defaultBackend string) *Router
 		streamIdle:     streamIdleTimeout,
 		streamWrite:    streamWriteTimeout,
 		maxUpstreams:   maxUpstreams,
+		sourceCheck:    sourceCheck,
+		asks:           asks,
+		loopback:       loopback,
 		ownAnswers:     make(chan ownUDPAnswer, ownQueue),
 		streams:        make(map[*stream]struct{}),
 		streamsFrom:    make(map[netip.Prefix]int),
@@ -173,6 +189,11 @@ func (r *Router) Start() error {
 			return err
 		}
 		b.tcp = rt.TCP
+		if rt.TellsApart != nil {
+			if b.sources, err = newSources(b, r.loopback, rt.TellsApart); err != nil {
+				log.Printf("[dnsrouter] Asking %s only from 127.0.0.1: %v", rt.Backend, err)
+			}
+		}
 		r.backends[rt.Backend] = b
 	}
 
@@ -195,7 +216,12 @@ func (r *Router) Start() error {
 
 	for _, b := range r.backends {
 		r.wg.Add(1)
-		go r.readResponses(b)
+		go r.readResponses(b, b.conn)
+		if b.sources != nil {
+			r.wg.Add(1)
+			go r.readResponses(b, b.sources.conn)
+			go r.watchSources(b) // a check may take seconds, so Stop does not wait for it
+		}
 	}
 	r.allowOwnAnswers()
 	r.wg.Add(3)
@@ -233,6 +259,9 @@ func (r *Router) Stop() error {
 func (r *Router) closeBackends() {
 	for _, b := range r.backends {
 		b.conn.Close()
+		if b.sources != nil {
+			b.sources.conn.Close()
+		}
 	}
 }
 
@@ -343,17 +372,18 @@ func (r *Router) route(packet []byte) (b *backend, question uint64, own ownAnswe
 func (r *Router) ask(b *backend, packet []byte, pq pendingQuery) {
 	pq.id = binary.BigEndian.Uint16(packet)
 	pq.deadline = time.Since(r.epoch) + r.timeout
+	from := r.sourceFor(b, pq.resolver())
 	id, evicted := b.register(pq)
 	if evicted {
 		r.errorsTotal.Add(1)
 		r.logs.Printf("full "+b.addr, "[dnsrouter] %s: %d queries pending; dropping the oldest", b.addr, maxPending)
 	}
 	binary.BigEndian.PutUint16(packet, id)
-	_, err := b.conn.Write(packet)
+	conn, err := b.write(packet, from)
 	for tries := 0; err != nil && tries < 3 && !r.stopping(); tries++ {
 		// It is about an earlier query, and this one was not sent.
-		r.refuseReturned(b)
-		_, err = b.conn.Write(packet)
+		r.refuseReturned(b, conn)
+		_, err = b.write(packet, from)
 	}
 	if err != nil {
 		b.take(id, pq.question)
@@ -363,6 +393,24 @@ func (r *Router) ask(b *backend, packet []byte, pq pendingQuery) {
 		r.errorsTotal.Add(1)
 		r.logs.Printf("send "+b.addr, "[dnsrouter] Forward error to %s: %v", b.addr, err)
 	}
+}
+
+// resolver returns the address of who asked.
+func (pq *pendingQuery) resolver() net.Addr {
+	if pq.stream != nil {
+		return pq.stream.conn.RemoteAddr()
+	}
+	return pq.client
+}
+
+// write sends a query from an address, and returns the socket for it.
+func (b *backend) write(query []byte, from netip.Addr) (conn *net.UDPConn, err error) {
+	if from == localhost {
+		_, err = b.conn.Write(query)
+		return b.conn, err
+	}
+	_, _, err = b.sources.conn.WriteMsgUDPAddrPort(query, sendFrom(from), b.sources.to)
+	return b.sources.conn, err
 }
 
 // backendFor returns the backend of the longest route matching name, or nil
@@ -377,22 +425,23 @@ func (r *Router) backendFor(name string) *backend {
 	return nil
 }
 
-// readResponses relays a backend's responses to the clients that asked.
-func (r *Router) readResponses(b *backend) {
+// readResponses relays the responses that reach one of a backend's sockets to
+// the clients that asked.
+func (r *Router) readResponses(b *backend, conn *net.UDPConn) {
 	defer r.wg.Done()
 	buf := make([]byte, MaxPacketSize)
 	for {
-		n, err := b.conn.Read(buf)
+		n, from, err := conn.ReadFromUDPAddrPort(buf)
 		if err != nil {
 			if r.stopping() {
 				return
 			}
 			// ECONNREFUSED while the tunnel is down or restarting.
-			r.refuseReturned(b)
+			r.refuseReturned(b, conn)
 			r.logs.Printf("recv "+b.addr, "[dnsrouter] Backend %s: %v", b.addr, err)
 			continue
 		}
-		if n < dnsHeaderSize {
+		if n < dnsHeaderSize || conn != b.conn && from != b.sources.to {
 			continue
 		}
 		// An answer without a parsable question is matched by ID alone.
