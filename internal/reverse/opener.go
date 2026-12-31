@@ -37,35 +37,22 @@ const (
 	goodbyeTimeout = 3 * time.Second
 )
 
-// Limits for vaydns-client; variables so tests can shorten them.
-var (
-	// patience is how long a client goes on although nothing comes through the
-	// tunnel. Then the next resolver gets its turn, or the only one a new
-	// client.
-	patience = 45 * time.Second
-	// minTry is the shortest time between two starts.
-	minTry = 5 * time.Second
-)
+// minTry is the shortest time between two starts of vaydns-client; a variable
+// so tests can shorten it.
+var minTry = 5 * time.Second
 
 // waitListening is a seam for tests.
 var waitListening = proxy.WaitListening
 
-// Resolver is one that the tunnel can use.
-type Resolver struct {
-	Name string   // for messages
-	Args []string // vaydns-client's options for it
-}
-
-// Opener runs vaydns-client, through one resolver after the other, and keeps
-// streams open at the other end of its tunnel.
+// Opener runs vaydns-client, and keeps streams open at the other end of its
+// tunnel. The client is started again only if it ends, as it connects again by
+// itself.
 type Opener struct {
-	Client    string   // path of vaydns-client
-	Args      []string // its options besides -listen and the resolver
-	Resolvers []Resolver
-	Secret    []byte
-	// Changed is called with the resolver in use, and with nil once the
-	// tunnel works or with what is wrong.
-	Changed func(resolver string, problem error)
+	Client string   // path of vaydns-client
+	Args   []string // its options besides -listen
+	Secret []byte
+	// Changed is called with nil once the tunnel works, or with what is wrong.
+	Changed func(problem error)
 	// Use serves a stream on which the other server has made a request, whose
 	// first byte it gets. The stream ends when it returns. When ctx ends, it
 	// ends connections, and says goodbye if it has not replied yet.
@@ -85,14 +72,13 @@ func (o *Opener) Number() uint64 { return o.number }
 // Run keeps the tunnel open until ctx ends. Then it says goodbye.
 func (o *Opener) Run(ctx context.Context) {
 	o.number = rand.Uint64()
-	for i := 0; ; i++ {
-		resolver := o.Resolvers[i%len(o.Resolvers)]
+	for {
 		next := time.After(minTry)
-		err := o.try(ctx, resolver)
+		err := o.try(ctx)
 		if ctx.Err() != nil {
 			return
 		}
-		o.Changed(resolver.Name, err)
+		o.Changed(err)
 		select {
 		case <-next:
 		case <-ctx.Done():
@@ -101,9 +87,8 @@ func (o *Opener) Run(ctx context.Context) {
 	}
 }
 
-// try runs vaydns-client with this resolver until it does not work, or until
-// stop ends.
-func (o *Opener) try(stop context.Context, resolver Resolver) error {
+// try runs vaydns-client until it ends, or until stop ends.
+func (o *Opener) try(stop context.Context) error {
 	// The client must outlive stop, for the goodbye.
 	ctx, cancel := context.WithCancelCause(context.WithoutCancel(stop))
 	defer cancel(nil)
@@ -112,8 +97,7 @@ func (o *Opener) try(stop context.Context, resolver Resolver) error {
 		return err
 	}
 	listen := netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), uint16(port))
-	args := append(append([]string{"-listen", listen.String()}, resolver.Args...), o.Args...)
-	cmd := exec.CommandContext(ctx, o.Client, args...)
+	cmd := exec.CommandContext(ctx, o.Client, append([]string{"-listen", listen.String()}, o.Args...)...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Start(); err != nil {
 		return err
@@ -142,7 +126,7 @@ func (o *Opener) try(stop context.Context, resolver Resolver) error {
 
 	err = o.keep(ctx, stop, func(ctx context.Context) (net.Conn, error) {
 		return new(net.Dialer).DialContext(ctx, "tcp", listen.String())
-	}, func(problem error) { o.Changed(resolver.Name, problem) })
+	})
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
@@ -164,10 +148,9 @@ const (
 	streamDone               // after its use
 )
 
-// keep keeps streams open until ctx ends, until nothing has come through the
-// tunnel for the time of patience, or, with a goodbye, until stop ends. All
-// streams have ended when it returns.
-func (o *Opener) keep(ctx, stop context.Context, dial func(context.Context) (net.Conn, error), changed func(error)) error {
+// keep keeps streams open until ctx ends, or, with a goodbye, until stop ends.
+// All streams have ended when it returns.
+func (o *Opener) keep(ctx, stop context.Context, dial func(context.Context) (net.Conn, error)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	var streams sync.WaitGroup
 	defer streams.Wait()
@@ -191,11 +174,10 @@ func (o *Opener) keep(ctx, stop context.Context, dial func(context.Context) (net
 	opening, idle, used := 0, 0, 0
 	broken := false        // whether a stream has failed since one was accepted
 	problem := ErrNoAnswer // nil while the tunnel works
-	changed(problem)
+	o.Changed(problem)
 	pause := time.Duration(0)
 	var resume, leave <-chan time.Time
 	stopped := stop.Done()
-	waiting := time.Now() // since when something must come through the tunnel; zero if nothing must
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
@@ -210,11 +192,6 @@ func (o *Opener) keep(ctx, stop context.Context, dial func(context.Context) (net
 			ctx := session
 			streams.Go(func() { o.open(ctx, stop, dial, first, tell) })
 		}
-		if opening == 0 && idle > 0 {
-			waiting = time.Time{}
-		} else if waiting.IsZero() {
-			waiting = time.Now()
-		}
 
 		select {
 		case e := <-events:
@@ -225,7 +202,7 @@ func (o *Opener) keep(ctx, stop context.Context, dial func(context.Context) (net
 				pause, broken = 0, false
 				if problem != nil {
 					problem = nil
-					changed(nil)
+					o.Changed(nil)
 				}
 			case streamTaken:
 				idle--
@@ -245,7 +222,7 @@ func (o *Opener) keep(ctx, stop context.Context, dial func(context.Context) (net
 				}
 				if first && e.err != nil && e.err.Error() != problem.Error() {
 					problem = e.err
-					changed(problem)
+					o.Changed(problem)
 				}
 			}
 			switch {
@@ -255,21 +232,14 @@ func (o *Opener) keep(ctx, stop context.Context, dial func(context.Context) (net
 				}
 			case broken && problem == nil && idle+used == 0:
 				problem = ErrNoAnswer
-				changed(problem)
+				o.Changed(problem)
 				newSession() // ends the streams that are still being opened
 			}
 		case <-resume:
 			resume = nil
 		case <-tick.C:
-			last := o.heard.get()
-			if last.After(o.sent.get()) {
+			if o.heard.get().After(o.sent.get()) {
 				o.showAlive()
-			}
-			if waiting.After(last) {
-				last = waiting
-			}
-			if !waiting.IsZero() && time.Since(last) >= patience {
-				return ErrNoAnswer
 			}
 		case <-stopped:
 			if problem != nil {

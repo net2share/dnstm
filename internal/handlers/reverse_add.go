@@ -267,8 +267,8 @@ func startExit(tag string) error {
 	return reversesvc.Start(tag)
 }
 
-// exitWait is how long a command waits for the tunnel of an exit. A resolver
-// has 45 s, but one that works needs a few; the service goes on trying.
+// exitWait is how long a command waits for the tunnel of an exit. One that
+// works needs a few seconds; the service goes on trying.
 var exitWait = 20 * time.Second
 
 // waitForExit waits until the tunnel of an exit works, and returns the last
@@ -294,20 +294,16 @@ func reportExit(ctx *actions.Context, exit *config.ExitConfig) error {
 	releaseLock() // everything is saved, so other commands need not wait too
 	s := waitForExit(exit.Tag)
 	if s != nil && s.Problem == "" {
-		ctx.Output.Success(fmt.Sprintf("The tunnel works, through %s. This server is now a way out for %s", s.Resolver, exit.Domain))
+		ctx.Output.Success(fmt.Sprintf("The tunnel works. This server is now a way out for %s", exit.Domain))
 		ctx.Output.Info("The other server lists it as " + reversesvc.Number(s.Number))
 		endProgress(ctx)
 		return nil
 	}
 	problem := "its service does not say why"
 	if s != nil {
-		problem = fmt.Sprintf("%s (through %s)", s.Problem, s.Resolver)
-	}
-	tries := "through " + strings.Join(exit.ResolvedResolvers(), ", ")
-	if len(exit.ResolvedResolvers()) > 1 {
-		tries += ", each for 45 seconds"
+		problem = s.Problem
 	}
 	return failProgress(ctx, fmt.Errorf("the tunnel does not work yet: %s\n"+
-		"dnstm goes on trying %s. Check that the reverse tunnel runs on the other server, and the DNS records of %s. To see how it goes: 'dnstm reverse status -t %s'",
-		problem, tries, exit.Domain, exit.Tag))
+		"dnstm goes on trying through %s. Check that the reverse tunnel runs on the other server, and the DNS records of %s. To see how it goes: 'dnstm reverse status -t %s'",
+		problem, strings.Join(exit.ResolvedResolvers(), ", "), exit.Domain, exit.Tag))
 }

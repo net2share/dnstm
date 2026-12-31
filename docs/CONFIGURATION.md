@@ -228,7 +228,7 @@ It needs a VayDNS tunnel without `dnstt_compat` and `clientid_size`, and each re
 | `domain`        | (required)           | The tunnel's domain                                                                               |
 | `pubkey`        | (required)           | The tunnel's public key                                                                           |
 | `secret`        | (required)           | `reverse.secret` of the other server                                                              |
-| `resolvers`     | `8.8.8.8`, `1.1.1.1` | Tried in this order: an address with or without a port (UDP), `tcp://`, `tls://` or an `https://` URL |
+| `resolvers`     | `8.8.8.8`, `1.1.1.1` | Used together: addresses with or without a port (UDP), `tcp://`, `tls://` or `https://` URLs. `reverse join` takes at most 5 |
 | `max_qname_len` | 253                  | Longest DNS name to send (60-253). Longer names carry more data                                   |
 | `record_type`   | `txt`                | As in the tunnel                                                                                  |
 | `idle_timeout`  | `10s`                | As in the tunnel                                                                                  |

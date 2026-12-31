@@ -85,13 +85,13 @@ func testOpener(t *testing.T, f func(t *testing.T, o *openerTest)) {
 			o.streams <- a
 			return slowSigns{b, o}, nil
 		}
-		changed := func(err error) {
+		o.Changed = func(err error) {
 			o.mu.Lock()
 			defer o.mu.Unlock()
 			o.state = fmt.Sprint(err)
 			o.changes++
 		}
-		go func() { o.ended <- o.keep(ctx, stop, dial, changed) }()
+		go func() { o.ended <- o.keep(ctx, stop, dial) }()
 		f(t, o)
 		cancel()
 		<-o.ended
@@ -215,7 +215,7 @@ func TestKeepsSpareStreams(t *testing.T) {
 		for _, c := range o.next(Spare, helloMore) {
 			c.Write([]byte{version})
 		}
-		time.Sleep(2 * patience)
+		time.Sleep(time.Minute)
 		o.next(0, 0)
 		o.want(nil, 0)
 	})
@@ -372,37 +372,34 @@ func TestTriesAgainWithOneStream(t *testing.T) {
 	})
 }
 
-func TestGivesUp(t *testing.T) {
+// vaydns-client connects again by itself, so silence is no reason to end it.
+func TestIsPatient(t *testing.T) {
 	testOpener(t, func(t *testing.T, o *openerTest) {
-		time.Sleep(patience - 2*time.Second)
-		o.next(1, helloFirst)
+		time.Sleep(time.Hour)
+		first := o.next(1, helloFirst)
 		o.want(ErrNoAnswer, 1)
-		if len(o.ended) > 0 {
-			t.Error("too early")
-		}
-		time.Sleep(3 * time.Second)
-		o.isOver(ErrNoAnswer)
+		first[0].Write([]byte{version})
+		o.next(Spare-1, helloMore)
+		o.want(nil, 1)
 	})
-	// The tunnel stands still, although all streams look alive.
+	// The tunnel stands still, with a connection and a new stream in it.
 	testOpener(t, func(t *testing.T, o *openerTest) {
 		s := o.up()
-		time.Sleep(10 * patience)
 		ask(t, s[0], "web.example")
 		web := <-o.targets
-		o.next(1, helloMore)
-		for range 10 { // it is only busy
-			time.Sleep(patience / 2)
-			s[0].Write([]byte{0, 1, 'x'})
-		}
-		time.Sleep(patience - 2*time.Second)
+		opening := o.next(1, helloMore)
+		time.Sleep(5 * time.Minute)
 		o.want(nil, 2)
-		if closed(web) {
-			t.Error("too early")
+		s[0].Write([]byte{0, 1, 'x'})
+		if b := make([]byte, 1); !reads(web, b) {
+			t.Error("the connection did not survive")
 		}
-		time.Sleep(3 * time.Second)
-		o.isOver(ErrNoAnswer)
+		opening[0].Write([]byte{version})
+		if code := ask(t, opening[0], "web.example"); code != replyYes {
+			t.Errorf("the new stream: reply %d", code)
+		}
 	})
-	// Another resolver cannot help against a wrong secret.
+	// A new client cannot help against a wrong secret.
 	testOpener(t, func(t *testing.T, o *openerTest) {
 		for range 100 {
 			for _, c := range o.next(1, helloFirst) {
@@ -482,8 +479,7 @@ func TestMain(m *testing.M) {
 
 // What the fake client does with these resolvers.
 const (
-	ends   = "ends"   // it ends at once
-	silent = "silent" // it takes connections, but nothing works
+	ends   = "ends" // it ends at once
 	good   = "good"
 	slowly = "slowly" // it works after some time
 	short  = "short"  // it ends once it has worked
@@ -499,10 +495,7 @@ func runFakeClient(inside string) {
 	if err != nil {
 		os.Exit(4)
 	}
-	switch resolver {
-	case silent:
-		time.Sleep(time.Hour)
-	case slowly:
+	if resolver == slowly {
 		time.Sleep(500 * time.Millisecond)
 	}
 	for i := 0; ; i++ {
@@ -532,7 +525,7 @@ func shorten(t *testing.T, v *time.Duration, d time.Duration) {
 // runOpener runs an Opener until the wanted changes have come in this order,
 // with or without others between them. The start of each is enough. It reports
 // whether the inside server got a goodbye in the end.
-func runOpener(t *testing.T, resolvers []string, want ...string) bool {
+func runOpener(t *testing.T, resolver string, want ...string) bool {
 	if _, err := os.Stat("/proc/net/tcp"); err != nil {
 		t.Skip(err)
 	}
@@ -546,20 +539,17 @@ func runOpener(t *testing.T, resolvers []string, want ...string) bool {
 
 	changes := make(chan string)
 	ctx, cancel := context.WithCancel(t.Context())
-	o := &Opener{Client: self, Secret: secret, Args: []string{"-domain", "t.example.com"},
-		Changed: func(resolver string, problem error) {
-			change := resolver + " works"
+	o := &Opener{Client: self, Secret: secret, Args: []string{"-domain", "t.example.com", "-udp", resolver},
+		Changed: func(problem error) {
+			change := works
 			if problem != nil {
-				change = resolver + " " + problem.Error()
+				change = problem.Error()
 			}
 			select {
 			case changes <- change:
 			case <-ctx.Done():
 			}
 		}}
-	for _, r := range resolvers {
-		o.Resolvers = append(o.Resolvers, Resolver{r, []string{"-udp", r}})
-	}
 	inside, outside := make(chan struct{}), make(chan struct{})
 	go func() { in.Serve(streams); close(inside) }()
 	go func() { o.Run(ctx); close(outside) }()
@@ -586,22 +576,19 @@ func runOpener(t *testing.T, resolvers []string, want ...string) bool {
 	return in.left == o.number
 }
 
-func TestGoesOnToTheNextResolver(t *testing.T) {
-	shorten(t, &patience, 2*time.Second)
-	shorten(t, &minTry, 0)
-	if !runOpener(t, []string{ends, silent, good},
-		ends+" vaydns-client has ended (exit status 3)", silent+" no answer", good+" works") {
+// works is the change to a tunnel that works.
+const works = "works"
+
+func TestSlowTunnel(t *testing.T) {
+	if !runOpener(t, slowly, "no answer", works) {
 		t.Error("the client ended before the goodbye had arrived")
 	}
 }
 
-func TestSlowTunnel(t *testing.T) {
-	runOpener(t, []string{slowly}, slowly+" no answer", slowly+" works")
-}
-
 func TestStartsTheClientAgain(t *testing.T) {
 	shorten(t, &minTry, 0)
-	runOpener(t, []string{short}, short+" works", short+" vaydns-client has ended", short+" works")
+	runOpener(t, ends, "vaydns-client has ended (exit status 3)", "vaydns-client has ended (exit status 3)")
+	runOpener(t, short, works, "vaydns-client has ended", works)
 }
 
 // If a program of another user listens on the port, it does not get the secret.
@@ -618,8 +605,8 @@ func TestPortOfAnotherUser(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	var tries atomic.Int32
-	o := &Opener{Client: self, Secret: secret, Args: []string{"-domain", "t.example.com"}, Resolvers: []Resolver{{good, []string{"-udp", good}}},
-		Changed: func(_ string, err error) {
+	o := &Opener{Client: self, Secret: secret, Args: []string{"-domain", "t.example.com", "-udp", good},
+		Changed: func(err error) {
 			if err == nil {
 				t.Error("it works")
 			}
@@ -641,7 +628,7 @@ func TestOpenerWithoutClient(t *testing.T) {
 	defer cancel()
 	var starts []time.Time
 	shorten(t, &minTry, 100*time.Millisecond)
-	o := &Opener{Client: "/nonexistent", Resolvers: []Resolver{{Name: good}}, Changed: func(_ string, err error) {
+	o := &Opener{Client: "/nonexistent", Changed: func(err error) {
 		if err == nil {
 			t.Error("it works")
 		}

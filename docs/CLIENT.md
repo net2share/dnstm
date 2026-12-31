@@ -341,7 +341,7 @@ If UDP is blocked, use DNS-over-TLS or DNS-over-HTTPS:
 - DNSTT and VayDNS: `-dot 8.8.8.8:853` or `-doh https://dns.google/dns-query`, in place of `-udp`
 - VayDNS also has `-tcp 8.8.8.8:53`
 
-A resolver can stop answering for a while after heavy use. Then take another one. For limits, short names and networks that filter, see [Resolvers](https://github.com/net2share/vaydns/blob/main/docs/resolvers.md) of VayDNS.
+A resolver can stop answering for a while after heavy use. Then take another one. `vaydns-client` v0.4.1 or later can use several together, such as `-udp 8.8.8.8:53 -udp 1.1.1.1:53`: if one fails, the others go on, see [Several resolvers](https://github.com/net2share/vaydns/blob/main/docs/resolvers.md#several-resolvers). For limits, short names and networks that filter, see [Resolvers](https://github.com/net2share/vaydns/blob/main/docs/resolvers.md) of VayDNS.
 
 ## Troubleshooting
 

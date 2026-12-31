@@ -21,10 +21,10 @@ type State struct {
 
 	// Number is the one that the inside server knows this server by.
 	Number uint64 `json:"number,omitempty"`
-	// Resolver is the one in use.
-	Resolver string `json:"resolver,omitempty"`
 	// Problem is what is wrong, or "" while the tunnel works.
 	Problem string `json:"problem,omitempty"`
+	// Hint is what the admin should know also while the tunnel works.
+	Hint string `json:"hint,omitempty"`
 	// First says that Problem is from the first moment, when the tunnel could
 	// not work yet.
 	First bool `json:"first,omitempty"`
@@ -66,7 +66,7 @@ func ReadState(tag string) (*State, error) {
 	if err := json.Unmarshal(data, &s); err != nil {
 		return nil, err
 	}
-	s.Resolver, s.Problem = printable(s.Resolver), printable(s.Problem)
+	s.Problem, s.Hint = printable(s.Problem), printable(s.Hint)
 	return &s, nil
 }
 

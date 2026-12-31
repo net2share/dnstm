@@ -11,7 +11,6 @@ import (
 
 	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/config"
-	"github.com/net2share/dnstm/internal/syscmd"
 	"github.com/net2share/go-corelib/binman"
 )
 
@@ -163,7 +162,7 @@ func isVayDNSClientUsable(path string) bool {
 	if info, err := os.Stat(path); err != nil || info.Mode()&0001 == 0 {
 		return false
 	}
-	return isAtLeast(path, binary.DefaultBinaries[binary.BinaryVayDNSClient].PinnedVersion)
+	return binary.IsAtLeast(path, binary.DefaultBinaries[binary.BinaryVayDNSClient].PinnedVersion)
 }
 
 var (
@@ -205,11 +204,4 @@ func TellsResolversApart(unit string) func() (yes, known bool) {
 		}
 		return yes, true
 	}
-}
-
-// isAtLeast tells whether the VayDNS program at path says that it has this
-// version or a newer one.
-func isAtLeast(path, version string) bool {
-	out, err := syscmd.Command(path, "-v").Output()
-	return err == nil && binman.CompareVersions(strings.TrimSpace(string(out)), version) >= 0
 }

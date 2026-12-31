@@ -91,7 +91,7 @@ func newRig(t *testing.T) *rig {
 		Dial: func(ctx context.Context, host, port string) (net.Conn, error) {
 			return new(net.Dialer).DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", port))
 		}}
-	out.Use = out.connect
+	out.Use, out.Changed = out.connect, func(err error) { r.works.Store(err == nil) }
 	dial := func(ctx context.Context) (net.Conn, error) {
 		return new(net.Dialer).DialContext(ctx, "tcp", r.tunnel.Addr().String())
 	}
@@ -99,7 +99,7 @@ func newRig(t *testing.T) *rig {
 	var wg sync.WaitGroup
 	wg.Go(func() { r.in.Serve(streams) })
 	wg.Go(func() { server.Serve(proxy) })
-	wg.Go(func() { out.keep(context.Background(), ctx, dial, func(err error) { r.works.Store(err == nil) }) })
+	wg.Go(func() { out.keep(context.Background(), ctx, dial) })
 	t.Cleanup(func() { cancel(); streams.Close(); server.Close(); wg.Wait() })
 	return r
 }

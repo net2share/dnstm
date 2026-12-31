@@ -139,9 +139,9 @@ func fakeReverse(t *testing.T, units map[string]service.State, states map[string
 
 func TestReverseStatus(t *testing.T) {
 	up, failing, down := service.State{Active: true}, service.State{Active: true, Failing: true}, service.State{}
-	works := &reversesvc.State{Resolver: "8.8.8.8"}
-	broken := &reversesvc.State{Resolver: "8.8.8.8", Problem: "no answer"}
-	first := &reversesvc.State{Resolver: "8.8.8.8", Problem: "no answer", First: true}
+	works := &reversesvc.State{}
+	broken := &reversesvc.State{Problem: "no answer"}
+	first := &reversesvc.State{Problem: "no answer", First: true}
 	connected := &reversesvc.State{Servers: []reverse.Server{{Number: 1, Main: true}}}
 	for name, tt := range map[string]struct {
 		tag           string
@@ -193,7 +193,7 @@ func TestReverseInfo(t *testing.T) {
 	}
 	fakeReverse(t, units, map[string]*reversesvc.State{
 		"way-out": {Servers: []reverse.Server{{Number: 0xab, Since: since}, {Number: 0xcd, Since: since, Main: true}}},
-		"home":    {Number: 0xcd, Resolver: "1.1.1.1", Since: since},
+		"home":    {Number: 0xcd, Since: since},
 	})
 	cfg := reverseConfig("multi")
 	if got, want := text(cfg, "way-out"), `
@@ -213,32 +213,35 @@ Servers that are a way out
 This server=is the way out
 Domain=h.example.com
 Status=Connected
-Resolvers=8.8.8.8, 1.1.1.1
-Through=1.1.1.1
 Since=2026-12-29 21:05
 Number=00000000000000cd, in the other server's list
+Resolvers=8.8.8.8, 1.1.1.1
 Service=dnstm-reverse@home (Running)
 `; got != want {
 		t.Errorf("outside:%s", got)
 	}
+	fakeReverse(t, units, map[string]*reversesvc.State{"home": {Hint: "an old client", Since: since}})
+	if got := text(cfg, "home"); !strings.Contains(got, "Status=Connected\n") || !strings.Contains(got, "\nResolvers=8.8.8.8, 1.1.1.1\nNote=an old client\nService=") {
+		t.Errorf("outside, with a hint:%s", got)
+	}
 
-	fakeReverse(t, units, map[string]*reversesvc.State{"way-out": {}, "home": {Number: 0xcd, Resolver: "1.1.1.1", Since: since, Problem: "no answer"}})
-	if got := text(cfg, "home"); !strings.Contains(got, "\nProblem=no answer\nSince=2026-12-29 21:05\nTrying=1.1.1.1\n") || strings.Contains(got, "Number=") {
+	fakeReverse(t, units, map[string]*reversesvc.State{"way-out": {}, "home": {Number: 0xcd, Since: since, Problem: "no answer"}})
+	if got := text(cfg, "home"); !strings.Contains(got, "\nStatus=Not connected\nProblem=no answer\nSince=2026-12-29 21:05\nResolvers=") || strings.Contains(got, "Number=") {
 		t.Errorf("outside, does not work:%s", got)
 	}
 	if got := text(cfg, "way-out"); !strings.Contains(got, "'dnstm reverse share -t way-out'") {
 		t.Errorf("inside, nobody there:%s", got)
 	}
-	fakeReverse(t, map[string]service.State{"dnstm-reverse@home": {Active: true, Age: time.Second}}, map[string]*reversesvc.State{"home": {Resolver: "1.1.1.1", Problem: "no answer", First: true}})
+	fakeReverse(t, map[string]service.State{"dnstm-reverse@home": {Active: true, Age: time.Second}}, map[string]*reversesvc.State{"home": {Problem: "no answer", First: true}})
 	if got := text(cfg, "home"); strings.Contains(got, "no answer") || !strings.Contains(got, "Status=Starting") {
 		t.Errorf("outside, too early to say:%s", got)
 	}
 	// What an old file says does not count.
-	fakeReverse(t, nil, map[string]*reversesvc.State{"way-out": {Servers: []reverse.Server{{Number: 1}}}, "home": {Resolver: "1.1.1.1"}})
+	fakeReverse(t, nil, map[string]*reversesvc.State{"way-out": {Servers: []reverse.Server{{Number: 1}}}, "home": {}})
 	if got := text(cfg, "way-out"); !strings.HasSuffix(got, "\n=None\n") {
 		t.Errorf("stopped, inside:%s", got)
 	}
-	if got := text(cfg, "home"); strings.Contains(got, "Through") {
+	if got := text(cfg, "home"); strings.Contains(got, "Since") {
 		t.Errorf("stopped, outside:%s", got)
 	}
 	single := reverseConfig("single")
@@ -259,17 +262,14 @@ func TestReportExit(t *testing.T) {
 		err := reportExit(&actions.Context{Output: out, IsInteractive: menu}, exit)
 		return strings.Join(out.calls, "\n"), err
 	}
-	if got, err := report(&reversesvc.State{Number: 0xcd, Resolver: "1.1.1.1"}, false); err != nil || !strings.Contains(got, "success: The tunnel works, through 1.1.1.1.") || !strings.Contains(got, "00000000000000cd") {
+	if got, err := report(&reversesvc.State{Number: 0xcd}, false); err != nil || !strings.Contains(got, "success: The tunnel works. This server is now a way out for h.example.com") || !strings.Contains(got, "00000000000000cd") {
 		t.Errorf("works: %s, %v", got, err)
 	}
-	broken := &reversesvc.State{Resolver: "1.1.1.1", Problem: "no answer"}
+	broken := &reversesvc.State{Problem: "no answer"}
 	got, err := report(broken, false)
-	if err == nil || strings.Contains(got, "success") || !strings.Contains(err.Error(), "does not work yet: no answer (through 1.1.1.1)\n") || !strings.Contains(err.Error(), "8.8.8.8, 1.1.1.1") ||
+	if err == nil || strings.Contains(got, "success") || !strings.Contains(err.Error(), "does not work yet: no answer\n") || !strings.Contains(err.Error(), "goes on trying through 8.8.8.8, 1.1.1.1. Check") ||
 		!strings.Contains(err.Error(), "'dnstm reverse status -t home'") {
 		t.Errorf("does not work: %s, %v", got, err)
-	}
-	if !strings.Contains(err.Error(), "goes on trying through 8.8.8.8, 1.1.1.1, each for 45 seconds.") {
-		t.Errorf("several resolvers: %v", err)
 	}
 	exit.Resolvers = []string{"192.0.2.1"}
 	heldLock = func() { heldLock = nil }

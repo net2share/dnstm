@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -22,12 +23,13 @@ import (
 // fills up, and the kernel drops packets of everything there.
 const queriesPerSocket = 50
 
-// googleRate is how many DNS queries the client sends to Google's resolver per
-// second. After a minute with about 1000, Google can stop answering for the
-// tunnel's domain for some 15 minutes. In our tests this limit cost no speed.
+// googleRate is how many DNS queries per second Google's resolvers get at most.
+// After a minute with about 1000, Google can stop answering for the tunnel's
+// domain for some 15 minutes, at all its addresses.
 const googleRate = 700
 
-var googleHosts = []string{"8.8.8.8", "8.8.4.4", "2001:4860:4860::8888", "2001:4860:4860::8844", "dns.google"}
+var googleHosts = []string{"8.8.8.8", "8.8.4.4", "2001:4860:4860::8888", "2001:4860:4860::8844", "2001:4860:4860::6464", "2001:4860:4860::64",
+	"dns.google", "dns.google.com", "8888.google", "dns64.dns.google"}
 
 // requestTimeout is how long the rest of a request may take: it is sent
 // together with the first byte.
@@ -51,36 +53,48 @@ type Outside struct {
 // NewOutside returns the outside part for a reverse tunnel. client is the
 // path of vaydns-client. The caller sets Changed and Logf.
 func NewOutside(c *config.ExitConfig, client string) (*Outside, error) {
-	o := &Outside{Opener: Opener{Client: client, Secret: c.SecretBytes(), Args: clientArgs(c)}, MaxConns: socks.DefaultMaxConns()}
-	o.Use = o.connect
-	for _, r := range c.ResolvedResolvers() {
+	args, resolvers, google := clientArgs(c), c.ResolvedResolvers(), 0
+	for _, r := range resolvers {
 		option, address, err := config.ParseResolver(r)
 		if err != nil {
 			return nil, err
 		}
-		args := []string{option, address}
+		args = append(args, option, address)
 		if isGoogle(address) {
-			args = append(args, "-rps", strconv.Itoa(googleRate))
+			google++
 		}
-		o.Resolvers = append(o.Resolvers, Resolver{r, args})
 	}
+	switch {
+	case google == 1 && len(resolvers) > 1:
+		// The client has no limit for one of them alone. Each of the others
+		// gets as many.
+		args = append(args, "-rps-per-resolver", strconv.Itoa(googleRate))
+	case google > 0:
+		args = append(args, "-rps", strconv.Itoa(googleRate)) // for all together
+	}
+	o := &Outside{Opener: Opener{Client: client, Secret: c.SecretBytes(), Args: args}, MaxConns: socks.DefaultMaxConns()}
+	o.Use = o.connect
 	return o, nil
 }
 
 // isGoogle reports whether a resolver, as host:port or a URL, is Google's.
 func isGoogle(address string) bool {
-	host, _, err := net.SplitHostPort(address)
-	if u, urlErr := url.Parse(address); urlErr == nil && u.Scheme == "https" {
-		host, err = u.Hostname(), nil
+	host, _, _ := net.SplitHostPort(address)
+	if u, err := url.Parse(address); err == nil && u.Scheme == "https" {
+		host = u.Hostname()
 	}
-	return err == nil && slices.Contains(googleHosts, strings.ToLower(host))
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if ip, err := netip.ParseAddr(host); err == nil { // it can be written in several ways
+		host = ip.Unmap().String()
+	}
+	return slices.Contains(googleHosts, host)
 }
 
 // clientArgs returns vaydns-client's options that do not depend on the
-// resolver.
+// resolvers.
 func clientArgs(c *config.ExitConfig) []string {
 	args := []string{"-pubkey", c.PubKey, "-domain", c.Domain, "-max-qname-len", strconv.Itoa(c.ResolvedMaxQnameLen()),
-		"-udp-queries-per-socket", strconv.Itoa(queriesPerSocket), "-log-level", "warning"}
+		"-udp-queries-per-socket", strconv.Itoa(queriesPerSocket)}
 	add := func(name, value string) {
 		if value != "" {
 			args = append(args, name, value)

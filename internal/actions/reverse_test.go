@@ -110,7 +110,8 @@ func TestParseResolvers(t *testing.T) {
 	for in, want := range map[string]string{
 		"": "", "8.8.8.8, 1.1.1.1": "", "8.8.8.8,1.1.1.1": "", // the default ones are not stored
 		"1.1.1.1,8.8.8.8": "1.1.1.1 8.8.8.8", " 9.9.9.9 ": "9.9.9.9",
-		"tls://1.1.1.1 https://dns.example/query": "tls://1.1.1.1 https://dns.example/query",
+		"tls://1.1.1.1 https://dns.example/query":           "tls://1.1.1.1 https://dns.example/query",
+		"192.0.2.1,192.0.2.2,192.0.2.3 192.0.2.4,192.0.2.5": "192.0.2.1 192.0.2.2 192.0.2.3 192.0.2.4 192.0.2.5",
 	} {
 		if got, err := ParseResolvers(in); err != nil || strings.Join(got, " ") != want {
 			t.Errorf("%q: %q, %v", in, got, err)
@@ -118,6 +119,12 @@ func TestParseResolvers(t *testing.T) {
 	}
 	if _, err := ParseResolvers("8.8.8.8,x://y"); err == nil {
 		t.Error("an unknown kind of resolver")
+	}
+	if _, err := ParseResolvers("8.8.8.8,https://dns.example:0/q"); err == nil || err.Error() != "resolver 'https://dns.example:0/q': its port must be a number between 1 and 65535" {
+		t.Errorf("a port that cannot exist: %v", err)
+	}
+	if _, err := ParseResolvers("192.0.2.1,192.0.2.2,192.0.2.3 192.0.2.4,192.0.2.5,192.0.2.6"); err == nil || err.Error() != "6 resolvers are too many: use at most 5" {
+		t.Errorf("one too many: %v", err)
 	}
 }
 

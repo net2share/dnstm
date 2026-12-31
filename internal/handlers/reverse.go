@@ -228,15 +228,16 @@ func reverseInfo(cfg *config.Config, r *ReverseTunnel) actions.InfoConfig {
 	if r.Exit == nil {
 		add("Proxy", r.Reverse.ProxyURL())
 	} else {
-		add("Resolvers", strings.Join(r.Exit.ResolvedResolvers(), ", "))
 		if s := r.State; s != nil && s.Problem == "" {
-			add("Through", s.Resolver)
 			add("Since", localTime(s.Since))
 			add("Number", reversesvc.Number(s.Number)+", in the other server's list")
 		} else if s != nil && r.Status() != "Starting" {
 			add("Problem", s.Problem)
 			add("Since", localTime(s.Since))
-			add("Trying", s.Resolver)
+		}
+		add("Resolvers", strings.Join(r.Exit.ResolvedResolvers(), ", "))
+		if r.State != nil && r.State.Hint != "" {
+			add("Note", r.State.Hint)
 		}
 	}
 	for _, u := range r.Units {

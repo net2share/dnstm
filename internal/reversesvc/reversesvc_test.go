@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/reverse"
 	"github.com/net2share/dnstm/internal/service"
+	"github.com/net2share/go-corelib/binman"
 )
 
 func TestUnitText(t *testing.T) {
@@ -51,12 +53,12 @@ func TestState(t *testing.T) {
 		t.Errorf("a missing file: %+v", s)
 	}
 	since := time.Now().Truncate(time.Second)
-	want := &State{Number: 1<<64 - 1, Resolver: "8.8.8.8", Problem: "no answer", Since: since}
+	want := &State{Number: 1<<64 - 1, Problem: "no answer", Hint: "old", Since: since}
 	if err := want.write("tag"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := ReadState("tag")
-	if err != nil || got.Number != want.Number || got.Resolver != want.Resolver || got.Problem != want.Problem || !got.Since.Equal(since) {
+	if err != nil || got.Number != want.Number || got.Problem != want.Problem || got.Hint != want.Hint || !got.Since.Equal(since) {
 		t.Errorf("%+v, %v", got, err)
 	}
 	want = &State{Servers: []reverse.Server{{Number: 7, Since: since, Main: true}}}
@@ -75,10 +77,10 @@ func TestState(t *testing.T) {
 func TestStateIsNotTrusted(t *testing.T) {
 	useRunDir(t, "tag")
 	path := StatePath("tag")
-	if err := os.WriteFile(path, []byte(`{"resolver":"\u001b[2J8.8.8.8\n","problem":"a\u0007b\u009bc d"}`), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"problem":"\u001b[2Ja\u0007b\u009bc d\n","hint":"\u001b[2Je\n"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if s, err := ReadState("tag"); err != nil || s.Resolver != "[2J8.8.8.8" || s.Problem != "abc d" {
+	if s, err := ReadState("tag"); err != nil || s.Problem != "[2Jabc d" || s.Hint != "[2Je" {
 		t.Errorf("%+v, %v", s, err)
 	}
 	if err := os.WriteFile(path, []byte("root:x:0:0"), 0600); err != nil {
@@ -105,8 +107,13 @@ func TestStateIsNotTrusted(t *testing.T) {
 }
 
 // fakeClient is the environment variable that makes this program behave as
-// vaydns-client, with the address of the inside server.
-const fakeClient = "DNSTM_TEST_REVERSE_STREAMS"
+// vaydns-client, with the address of the inside server. It has the version in
+// fakeVersion, and writes its options into the file in fakeArgs.
+const (
+	fakeClient  = "DNSTM_TEST_REVERSE_STREAMS"
+	fakeVersion = "DNSTM_TEST_REVERSE_VERSION"
+	fakeArgs    = "DNSTM_TEST_REVERSE_ARGS"
+)
 
 func TestMain(m *testing.M) {
 	if inside := os.Getenv(fakeClient); inside != "" {
@@ -117,6 +124,13 @@ func TestMain(m *testing.M) {
 }
 
 func runFakeClient(inside string) {
+	if os.Args[1] == "-v" {
+		fmt.Println(os.Getenv(fakeVersion))
+		return
+	}
+	if file := os.Getenv(fakeArgs); file != "" && os.WriteFile(file, []byte(strings.Join(os.Args[1:], " ")), 0600) != nil {
+		os.Exit(1)
+	}
 	ln, err := net.Listen("tcp", os.Args[slices.Index(os.Args, "-listen")+1])
 	if err != nil {
 		os.Exit(1)
@@ -152,6 +166,8 @@ func (b *syncBuffer) String() string {
 	defer b.mu.Unlock()
 	return b.b.String()
 }
+
+var logDate = regexp.MustCompile(`(?m)^\d+/\d+/\d+ \d+:\d+:\d+ `)
 
 // serve runs Serve until the returned func is called.
 func serve(t *testing.T, cfg *config.Config, tag string) (stop func()) {
@@ -222,7 +238,7 @@ func TestServe(t *testing.T) {
 	stopInside := serve(t, cfg, "way-out")
 	waitState(t, "way-out", func(s *State) bool { return len(s.Servers) == 0 })
 	stopOutside := serve(t, cfg, "home")
-	out := waitState(t, "home", func(s *State) bool { return s.Problem == "" && s.Resolver == "192.0.2.1" })
+	out := waitState(t, "home", func(s *State) bool { return s.Problem == "" })
 	if out.First {
 		t.Error("it works, but still counts as the first moment")
 	}
@@ -260,14 +276,17 @@ func TestServe(t *testing.T) {
 	stopOutside = serve(t, cfg, "home")
 	in = waitState(t, "way-out", func(s *State) bool { return len(s.Servers) == 1 })
 	waitState(t, "home", func(s *State) bool { return s.Problem == "" && s.Number == in.Servers[0].Number })
+	stopInside()
+	if out := waitState(t, "home", func(s *State) bool { return s.Problem != "" }); out.First {
+		t.Error("it has worked, but this counts as the first moment")
+	}
 	stopOutside()
-	waitState(t, "way-out", func(s *State) bool { return len(s.Servers) == 0 })
-	for text, want := range map[string]int{"servers connected: 1, in use: ": 2, "no server is connected": 2, "the tunnel works, through 192.0.2.1": 2} {
+	for text, want := range map[string]int{"servers connected: 1, in use: ": 2, "no server is connected": 1, "a way out for r.example.com, through 192.0.2.1\n": 2,
+		"connecting\n": 2, "the tunnel works\n": 2, "the tunnel does not work: no answer from the other server\n": 1} {
 		if n := strings.Count(logged.String(), text); n < want {
 			t.Errorf("%q is %d times in the log, want at least %d", text, n, want)
 		}
 	}
-	stopInside()
 	if c, err := net.Dial("tcp", b.Reverse.Proxy); err == nil {
 		c.Close()
 		t.Error("the proxy still listens")
@@ -292,8 +311,8 @@ func TestLogs(t *testing.T) {
 	}
 }
 
-// Right after the start, no answer is no problem yet.
-func TestServeOutsideFirstState(t *testing.T) {
+// All resolvers go to one client; up to v0.4.0, that takes only one.
+func TestServeOutside(t *testing.T) {
 	if !binary.CPUSupported() {
 		t.Skip("no vaydns-client for this CPU")
 	}
@@ -304,17 +323,93 @@ func TestServeOutsideFirstState(t *testing.T) {
 	t.Setenv(binary.DefaultBinaries[binary.BinaryVayDNSClient].EnvVar, self)
 	t.Setenv(fakeClient, "127.0.0.1:1") // nothing listens there
 	key := strings.Repeat("0a", reverse.SecretSize)
-	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
-	defer stop()
-	var states []State
-	if err := serveOutside(ctx, &config.ExitConfig{Tag: "home", Domain: "r.example.com", PubKey: key, Secret: key}, func(string, string, ...any) {}, func(s *State) {
-		states = append(states, *s)
+	const isOld = "vaydns-client is older than v0.4.1 and uses only 9.9.9.9. For a newer one: 'dnstm reverse start -t home'"
+	const bad, skipped = "https://me:pw@dns.example:0/me", "the resolver https://dns.example:0 is not used: its port must be a number between 1 and 65535"
+	const through = "DATE Reverse tunnel: this server is a way out for r.example.com, through "
+	var logged syncBuffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+	for _, tt := range []struct {
+		version         string
+		resolvers       []string
+		args, hint, log string
+	}{
+		{"0.4.1", []string{"9.9.9.9", "tls://8.8.8.8"}, "-udp 9.9.9.9:53 -dot 8.8.8.8:853 -rps-per-resolver 700", "", through + "9.9.9.9, tls://8.8.8.8\n"},
+		{"0.4.0", []string{"9.9.9.9", "tls://8.8.8.8"}, "-udp 9.9.9.9:53", isOld, through + "9.9.9.9\nDATE [reverse] " + isOld + "\n"},
+		{"0.4.0", []string{"9.9.9.9"}, "-udp 9.9.9.9:53", "", through + "9.9.9.9\n"},
+		{"0.4.1", nil, "-udp 8.8.8.8:53 -udp 1.1.1.1:53 -rps-per-resolver 700", "", through + "8.8.8.8, 1.1.1.1\n"},
+		// The rest of a URL may identify the user, so it is not in the log.
+		{"0.4.1", []string{bad, "https://me:pw@dns.example/me"}, "-doh https://me:pw@dns.example/me", skipped, through + "https://dns.example\nDATE [reverse] " + skipped + "\n"},
+		{"0.4.0", []string{bad, "9.9.9.9"}, "-udp 9.9.9.9:53", skipped, through + "9.9.9.9\nDATE [reverse] " + skipped + "\n"},
+		{"0.4.0", []string{bad, "9.9.9.9", "1.1.1.1"}, "-udp 9.9.9.9:53", skipped + "; " + isOld, through + "9.9.9.9\nDATE [reverse] " + skipped + "; " + isOld + "\n"},
+	} {
+		logged.b.Reset()
+		file := filepath.Join(t.TempDir(), "args")
+		t.Setenv(fakeArgs, file)
+		t.Setenv(fakeVersion, tt.version)
+		ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+		var states []State
+		if err := serveOutside(ctx, &config.ExitConfig{Tag: "home", Domain: "r.example.com", PubKey: key, Secret: key, Resolvers: tt.resolvers}, func(string, string, ...any) {}, func(s *State) {
+			states = append(states, *s)
+			stop()
+		}); err != nil {
+			t.Fatal(err)
+		}
 		stop()
-	}); err != nil {
+		if args, err := os.ReadFile(file); err != nil || !strings.HasSuffix(string(args), " -udp-queries-per-socket 50 "+tt.args) {
+			t.Errorf("%s with %v: %s, %v", tt.version, tt.resolvers, args, err)
+		}
+		// Right after the start, no answer is no problem yet.
+		if len(states) == 0 || !states[0].First || states[0].Problem != "no answer from the other server" || states[0].Hint != tt.hint {
+			t.Errorf("%s with %v: %+v", tt.version, tt.resolvers, states)
+		}
+		if got := logDate.ReplaceAllString(logged.String(), "DATE "); got != tt.log {
+			t.Errorf("%s with %v: the log is\n%s", tt.version, tt.resolvers, got)
+		}
+	}
+}
+
+// If no resolver can be used, the service says so and stays: systemd would
+// start it again and again.
+func TestServeOutsideWithoutResolver(t *testing.T) {
+	if !binary.CPUSupported() {
+		t.Skip("no vaydns-client for this CPU")
+	}
+	self, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if len(states) == 0 || !states[0].First || states[0].Problem == "" || states[0].Resolver == "" {
-		t.Errorf("%+v", states)
+	t.Setenv(binary.DefaultBinaries[binary.BinaryVayDNSClient].EnvVar, self)
+	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stop()
+	saved, ended := make(chan State, 1), make(chan error, 1)
+	go func() {
+		ended <- serveOutside(ctx, &config.ExitConfig{Tag: "home", Resolvers: []string{"https://dns.example:0/me"}}, nil, func(s *State) { saved <- *s })
+	}()
+	select {
+	case s := <-saved:
+		if s.First || s.Problem != "the resolver https://dns.example:0 is not used: its port must be a number between 1 and 65535" {
+			t.Errorf("%+v", s)
+		}
+	case err := <-ended:
+		t.Fatalf("ended without a word: %v", err)
+	}
+	select {
+	case err := <-ended:
+		t.Fatalf("ended by itself: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	stop()
+	if err := <-ended; err != nil {
+		t.Error(err)
+	}
+}
+
+// The vaydns-client that dnstm installs must take several resolvers.
+func TestPinnedClient(t *testing.T) {
+	pinned := binary.DefaultBinaries[binary.BinaryVayDNSClient].PinnedVersion
+	if binman.CompareVersions(pinned, severalResolvers) < 0 {
+		t.Errorf("dnstm installs vaydns-client %s, but a way out needs %s for several resolvers", pinned, severalResolvers)
 	}
 }
 

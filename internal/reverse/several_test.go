@@ -177,9 +177,9 @@ func (in *insideTest) startServerOn(number uint64, u *memTunnel) *outsideServer 
 			}()
 			return b, nil
 		}}
-	o.Use = o.connect
+	o.Use, o.Changed = o.connect, func(error) {}
 	go func() {
-		o.keep(ctx, stop, u.dial, func(error) {})
+		o.keep(ctx, stop, u.dial)
 		close(o.ended)
 	}()
 	return o
