@@ -720,6 +720,11 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 		ctx.Output.Status(fmt.Sprintf("Record Type: %s", rt))
 	}
 
+	if note := rootKeyNote(backend); note != "" {
+		ctx.Output.Println()
+		ctx.Output.Info(note)
+	}
+
 	if ctx.IsInteractive {
 		ctx.Output.EndProgress()
 	} else {
