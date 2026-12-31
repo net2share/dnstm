@@ -21,7 +21,7 @@ var inMenu = map[string]string{
 	"tunnel share":   "Tunnels → TAG → Share",
 	"tunnel logs":    "Tunnels → TAG → Logs",
 	"tunnel remove":  "Tunnels → TAG → Remove",
-	"reverse add":    "Reverse tunnels → This server needs a way out",
+	"reverse add":    "Reverse tunnels → This server is restricted",
 	"reverse join":   "Reverse tunnels → This server is the way out",
 	"reverse list":   "Reverse tunnels",
 	"reverse status": "Reverse tunnels → TAG → Status",

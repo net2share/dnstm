@@ -29,7 +29,7 @@ A CLI tool to deploy and manage DNS tunnel servers on Linux. Run single tunnels 
 - systemd service management with security hardening
 - SSH tunnel user management with sshd hardening
 - Built-in SOCKS5 proxy with generated credentials that refuses private and local destinations
-- Reverse tunnels: a way out to the internet, through another server, for one that cannot reach it freely
+- Reverse tunnels: fast uploads from a restricted server, through another server with free internet access
 
 ## System Overview
 
@@ -223,17 +223,17 @@ sudo dnstm tunnel share -t dnstt-ssh --user tunnel-user --password secret
 
 ### Reverse Tunnels
 
-A server that cannot reach the internet freely can use another server as its way out. Its programs then connect through a SOCKS5 proxy on `127.0.0.1`.
+The programs on a restricted server can upload fast through another server, with a SOCKS5 proxy on `127.0.0.1`. Their downloads are slow that way: for those, use a direct tunnel, with the client on the restricted server. A reverse tunnel might also help if that server cannot reach any DNS resolver itself.
 
 ```bash
-# On the server that needs a way out. It prints the command for the other server
+# On the restricted server. It prints the command for the other server
 sudo dnstm reverse add -d r.example.com
 
 # On a server with free internet access
 sudo dnstm reverse join 'dnst://...'
 ```
 
-See [Reverse Tunnels](docs/REVERSE.md) for how programs use the proxy, what speed to expect, and the limits.
+See [Reverse Tunnels](docs/REVERSE.md) for which of the two you need, how programs use the proxy, what speed to expect, and the limits.
 
 ### Common Commands
 
@@ -278,7 +278,7 @@ sudo dnstm router mode multi
 - [CLI Reference](docs/CLI.md) - Complete command reference
 - [Configuration](docs/CONFIGURATION.md) - Configuration files and options
 - [Client Setup](docs/CLIENT.md) - Client-side connection guides
-- [Reverse Tunnels](docs/REVERSE.md) - A way out for a server that cannot reach the internet freely
+- [Reverse Tunnels](docs/REVERSE.md) - Fast uploads from a restricted server, and when a direct tunnel is better
 - [Upgrading](docs/UPGRADING.md) - Upgrading a server, also from v0.7.1
 - [Development](docs/DEVELOPMENT.md) - Action-based architecture and adding commands
 - [Testing](docs/TESTING.md) - Testing guide and remote test setup

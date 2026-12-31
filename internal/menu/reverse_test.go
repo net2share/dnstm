@@ -131,9 +131,9 @@ func TestReversePages(t *testing.T) {
 		options []tui.MenuOption
 		want    string
 	}{
-		"list": {reverseMenu([]handlers.ReverseTunnel{inside, outside, stray}), "This server needs a way out=reverse.add|This server is the way out=reverse.join||" +
-			"✗ way-out (needs a way out)=reverse:way-out|○ home (is the way out)=reverse:home|● old (not in the config)=reverse:old||Back=back"},
-		"empty list":               {reverseMenu(nil), "This server needs a way out=reverse.add|This server is the way out=reverse.join||Back=back"},
+		"list": {reverseMenu([]handlers.ReverseTunnel{inside, outside, stray}), "This server is restricted=reverse.add|This server is the way out=reverse.join||" +
+			"✗ way-out (restricted side)=reverse:way-out|○ home (is the way out)=reverse:home|● old (not in the config)=reverse:old||Back=back"},
+		"empty list":               {reverseMenu(nil), "This server is restricted=reverse.add|This server is the way out=reverse.join||Back=back"},
 		"runs":                     {reverseOptions(multi, &inside), share + "Restart=start|Stop=stop|Remove=remove|Back=back"},
 		"stopped":                  {reverseOptions(multi, &stopped), share + "Start=start|Remove=remove|Back=back"},
 		"active in single mode":    {reverseOptions(single("way-out"), &stopped), share + "Start=start|Remove=remove|Back=back"},
@@ -186,8 +186,8 @@ func TestReverseMenu(t *testing.T) {
 	page := []string{"Status", "Share (link for the other server)", "Logs", "Make active (replaces 'over-web')", "Remove", "Back"}
 	uitest.Answer(t,
 		choose("DNSTM", "Reverse tunnels"),
-		choose("Reverse tunnels", "○ way-out").Shows("Begin on the one that needs it"),
-		choose("way-out (Stopped)", "Make active").Shows("This server needs a way out\nr.example.com\nSOCKS5 proxy: 127.0.0.1:2001").Offers(page...),
+		choose("Reverse tunnels", "○ way-out").Shows("Begin on the restricted server"),
+		choose("way-out (Stopped)", "Make active").Shows("This server is restricted\nr.example.com\nSOCKS5 proxy: 127.0.0.1:2001").Offers(page...),
 		choose("way-out (Stopped)", "Share").Has("status"),
 		choose("way-out (Stopped)", "Remove").Has("share"),
 		choose("Remove reverse tunnel 'way-out'?", "No"),

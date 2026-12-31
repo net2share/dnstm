@@ -177,7 +177,7 @@ Forward traffic to any custom address.
 
 ### Reverse Backend
 
-The way out of a [reverse tunnel](REVERSE.md), on the server that needs one. `dnstm reverse add` creates it together with its tunnel.
+The way out of a [reverse tunnel](REVERSE.md), on the restricted server. `dnstm reverse add` creates it together with its tunnel.
 
 ```json
 {

@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 162" role="img" aria-labelledby="d">
-<title id="d">Reverse tunnel: a program on the server that needs a way out uses a SOCKS5 proxy on the same server. The proxy sends the traffic through vaydns-server and a DNS resolver to vaydns-client on another server, the way out, which connects to the internet. The way out opens the tunnel.</title>
+<title id="d">Reverse tunnel: a program on the restricted server uses a SOCKS5 proxy on the same server. The proxy sends the traffic through vaydns-server and a DNS resolver to vaydns-client on another server, the way out, which connects to the internet. The way out opens the tunnel.</title>
 <style>text{font:16px -apple-system,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif;text-anchor:middle;fill:#E6EDF3}.m{font:15.5px ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace}.s{font-size:14px;fill:#9198A1}rect,path{fill:none;stroke:#E6EDF3;stroke-width:1.3}.n{stroke:#9198A1;stroke-width:1}.h{stroke:#565E67;stroke-width:1.2}.t{stroke:#FF4A1C;stroke-width:3}</style>
-<path class="n" d="M1 44v-8H383v8"/><text class="s" x="192" y="25">server that needs a way out</text>
+<path class="n" d="M1 44v-8H383v8"/><text class="s" x="192" y="25">restricted server</text>
 <path class="n" d="M638 44v-8H772v8"/><text class="s" x="705" y="25">the way out</text>
 <path class="h" d="M414 50L420 44M414 59L429 44M414 68L438 44M414 77L438 53M414 86L438 62M414 95L438 71M414 104L438 80M414 113L438 89M414 122L438 98M414 131L438 107M420 134L438 116M429 134L438 125"/>
 <path d="M81 91H103M219 91H241M772 91H794"/>

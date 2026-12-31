@@ -132,7 +132,7 @@ func (r *ReverseTunnel) Side() string {
 	if r.Exit != nil {
 		return "is the way out"
 	}
-	return "needs a way out"
+	return "is restricted"
 }
 
 // GetReverseTunnel returns the reverse tunnel tag, or nil.
@@ -419,7 +419,7 @@ func HandleReverseShare(ctx *actions.Context) error {
 	}
 	if exit != nil {
 		return actions.NewActionError(fmt.Sprintf("this server is the way out in '%s', and does not make the link", tag),
-			"The server that needs a way out does: 'dnstm reverse share -t <tag>' there")
+			"The restricted server does: 'dnstm reverse share -t <tag>' there")
 	}
 	return HandleTunnelShare(ctx)
 }

@@ -18,9 +18,10 @@ func init() {
 	Register(&Action{
 		ID:    ActionReverse,
 		Use:   "reverse",
-		Short: "Manage reverse tunnels, a way out for servers without one",
-		Long: "Manage reverse tunnels.\n\nA server whose programs cannot reach the internet freely gets a way out through another server.\n" +
-			"  1. On the server that needs a way out: dnstm reverse add -d DOMAIN\n" +
+		Short: "Manage reverse tunnels, for fast uploads from a restricted server",
+		Long: "Manage reverse tunnels.\n\nThe programs on a restricted server get a way out through another server. They upload fast and download slowly. For downloads, a direct tunnel is better: run vaydns-client on the restricted server. " +
+			"A reverse tunnel might also help if the restricted server cannot reach any DNS resolver itself, because it only has to answer queries.\n" +
+			"  1. On the restricted server: dnstm reverse add -d DOMAIN\n" +
 			"  2. On a server with free internet access: the 'dnstm reverse join' command that the first one prints\n\n" +
 			"The other commands work on both servers.",
 		MenuLabel:         "Reverse tunnels",
@@ -35,9 +36,9 @@ func init() {
 		Parent:    ActionReverse,
 		Use:       "add",
 		Short:     "Give this server a way out through another server",
-		Long: "Create a reverse tunnel on the server that needs a way out: a VayDNS tunnel, and a SOCKS5 proxy for the programs on this server.\n\n" +
+		Long: "Create a reverse tunnel on the restricted server: a VayDNS tunnel, and a SOCKS5 proxy for the programs on this server. They upload fast through it, and download slowly.\n\n" +
 			"It prints the command for the other server, which has free internet access and becomes the way out.",
-		MenuLabel:         "This server needs a way out",
+		MenuLabel:         "This server is restricted",
 		RequiresRoot:      true,
 		RequiresInstalled: true,
 		Inputs: []InputField{
@@ -148,7 +149,7 @@ func init() {
 				Label:           "Link",
 				Type:            InputTypeText,
 				Required:        true,
-				Description:     "The dnst:// link from the server that needs a way out",
+				Description:     "The dnst:// link from the restricted server",
 				InteractiveOnly: true,
 				MenuCheck: func(ctx *Context, v string) error {
 					exit, err := ParseReverseLink(v)
@@ -210,7 +211,7 @@ func init() {
 		Parent:       ActionReverse,
 		Use:          "status",
 		Short:        "Show the status of a reverse tunnel",
-		Long:         "Show whether a reverse tunnel works: on the server that needs a way out, which servers are connected; on the way out, through which resolver, or what is wrong",
+		Long:         "Show whether a reverse tunnel works: on the restricted server, which servers are connected; on the way out, through which resolver, or what is wrong",
 		MenuLabel:    "Status",
 		RequiresRoot: true,
 		Args:         reverseTag(),
@@ -287,7 +288,7 @@ func init() {
 		Parent:       ActionReverse,
 		Use:          "share",
 		Short:        "Print the link for the other server again",
-		Long:         "Print the dnst:// link for 'dnstm reverse join' again. Only the server that needs a way out has it.",
+		Long:         "Print the dnst:// link for 'dnstm reverse join' again. Only the restricted server has it.",
 		MenuLabel:    "Share",
 		RequiresRoot: true,
 		Args:         reverseTag(),
@@ -404,7 +405,7 @@ func ParseReverseLink(link string) (*config.ExitConfig, error) {
 			what += fmt.Sprintf(" with the backend %s", b)
 		}
 		return nil, NewActionError(what+", not for a reverse tunnel",
-			"The right one is made on the other server, the one that needs a way out: 'dnstm reverse add'")
+			"The right one is made on the other server, the restricted one: 'dnstm reverse add'")
 	}
 	if t := c.Transport.Type; t != string(config.TransportVayDNS) {
 		return nil, fmt.Errorf("this link needs a newer dnstm: it does not know reverse tunnels over '%s'", strings.Trim(fmt.Sprintf("%.40q", t), `"`))

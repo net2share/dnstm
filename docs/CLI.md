@@ -179,10 +179,10 @@ On a terminal, it asks for the password without showing it. It works with `backe
 
 ## Reverse Tunnel Commands
 
-A reverse tunnel gives a server a way out to the internet through another server. See [Reverse Tunnels](REVERSE.md) for the whole picture.
+A reverse tunnel gives a restricted server a way out to the internet through another server. Its programs upload fast and download slowly. See [Reverse Tunnels](REVERSE.md) for the whole picture, and for when a direct tunnel is better.
 
 ```bash
-dnstm reverse add -d <domain> [flags]      # On the server that needs a way out
+dnstm reverse add -d <domain> [flags]      # On the restricted server
 dnstm reverse join (<link> | -) [flags]    # On the server that becomes the way out
 dnstm reverse list                         # List the reverse tunnels of this server
 dnstm reverse status -t <tag>              # Show whether it works, and through what
