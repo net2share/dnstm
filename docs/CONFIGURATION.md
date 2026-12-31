@@ -100,13 +100,15 @@ Forward traffic to a SOCKS5 proxy. The built-in `socks` backend is served by dns
 }
 ```
 
-Without `socks`, the proxy needs no authentication. It listens only on loopback, but everyone who can use a tunnel to it then gets to the internet through your server. A config loaded without a `socks` backend keeps the server's current one, credentials included.
+Without `socks`, the proxy needs no authentication. It listens only on loopback, but everyone who can use a tunnel to it then gets to the internet through your server. With a Slipstream tunnel, knowing its domain is enough. A config loaded without a `socks` backend keeps the server's current one, credentials included.
 
 Authentication can also be configured via CLI: `dnstm backend auth -t socks --user myuser --password mypass`, or turned off with `--disable`. User and password are at most 255 bytes each. The config file is readable only by root and the `dnstm` group (mode 0640), since it holds these credentials.
 
 ### SSH Backend
 
 Forward traffic to an SSH server. Create its users with `sudo dnstm ssh-users`, see [SSH Users](CLI.md#ssh-users). Unlike clients of the SOCKS5 proxy, they can connect to everything that the server can reach, also to services on its `127.0.0.1` and in its private network.
+
+If root can log in to this server with a password, an SSH key is safer. Once root can log in with one, set `PermitRootLogin` to `prohibit-password` in sshd's configuration, and reload sshd.
 
 ```json
 {

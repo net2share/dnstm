@@ -4,7 +4,7 @@
 
 **DNSTT and Slipstream tunnels:** use dnstc as below, or their own clients.
 
-**Browsing:** Chrome and Firefox cannot log in to a SOCKS5 proxy, and the built-in proxy has a login, so `curl` works with a SOCKS backend but the browser does not. Use a tunnel with the SSH backend instead: `ssh -D` gives the browser a proxy without a login. Or turn the login off with `sudo dnstm backend auth -t socks --disable`. That is less safe: everyone who can use a tunnel to this proxy then gets to the internet through your server.
+**Browsing:** Chrome and Firefox cannot log in to a SOCKS5 proxy, and the built-in proxy has a login, so `curl` works with a SOCKS backend but the browser does not. Use a tunnel with the SSH backend instead: `ssh -D` gives the browser a proxy without a login. Or turn the login off with `sudo dnstm backend auth -t socks --disable`. That is less safe: everyone who can use a tunnel to this proxy then gets to the internet through your server. With Slipstream, knowing the domain is enough.
 
 **Privacy:** with plain DNS (`-udp`, `-tcp`, and always with Slipstream), your network can see the domain of the tunnel. `-doh` and `-dot` hide it, but not the amount of traffic.
 
