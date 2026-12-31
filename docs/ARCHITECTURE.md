@@ -26,18 +26,10 @@ Transports forward traffic to backends:
 
 ### Single-Tunnel Mode
 
-```
-┌─────────────────────────────────────────────────┐
-│                    Server                        │
-│                                                  │
-│  Port 53 ──────────────────► Active Transport   │
-│                                   :53            │
-│                                     │            │
-│                                     ▼            │
-│                              Target Service      │
-│                              (SSH/SOCKS/SS)      │
-└─────────────────────────────────────────────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/single-mode-dark.svg">
+  <img src="images/single-mode-light.svg" alt="Single mode: DNS resolvers send the queries to port 53 of your server, where the active tunnel listens. It hands the traffic to its backend, which connects to the internet.">
+</picture>
 
 - One transport handles DNS queries at a time
 - Active transport binds directly to port 53 on the external IP
@@ -48,18 +40,10 @@ Transports forward traffic to backends:
 
 > **Note:** Multi-mode overhead is typically minimal. Performance varies by transport and connection method. See [Benchmarks](BENCHMARKS-v0.5.0.md) for details.
 
-```
-┌─────────────────────────────────────────────────┐
-│                    Server                        │
-│                                                  │
-│  Port 53 ──► DNS Router ──┬──► Transport 1      │
-│                           │      :5310           │
-│                           ├──► Transport 2      │
-│                           │      :5311           │
-│                           └──► Transport N      │
-│                                  :531N           │
-└─────────────────────────────────────────────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/multi-mode-dark.svg">
+  <img src="images/multi-mode-light.svg" alt="Multi mode: DNS resolvers send the queries to port 53 of your server, where the DNS router listens. It passes each query on to the tunnel of that domain. The tunnels listen on 127.0.0.1, from port 5310 on, and hand the traffic to their backends, which connect to the internet.">
+</picture>
 
 - All transports run simultaneously
 - DNS router on port 53 routes queries by domain

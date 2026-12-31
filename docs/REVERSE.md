@@ -9,11 +9,10 @@ Two servers take part, both with dnstm:
 
 It is the opposite of an ordinary tunnel, where clients go out through the server that runs it.
 
-```
-program ──► SOCKS5 proxy ──► VayDNS tunnel ◄── DNS resolver ◄── the way out ──► internet
-            127.0.0.1:1080                                      (opens the tunnel)
-└──────── server that needs a way out ────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/reverse-tunnel-dark.svg">
+  <img src="images/reverse-tunnel-light.svg" alt="A program on the server that needs a way out uses a SOCKS5 proxy on 127.0.0.1:1080. The proxy sends the traffic through vaydns-server and a DNS resolver to vaydns-client on the way out, which connects to the internet. The way out opens the tunnel.">
+</picture>
 
 ## Setup
 

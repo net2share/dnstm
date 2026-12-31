@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 282" role="img" aria-labelledby="d">
+<title id="d">Multi mode: DNS resolvers send the queries to port 53 of the server, where the DNS router listens. It passes each query on to the tunnel of that domain. The tunnels listen on 127.0.0.1, from port 5310 on, and hand the traffic to their backends, which connect to the internet.</title>
+<style>text{font:16px -apple-system,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif;text-anchor:middle;fill:#E6EDF3}.m{font:15.5px ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace}.s{font-size:14px;fill:#9198A1}rect,path{fill:none;stroke:#E6EDF3;stroke-width:1.3}.n{stroke:#9198A1;stroke-width:1}.h{stroke:#565E67;stroke-width:1.2}.t{stroke:#FF4A1C;stroke-width:3}</style>
+<path class="t" d="M132 165H190"/>
+<path class="n" d="M190 44v-8H731v8"/><text class="s" x="460.5" y="25">your server</text>
+<path d="M326 165H352M352 91V239M352 91H378M352 165H378M352 239H378"/>
+<path d="M524 91H550M524 165H576M524 239H550M550 91V239M731 165H783"/>
+<rect x="1" y="136" width="131" height="58"/><text x="66.5" y="170">DNS resolvers</text>
+<rect x="190" y="136" width="136" height="58"/><text x="258" y="161">DNS router</text><text class="s" x="258" y="181">port 53</text>
+<rect x="378" y="62" width="146" height="58"/><text x="451" y="87">tunnel 1</text><text class="s" x="451" y="107">127.0.0.1:5310</text>
+<rect x="378" y="136" width="146" height="58"/><text x="451" y="161">tunnel 2</text><text class="s" x="451" y="181">127.0.0.1:5311</text>
+<rect x="378" y="210" width="146" height="58"/><text x="451" y="235">tunnel 3, …</text><text class="s" x="451" y="255">127.0.0.1:5312</text>
+<rect x="576" y="136" width="155" height="58"/><text x="653.5" y="161">backends</text><text class="s" x="653.5" y="181">SOCKS5, SSH, …</text>
+<rect x="783" y="136" width="96" height="58"/><text x="831" y="170">internet</text>
+</svg>
