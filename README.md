@@ -6,9 +6,9 @@ A CLI tool to deploy and manage DNS tunnel servers on Linux. Run single tunnels 
 
 | Transport      | Description                                      |
 | -------------- | ------------------------------------------------ |
-| **VayDNS**     | Next-gen DNS tunnel with Curve25519 keys and KCP |
+| **VayDNS**     | Our own fork of DNSTT. Suggested for new tunnels |
 | **DNSTT**      | Classic DNS tunnel using Curve25519 keys         |
-| **Slipstream** | High-performance DNS tunnel with TLS encryption  |
+| **Slipstream** | DNS tunnel with TLS encryption                   |
 
 ## Supported Backends
 
@@ -88,6 +88,8 @@ ns.example.com.  IN  A   YOUR_SERVER_IP
 t.example.com.   IN  NS  ns.example.com.
 ```
 
+Add no AAAA record for `ns`: by default, dnstm answers over IPv4 only, and queries over IPv6 would be lost. See [DNS zone](https://github.com/net2share/vaydns/blob/main/docs/dns-setup.md#dns-zone) of VayDNS for more about these records. If your hosting provider has a firewall of its own, open port 53 there for UDP and TCP.
+
 Choose a short, neutral name for the tunnel, like `t` here: some networks block names that hint at a tunnel or a VPN.
 
 ### Concepts
@@ -123,21 +125,21 @@ In single mode, the default, only the active tunnel runs: the first one you add,
 # Run several tunnels at once (optional)
 sudo dnstm router mode multi
 
+# Add vaydns + socks tunnel
+sudo dnstm tunnel add -t vaydns-socks --transport vaydns --backend socks --domain t4.example.com
+
 # Add slipstream + socks tunnel
 sudo dnstm tunnel add -t slip-socks --transport slipstream --backend socks --domain t1.example.com
 
 # Change the generated SOCKS5 credentials (optional)
 sudo dnstm backend auth -t socks --user myuser --password mypass
 
-# Add dnstt + ssh tunnel
+# Add dnstt + ssh tunnel. Create the SSH user with: sudo dnstm ssh-users
 sudo dnstm tunnel add -t dnstt-ssh --transport dnstt --backend ssh --domain t2.example.com
 
 # Add a shadowsocks backend, then a slipstream tunnel that uses it
 sudo dnstm backend add -t my-ss --type shadowsocks --password mypass123 --method aes-256-gcm
 sudo dnstm tunnel add -t slip-ss --transport slipstream --backend my-ss --domain t3.example.com
-
-# Add vaydns + socks tunnel
-sudo dnstm tunnel add -t vaydns-socks --transport vaydns --backend socks --domain t4.example.com
 
 # Add slipstream + custom backend (e.g., MTProto proxy)
 sudo dnstm backend add -t mtproto --type custom --address 127.0.0.1:8443
@@ -239,7 +241,7 @@ Example `config.json` (certs/keys auto-generated when paths are omitted):
 
 ### Share with Client
 
-Generate a `dnst://` URL ([dnst-url-spec](https://github.com/net2share/dnst-url-spec) v1.1) to share tunnel configuration with a client such as [dnstc](https://github.com/net2share/dnstc). dnstc does not support VayDNS tunnels or custom backends yet; see [Client Setup](docs/CLIENT.md) for those:
+Generate a `dnst://` URL ([dnst-url-spec](https://github.com/net2share/dnst-url-spec) v1.1) to share tunnel configuration with a client such as [dnstc](https://github.com/net2share/dnstc). dnstc does not support VayDNS tunnels or custom backends yet; see [Client Setup](docs/CLIENT.md) for those. Keep the URL private: it contains the login.
 
 ```bash
 # SOCKS or Shadowsocks tunnel
@@ -294,7 +296,7 @@ sudo dnstm router switch -t <tag>
 
 All tunnels run simultaneously. DNS router handles domain-based routing.
 
-> **Note:** Multi-mode overhead is typically minimal. Performance varies by transport and connection method. See [Benchmarks](docs/BENCHMARKS-v0.5.0.md) for details.
+Each query goes through the router first.
 
 ```bash
 sudo dnstm router mode multi
@@ -310,7 +312,6 @@ sudo dnstm router mode multi
 - [Upgrading](docs/UPGRADING.md) - Upgrading a server, also from v0.7.1
 - [Development](docs/DEVELOPMENT.md) - Action-based architecture and adding commands
 - [Testing](docs/TESTING.md) - Testing guide and remote test setup
-- [Benchmarks](docs/BENCHMARKS-v0.5.0.md) - Performance benchmarks
 
 ## Requirements
 
