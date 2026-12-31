@@ -108,7 +108,7 @@ Authentication can also be configured via CLI: `dnstm backend auth -t socks --us
 
 Forward traffic to an SSH server. Create its users with `sudo dnstm ssh-users`, see [SSH Users](CLI.md#ssh-users). Unlike clients of the SOCKS5 proxy, they can connect to everything that the server can reach, also to services on its `127.0.0.1` and in its private network.
 
-If root can log in to this server with a password, an SSH key is safer. Once root can log in with one, set `PermitRootLogin` to `prohibit-password` in sshd's configuration, and reload sshd.
+If root can log in to this server with a password, an SSH key is safer. Once root can log in with one, set `PermitRootLogin` to `prohibit-password`, also in the files in `/etc/ssh/sshd_config.d`, because those count first, and reload sshd.
 
 ```json
 {
