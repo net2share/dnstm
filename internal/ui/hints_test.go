@@ -45,7 +45,7 @@ func TestMessageNamesMenu(t *testing.T) {
 
 // Each command that a message names is in the menu, or known not to be.
 func TestCommandsInMenu(t *testing.T) {
-	notInMenu := []string{"config load <file>", "config validate <file>", "install --force", "uninstall --force", "update --force"}
+	notInMenu := []string{"config load <file>", "config validate <file>", "install --force", "tunnel add --help", "uninstall --force", "update --force"}
 	found := 0
 	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || strings.HasSuffix(path, "ui/hints.go") {

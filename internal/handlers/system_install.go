@@ -220,10 +220,7 @@ func HandleInstall(ctx *actions.Context) error {
 		ctx.Output.EndProgress()
 	} else {
 		ctx.Output.Println()
-		ctx.Output.Info("Next steps:")
-		ctx.Output.Println("  1. Add backend (optional): dnstm backend add")
-		ctx.Output.Println("  2. Add tunnel: dnstm tunnel add")
-		ctx.Output.Println()
+		ctx.Output.Info("Next: add a tunnel, in the menu ('dnstm') or with options ('dnstm tunnel add --help')")
 	}
 
 	return nil

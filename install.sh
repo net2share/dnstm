@@ -183,7 +183,6 @@ echo "Installing transport binaries..."
 
 echo ""
 echo "Getting started:"
-echo "  ${BINARY_NAME}              # Interactive menu"
-echo "  ${BINARY_NAME} tunnel add   # Add a tunnel"
+echo "  ${SUDO_USER:+sudo }${BINARY_NAME}   # Opens the menu. To add a tunnel, choose Tunnels, then Add"
 echo ""
 echo "Documentation: https://github.com/${REPO}"
