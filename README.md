@@ -6,7 +6,7 @@ A CLI tool to deploy and manage DNS tunnel servers on Linux. Run single tunnels 
 
 | Transport      | Description                                      |
 | -------------- | ------------------------------------------------ |
-| **VayDNS**     | Our own fork of DNSTT. Suggested for new tunnels |
+| **VayDNS**     | Our own DNS tunnel. Suggested for new tunnels    |
 | **DNSTT**      | Classic DNS tunnel using Curve25519 keys         |
 | **Slipstream** | DNS tunnel with TLS encryption                   |
 
