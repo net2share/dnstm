@@ -144,13 +144,14 @@ A change of the mode, `router switch` and `config load` first record the configu
 
 ### Loading a configuration
 
-`config load` works in five steps:
+`config load` works in four steps:
 
 1. **Check.** It reads the file, fills in the defaults, and checks everything: settings, key files of your own, addresses. Up to here, nothing has changed. If the file has `exits`, it then installs `vaydns-client` if that is missing or too old.
 2. **Keys.** It makes the keys and certificates that are missing. Existing ones are used again, never replaced.
 3. **Apply.** It records the current state, stops the tunnels, removes the units of those that are not in the file, and writes the configuration and all units.
 4. **Start and watch.** It starts everything, and looks whether it stays running. If step 3 or 4 fails, the recorded state comes back, and the folders made in step 2 are deleted.
-5. **Clean up.** It deletes the key folders of the removed tunnels. One stays if a tunnel still uses a file in it, and all stay if the previous configuration could not be read.
+
+The key folders of removed tunnels stay, in case the file was the wrong one. `uninstall` deletes them, or you delete them by hand.
 
 `config validate` does only the checks of the file itself, not those of key files and addresses.
 

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/keys"
 	"github.com/net2share/dnstm/internal/transport"
 )
 
@@ -75,6 +76,9 @@ func TestOrphanTunnelDirs(t *testing.T) {
 		if err := os.MkdirAll(p, 0750); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := keys.GetOrCreateInDir(p); err != nil {
+			t.Fatal(err)
+		}
 		return p
 	}
 	mk("kept")
@@ -83,12 +87,16 @@ func TestOrphanTunnelDirs(t *testing.T) {
 	mk("keys/b")               // never a tunnel: user's own directory
 	notInPrev := mk("unknown") // not a tunnel of the previous config
 	_ = notInPrev
+	if err := os.Mkdir(filepath.Join(td, "elsewhere"), 0750); err != nil { // its key is in another place
+		t.Fatal(err)
+	}
 	if err := os.Symlink(shared, filepath.Join(td, "link")); err != nil {
 		t.Fatal(err)
 	}
 
 	prev := &config.Config{Tunnels: []config.TunnelConfig{
 		dnsttTunnel("kept", ""), dnsttTunnel("removed", ""), dnsttTunnel("shared", ""), dnsttTunnel("link", ""),
+		dnsttTunnel("elsewhere", "/root/server.key"),
 	}}
 	next := &config.Config{Tunnels: []config.TunnelConfig{
 		dnsttTunnel("kept", ""),
@@ -102,7 +110,7 @@ func TestOrphanTunnelDirs(t *testing.T) {
 	}
 
 	if dirs := orphanTunnelDirs(nil, next); dirs != nil {
-		t.Errorf("without a previous config nothing may be removed, got %v", dirs)
+		t.Errorf("without a previous config, none is known: got %v", dirs)
 	}
 }
 

@@ -52,7 +52,8 @@ type tunnelPlan struct {
 //     of tunnels no longer configured, write the config and units.
 //  4. Start the router and check the services keep running. On any failure in
 //     3 or 4 the snapshot is restored.
-//  5. Delete the key directories of tunnels that were removed.
+//
+// The keys of tunnels that were removed stay.
 func HandleConfigLoad(ctx *actions.Context) error {
 	if err := CheckRequirements(ctx, true, false); err != nil {
 		return err
@@ -89,7 +90,7 @@ func HandleConfigLoad(ctx *actions.Context) error {
 	prevCfg, err := config.Load()
 	if err != nil {
 		if config.ConfigExists() {
-			ctx.Output.Warning(fmt.Sprintf("Current configuration is unreadable (%v); existing tunnel services will be replaced and no key directories removed.", err))
+			ctx.Output.Warning(fmt.Sprintf("Current configuration is unreadable (%v); existing tunnel services will be replaced.", err))
 		}
 		prevCfg = nil
 	}
@@ -161,8 +162,11 @@ func HandleConfigLoad(ctx *actions.Context) error {
 		return rollback(err)
 	}
 
-	// Phase 5: the new setup is running; drop keys of removed tunnels.
-	removeOrphanTunnelDirs(ctx, prevCfg, newCfg)
+	// The file may have been the wrong one: with their keys, a later load
+	// brings removed tunnels back as they were.
+	for _, dir := range orphanTunnelDirs(prevCfg, newCfg) {
+		ctx.Output.Info(fmt.Sprintf("The keys of the removed tunnel '%s' are still in %s", filepath.Base(dir), dir))
+	}
 
 	ctx.Output.Println()
 	ctx.Output.Success("Configuration loaded successfully!")
@@ -637,21 +641,17 @@ func reconfigureProxy(ctx *actions.Context, restart bool) {
 	ctx.Output.Status("SOCKS proxy restarted")
 }
 
-// removeOrphanTunnelDirs deletes the key directories of tunnels that were in
-// the previous config and are not in the new one. A directory is kept when any
-// configured tunnel still reads a file inside it, and symlinks are never
-// followed. Without a readable previous config nothing is deleted.
-func removeOrphanTunnelDirs(ctx *actions.Context, prevCfg, newCfg *config.Config) {
-	for _, dir := range orphanTunnelDirs(prevCfg, newCfg) {
-		if err := os.RemoveAll(dir); err != nil {
-			ctx.Output.Warning(fmt.Sprintf("Failed to remove %s: %v", dir, err))
-			continue
-		}
-		ctx.Output.Status(fmt.Sprintf("Removed key directory %s", dir))
+// hasKeys reports whether dir has what a tunnel with this transport uses.
+func hasKeys(t config.TransportType, dir string) bool {
+	if t == config.TransportSlipstream {
+		return certs.GetFromDir(dir) != nil
 	}
+	return keys.GetFromDir(dir) != nil
 }
 
-// orphanTunnelDirs returns the key directories removeOrphanTunnelDirs deletes.
+// orphanTunnelDirs returns the directories with the keys of tunnels that were in
+// the previous config and are not in the new one, without those in which a
+// configured tunnel still reads a file.
 func orphanTunnelDirs(prevCfg, newCfg *config.Config) []string {
 	if prevCfg == nil {
 		return nil
@@ -666,9 +666,9 @@ func orphanTunnelDirs(prevCfg, newCfg *config.Config) []string {
 		dir := t.Dir()
 		fi, err := os.Lstat(dir)
 		if err != nil || !fi.IsDir() {
-			continue // missing, or a symlink or file: leave it alone
+			continue // missing, or a symlink or file
 		}
-		if !keysInDir(newCfg, dir) {
+		if hasKeys(t.Transport, dir) && !keysInDir(newCfg, dir) {
 			dirs = append(dirs, dir)
 		}
 	}
