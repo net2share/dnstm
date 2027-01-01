@@ -80,7 +80,7 @@ Now create the reverse tunnel. `my-reverse` is a name of your choice:
 sudo dnstm reverse add -t my-reverse -d r.example.com
 ```
 
-It starts the tunnel and the proxy. Then it prints the address of the proxy with its login, the DNS records, the private link, and the command for the other server.
+It starts the tunnel and the proxy. Then it prints the address of the proxy with its login, the DNS records, the private link, and the command for the other server. The records that it prints always begin with `ns`: if you have taken another name in step 1, keep yours.
 
 ### 4. Connect the way out
 
@@ -124,7 +124,7 @@ sudo dnstm reverse status -t my-reverse
 
 - **Write `socks5h`, not `socks5`,** where a program knows both. With `socks5h`, the way out looks up the names of websites. With `socks5`, the program looks them up on the restricted server, where the answers may be wrong.
 - **Programs need to log in.** One that cannot log in to a SOCKS5 proxy cannot use this one.
-- **To change the login or the port,** edit `user`, `password` and `proxy` of the [reverse backend](CONFIGURATION.md#reverse-backend). The link stays the same.
+- **To change the login or the port,** change `user`, `password` and `proxy` of the [reverse backend](CONFIGURATION.md#reverse-backend), as in [Change a setting](CONFIGURATION.md#change-a-setting). The link stays the same.
 - **Do not turn the login off** by emptying `user` and `password`. Everybody who can connect to `127.0.0.1` on this server could then use the way out, for example people with an SSH tunnel account.
 
 These settings also work with a direct tunnel to a SOCKS backend, which is better for large downloads. Use the port of `vaydns-client` then, `7000` in our examples, and the login from the link of that tunnel.

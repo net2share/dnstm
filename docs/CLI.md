@@ -9,7 +9,7 @@ dnstm tunnel add --help         # Show all flags of a command
 dnstm tunnel                    # Show the commands for tunnels
 ```
 
-Commands do not ask whether you are sure. So a command that removes something needs `--force`, and changes nothing without it. Only `ssh-users` opens a menu of its own.
+Commands do not ask whether you are sure. So the `remove` commands and `uninstall` need `--force`, and change nothing without it. **`config load` also removes things, and needs no `--force`,** see [Config commands](#config-commands). Only `ssh-users` opens a menu of its own.
 
 On this page, words in capital letters stand for your own values: `-t TUNNEL` is the name of a tunnel. DNSTM calls this name a **tag**. The [rules for tags](CONFIGURATION.md#tags) are in the configuration page.
 
@@ -28,7 +28,7 @@ sudo dnstm
 | Router | Mode, active tunnel (single mode), Status, Start/Restart, Stop, Logs |
 | Update | Look for updates, and install them |
 | Uninstall | Remove DNSTM |
-| SSH Users | Users for tunnels with the SSH backend |
+| SSH Tunnel Users | Users for tunnels with the SSH backend |
 
 These are not in the menu, only commands: `config export`, `config load`, `config validate`, `backend available`, `install --force`, and some flags of `tunnel add`, such as `--port`.
 
@@ -45,7 +45,7 @@ sudo dnstm install --force --redownload    # Also download all programs again
 | Flag | Description |
 | --- | --- |
 | `--force`, `-f` | Install again on a server that is set up. Tunnels, keys and the mode stay |
-| `--redownload` | Download the tunnel programs and sshtun-user again, also if a file is broken or is your own build. Running tunnels restart, which disconnects their clients for a moment |
+| `--redownload` | With `--force`: download the tunnel programs and sshtun-user again, also if a file is broken or is your own build. Running tunnels restart, which disconnects their clients for a moment |
 | `--mode`, `-m` | `single` (default) or `multi`. With `--force`, it switches the mode, as [`router mode`](#single-mode-and-multi-mode) does |
 
 It does this:
@@ -114,8 +114,8 @@ The rest is optional, and the defaults are right for most servers. `--mtu` is fo
 | --- | --- | --- |
 | `--mtu` | 1232 | Largest DNS answer in bytes, from 512 to 1400. With `--record-type a` at least 730 |
 | `--record-type` | `txt` | DNS record type in the links for clients: `txt`, `cname`, `a`, `aaaa`, `mx`, `ns` or `srv`. With `a`, the server answers only this type, otherwise all |
-| `--idle-timeout` | `10s` | A session without any packet ends after some time, which depends on this value. Clients need the same value, and links contain it |
-| `--keepalive` | `2s` | How often an idle session sends a packet. It must be less than `--idle-timeout`. Clients need the same value, and links contain it |
+| `--idle-timeout` | `10s` (`2m` with `--dnstt-compat`) | A session without any packet ends after some time, which depends on this value. Clients need the same value, and links contain it |
+| `--keepalive` | `2s` (`10s` with `--dnstt-compat`) | How often an idle session sends a packet. It must be less than `--idle-timeout`. Clients need the same value, and links contain it |
 | `--queue-size` | 512 | Size of the packet queue, at least 32. Below 256, fast downloads get much slower |
 | `--kcp-window-size` | half the queue | [KCP window](CONFIGURATION.md#kcp-window) in packets, at most the size of the queue and at most 65535. Below 128, fast downloads get much slower |
 | `--queue-overflow` | `drop` | What happens when the queue is full: `drop` packets, or `block` the senders |
@@ -146,7 +146,7 @@ sudo dnstm tunnel share -t my-tunnel               # Encoded form, in which the 
 
 Both forms contain the same, and everybody can decode the second one. The menu shows both. The [dnst:// URL specification](https://github.com/net2share/dnst-url-spec) describes them.
 
-**With the SSH backend,** the link also needs the login of a user on this server. Take a [tunnel user](#ssh-users), never your own account. This command asks for the password:
+**With the SSH backend,** the link also needs the login of a user on this server. Take a [tunnel user](#ssh-tunnel-users), never your own account. This command asks for the password:
 
 ```sh
 sudo dnstm tunnel share -t my-tunnel --user USER --password-stdin
@@ -158,10 +158,10 @@ DNSTM first tries to log in with it, so you never get a link with a wrong passwo
 | --- | --- |
 | `--tag`, `-t` | Required: the tunnel |
 | `--readable` | Print the readable form |
-| `--user` | SSH backend, required: a user that exists on this server |
+| `--user` | SSH backend, required, together with a password or a key: a user that exists on this server |
 | `--password-stdin` | SSH backend: ask for the password, or [read it from standard input](#passwords) |
 | `--password` | SSH backend: the password. Other users of the server can see it, so prefer `--password-stdin` |
-| `--key` | SSH backend: file with a private key, which goes into the link. Instead of the password, or together with it if the SSH server wants both |
+| `--key` | SSH backend: file with a private key without a passphrase, which goes into the link. Instead of the password, or together with it if the SSH server wants both |
 | `--no-cert` | Slipstream: leave the certificate out. The client then cannot check that it talks to your server |
 
 ## Router commands
@@ -172,7 +172,7 @@ These commands are for all tunnels together.
 sudo dnstm router status               # Mode, and what runs
 sudo dnstm router start                # Start everything, or restart it if it runs
 sudo dnstm router restart              # The same as start
-sudo dnstm router stop                 # Stop everything
+sudo dnstm router stop                 # Stop the tunnels and the DNS router
 sudo dnstm router logs                 # Log of the DNS router, or of the active tunnel in single mode
 sudo dnstm router logs -n 200          # More lines than 50
 sudo dnstm router mode                 # Show the mode
@@ -184,7 +184,7 @@ sudo dnstm router switch -t TUNNEL     # Single mode: choose the active tunnel
 **If you are connected to the server through one of its tunnels,** you lose this connection for a moment if a command restarts that tunnel, and for good if it stops it, as `router stop` does. These commands finish their work also without your connection.
 
 - **`router start`** starts the active tunnel in single mode. In multi mode, it starts the DNS router and all tunnels except those that you stopped with `tunnel stop`. If one fails, the others still start, and you get an error with the names of those that do not run.
-- **`router stop`** stops them. They stay off, also after a reboot, until you start them again.
+- **`router stop`** stops them. They stay off, also after a reboot, until you start them again, or load a configuration. On a server that is the way out of a reverse tunnel, that one goes on: stop it with `reverse stop`.
 - **The SOCKS proxy** starts with them if a tunnel needs it, also with `tunnel start`, `tunnel restart` and `tunnel add`. If you run a proxy of your own on its port, tunnels with the `socks` backend use that one.
 
 ### Single mode and multi mode
@@ -285,7 +285,7 @@ A reverse tunnel gives a server on a restricted network a way out through anothe
 
 ```sh
 sudo dnstm reverse add -d r.example.com          # On the restricted server
-sudo dnstm reverse join 'dnst://...'             # On the other server, the way out
+sudo dnstm reverse join 'dnst://...'             # On the other server, the way out. The link is a secret, see Passwords below
 sudo dnstm reverse share -t TUNNEL               # Print the link again, on the restricted server
 
 # On both servers
@@ -329,7 +329,7 @@ sudo dnstm config load backup.json         # Replace the whole setup with this f
 **Before you load a file:**
 
 - **It replaces everything.** Tunnels and reverse tunnels that are not in the file are removed, and their keys are deleted. Their clients can then no longer connect.
-- **All tunnels restart,** also those that did not change, so their clients are disconnected for a moment.
+- **All tunnels restart,** also those that did not change, so their clients are disconnected for a moment. Tunnels that you had stopped with `router stop` start again. If you are connected through one of the tunnels, your connection breaks, but the command finishes.
 - If something fails, DNSTM goes back to the setup that ran before.
 
 ### Back up and restore
@@ -338,19 +338,34 @@ An export contains the passwords, but not the keys of the tunnels, so save these
 
 ```sh
 sudo dnstm config export -o backup.json
-sudo cp -a /etc/dnstm/tunnels tunnels-backup
+sudo mkdir -p -m 700 tunnels-backup
+sudo cp -r /etc/dnstm/tunnels/. tunnels-backup/
 ```
 
 To move to another server:
 
-1. Install DNSTM there.
-2. Copy the folders in `tunnels-backup` to `/etc/dnstm/tunnels`. Without the keys, DNSTM makes new ones, and all clients need new links.
-3. Run `sudo dnstm config load backup.json`.
-4. Change the A record of your domain to the address of the new server.
+1. Copy `backup.json` and `tunnels-backup` to the new server, as root, because only root can read them.
+2. [Install DNSTM](../README.md#2-install-dnstm-on-the-server) on the new server.
+3. Put the keys in place. **Without them, DNSTM makes new ones, and all clients need new links.**
 
-[SSH users](#ssh-users) are not in the backup. Create them again.
+   ```sh
+   sudo cp -r tunnels-backup/. /etc/dnstm/tunnels/
+   ```
 
-## SSH users
+   If a tunnel uses key or certificate files of your own in another place, copy them to the same place. If `listen.address` in `backup.json` has an address of the old server, change it.
+4. Load the configuration:
+
+   ```sh
+   sudo dnstm config load backup.json
+   ```
+
+   It says `reusing existing keys` or `reusing existing certificate` for each tunnel. If not, the keys are not in the right place.
+5. Change the A record of your name server, such as `ns.example.com`, to the address of the new server.
+6. Delete the copies on the new server, because they contain passwords and keys.
+
+[SSH Tunnel Users](#ssh-tunnel-users) are not in the backup. Create them again.
+
+## SSH Tunnel Users
 
 This is for tunnels with the `ssh` backend. Tunnel users can only open tunnels, and have no shell. But they can connect to everything that the server can reach, also to services on its `127.0.0.1` and in its private network.
 
@@ -358,7 +373,7 @@ This is for tunnels with the `ssh` backend. Tunnel users can only open tunnels, 
 sudo dnstm ssh-users
 ```
 
-It opens the menu of [sshtun-user](https://github.com/net2share/sshtun-user#readme), which DNSTM installs. In the menu of DNSTM, it is SSH Users. It needs OpenSSH 8.2 or newer.
+It opens a menu of its own. In the menu of DNSTM, it is the entry SSH Tunnel Users. The program behind it is [sshtun-user](https://github.com/net2share/sshtun-user#readme), which DNSTM installs. It needs OpenSSH 8.2 or newer.
 
 1. The first time, choose "Configure sshd hardening". **This changes the settings for all SSH logins of the server, also yours.** For example, agent and X11 forwarding no longer work, and a connection has only 3 tries to log in. Keep your session open until a new login works. It can also set up fail2ban, which blocks addresses for an hour or longer after 5 failed logins in 10 minutes.
 2. Choose "Create tunnel user". You can also change, list and delete users here, and remove the whole setup.
@@ -394,7 +409,7 @@ In the menu, choose Update. If DNSTM has updated itself, the menu closes. Start 
 - **Tunnels keep running during the download.** After it, only what has changed restarts, which disconnects clients for a moment.
 - **Each download is checked** against its SHA-256 checksum. If a download fails, the old program stays and goes on running.
 - **A new major version,** such as 1.0 after 0.9, is never installed by this command. It only says that there is one.
-- **SSH users:** if you have configured sshd with [SSH Users](#ssh-users), an update of sshtun-user also updates [its settings for sshd and fail2ban](https://github.com/net2share/sshtun-user#what-gets-configured). If this fails, you get an error. Fix the cause, and then run `sudo sshtun-user configure --refresh`, because the next update does not try again.
+- **SSH Tunnel Users:** if you have configured sshd with [SSH Tunnel Users](#ssh-tunnel-users), an update of sshtun-user also updates [its settings for sshd and fail2ban](https://github.com/net2share/sshtun-user#what-gets-configured). If this fails, you get an error. Fix the cause, and then run `sudo sshtun-user configure --refresh`, because the next update does not try again.
 
 [Upgrading](UPGRADING.md) says what else you have to do for some versions.
 

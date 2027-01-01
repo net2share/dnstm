@@ -4,7 +4,7 @@ How DNSTM works inside, for developers and for people who want to know. To chang
 
 ## Overview
 
-DNSTM is one program, `dnstm`. It does not run all the time. A command, or an action in the menu, changes `/etc/dnstm/config.json`, writes systemd units from it, and starts or stops them. Then it ends. Everything that runs all the time is a systemd service.
+DNSTM is one program, `dnstm`. Its menu and its commands do not run all the time. A command, or an action in the menu, changes `/etc/dnstm/config.json`, writes systemd units from it, and starts or stops them. Then it ends. Everything that runs all the time is a systemd service.
 
 A **tunnel** is a transport (VayDNS, DNSTT or Slipstream), a backend and a domain. The transport is a server program of its own, such as `vaydns-server`. It takes the DNS queries of the clients, and passes their connections on to the backend.
 
@@ -17,7 +17,7 @@ A **tunnel** is a transport (VayDNS, DNSTT or Slipstream), a backend and a domai
 | `dnstm-socks` | `dnstm socks serve`, the [SOCKS proxy](#socks-proxy) | Both modes |
 | `dnstm-reverse@<tag>` | `dnstm reverse serve <tag>`, for a [reverse tunnel](#reverse-tunnels) | On the restricted server, together with the tunnel. On the way out always, in both modes |
 
-- **At boot:** a service that runs is also enabled, so it comes back after a reboot. One that is stopped is disabled.
+- **At boot:** a service that runs is also enabled, so it comes back after a reboot. One that is stopped is disabled. The reverse service on the restricted server is different: the unit of its tunnel starts it.
 - **After a crash,** systemd starts a service again after 5 seconds (`Restart=always`).
 - **Units of your own:** if you replace the unit of a tunnel with a link to another file, stopping and starting the tunnel keeps the link. `config load`, a change of the mode and `router switch` write DNSTM's own unit in its place. Your file stays as it is. Changes made with `systemctl edit` stay too.
 

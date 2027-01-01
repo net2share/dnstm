@@ -59,7 +59,7 @@ These variables name a program to use instead. A path that does not exist is ign
 | `DNSTM_TEST_VAYDNS_CLIENT_PATH`     | vaydns-client     |
 | `DNSTM_TEST_SSLOCAL_PATH`           | sslocal           |
 
-`dnstm` itself reads them too. The `DNSTM_TEST_` programs are only for tests, except `vaydns-client`, which the way out of a reverse tunnel runs.
+`dnstm` itself reads the variables without `TEST` too, and on the way out of a reverse tunnel also `DNSTM_TEST_VAYDNS_CLIENT_PATH`. The others with `TEST` are only for tests.
 
 ```sh
 export DNSTM_TEST_VAYDNS_CLIENT_PATH=/path/to/vaydns-client
@@ -129,7 +129,7 @@ A release must pass `test.yml` too (see [Releases](DEVELOPMENT.md#releases)).
 On your computer:
 
 - `go`, `jq`, `curl`, `ssh`, `scp`
-- `slipstream-client`, `dnstt-client` and `sslocal` in `$PATH` (after `make test-e2e` they are in `tests/.testbin/`)
+- `slipstream-client`, `dnstt-client` and `sslocal` in `$PATH`. After `make test-e2e` they are in `tests/.testbin/`: `export PATH="$PWD/tests/.testbin:$PATH"`
 
 The test server:
 

@@ -9,7 +9,7 @@ Do not edit `/etc/dnstm/config.json` itself: many settings are also in the syste
 > **Warning:** `config load` replaces the whole setup, and does not ask first.
 >
 > - Every tunnel, backend and reverse tunnel that is not in the file is removed. **The keys of removed tunnels are deleted.** So make a new export each time: an old one does not have the tunnels that you have added since.
-> - All tunnels restart, and their clients are disconnected for a moment. Tunnels that you had stopped with `router stop` start again.
+> - All tunnels restart, and their clients are disconnected for a moment. Tunnels that you had stopped with `router stop` start again, and in single mode also an active tunnel that you had stopped with `tunnel stop`.
 
 1. Write the configuration to a file:
 
@@ -35,7 +35,7 @@ Do not edit `/etc/dnstm/config.json` itself: many settings are also in the syste
 
 If something is wrong with the file, nothing changes. If a tunnel does not stay running with the new settings, DNSTM puts the previous configuration back. If your SSH session goes through one of the tunnels, it breaks, but the loading goes on.
 
-**Keys stay** as long as a tunnel keeps its `tag`. If you change the `tag`, leave the path of the key in the file as it is: then the tunnel goes on using the old key, and clients need no change.
+**Keys stay** as long as a tunnel keeps its `tag`. If you change the `tag`, leave the path of the key in the file as it is, and change the name in `route.active` and `route.default` too: then the tunnel goes on using the old key, and clients need no change.
 
 **What you leave out gets its default,** not the value that the server has now:
 
@@ -74,7 +74,7 @@ DNSTM makes the keys, chooses the ports, and prints the public keys.
 
 ### Back up or move a server
 
-An export has the passwords, but **not the keys** of the tunnels. Without them, all clients need a new public key. So for a backup, or to move to another server, copy the folder `/etc/dnstm/tunnels` too. [Back up and restore](CLI.md#back-up-and-restore) has the steps. If a tunnel uses [files of your own](#your-own-key-or-certificate) in another place, copy them as well.
+An export has the passwords, but **not the keys** of the tunnels. Without them, all clients need a new public key, and with a reverse tunnel, the other server has to join again. So for a backup, or to move to another server, copy the folder `/etc/dnstm/tunnels` too. [Back up and restore](CLI.md#back-up-and-restore) has the steps. If a tunnel uses [files of your own](#your-own-key-or-certificate) in another place, copy them as well.
 
 ## The file
 
@@ -124,7 +124,7 @@ This is the file after the installation and one `tunnel add`:
 | `route.active` | first enabled tunnel | The active tunnel in single mode. `sudo dnstm router switch` changes it without a file |
 | `route.default` | first enabled tunnel | In multi mode, lists mark this tunnel as the default. It has no other effect |
 | `listen.address` | `0.0.0.0:53` | Where the DNS router listens in multi mode, see [The address of the server](#the-address-of-the-server) |
-| `proxy.port` | none | The port of the built-in SOCKS proxy, used only if the file has no `socks` backend. If you change the port in that backend, change it here too |
+| `proxy.port` | none | The port of the built-in SOCKS proxy. Keep it the same as in the `socks` backend. If the file has no `socks` backend, DNSTM makes one with this port |
 
 ### Tags
 
@@ -169,7 +169,7 @@ All settings are optional, and the defaults suit most servers.
 | `record_type` | `txt` | The DNS record type that links give to clients: `txt`, `cname`, `a`, `aaaa`, `mx`, `ns` or `srv`. With `a`, the server answers only this type, and `mtu` must be at least 730. With the others, each client can use its own type. With `cname`, `mx`, `ns` and `srv`, the domain can have at most 118 characters |
 | `idle_timeout` | `10s` | How long a session can be idle. Clients need the same value in `-idle-timeout` |
 | `keep_alive` | `2s` | How often an idle session sends a sign of life. It must be less than `idle_timeout`, and clients need the same value in `-keepalive`. With a [reverse backend](#reverse-backend), at least `500ms` |
-| `private_key` | `server.key` in the [folder of the tunnel](#files-on-disk) | The file with the private key. DNSTM makes it if it is missing |
+| `private_key` | `server.key` in the [folder of the tunnel](#files-on-disk) | The file with the private key. DNSTM makes it if it is missing at the default place. A file in another place must exist |
 | `log_level` | `info` | `debug`, `info`, `warning` or `error` |
 | `fallback` | none | An address, such as `127.0.0.1:8888`, that gets the UDP packets that are not DNS. It works only in single mode: in multi mode, the DNS router drops these packets |
 | `queue_size` | `512` | The size of the packet queue, at least 32. Below 256, fast downloads get much slower. Above 131071, set `kcp_window_size` too |
@@ -219,7 +219,7 @@ The log of a tunnel can also call the option `-record-type` deprecated. You need
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `mtu` | `1232` | The largest DNS answer in bytes, 512 to 1400 |
-| `private_key` | `server.key` in the [folder of the tunnel](#files-on-disk) | The file with the private key. DNSTM makes it if it is missing |
+| `private_key` | `server.key` in the [folder of the tunnel](#files-on-disk) | The file with the private key. DNSTM makes it if it is missing at the default place. A file in another place must exist |
 
 The domain can have at most 101 characters: with a longer one, `dnstt-client` does not start.
 
@@ -239,7 +239,7 @@ The domain can have at most 101 characters: with a longer one, `dnstt-client` do
 | `slipstream.cert` | `cert.pem` in the [folder of the tunnel](#files-on-disk) | The file with the certificate |
 | `slipstream.key` | `key.pem` in the same folder | The file with its private key |
 
-Set both or none. DNSTM makes the files if they are missing.
+Set both or none. DNSTM makes the files if they are missing at the default place. Files in another place must exist.
 
 ## Backends
 
@@ -300,7 +300,7 @@ The built-in proxy is part of DNSTM, and runs as the service `dnstm-socks`. The 
 
 DNSTM does not look for the port of your SSH server. If it is not 22, change `address` here.
 
-Create users for the tunnel with `sudo dnstm ssh-users`, see [SSH users](CLI.md#ssh-users). Unlike users of the SOCKS proxy, they can connect to everything that the server can reach, also to services on its `127.0.0.1` and in its private network.
+Create users for the tunnel with `sudo dnstm ssh-users`, see [SSH Tunnel Users](CLI.md#ssh-tunnel-users). Unlike users of the SOCKS proxy, they can connect to everything that the server can reach, also to services on its `127.0.0.1` and in its private network.
 
 If root can log in to this server with a password, an SSH key is safer. Once the key works, set `PermitRootLogin` to `prohibit-password`, and reload sshd. Look in `/etc/ssh/sshd_config.d` too, because the files there count first.
 
@@ -413,11 +413,11 @@ Each reverse backend has exactly one tunnel. That tunnel uses VayDNS, without `d
 
 ## The address of the server
 
-By default, DNSTM answers on one address, the **external address** of the server: the first public IPv4 address in the list of `ip addr`. The A record of your domain must point to it.
+By default, DNSTM answers on one address, the **external address** of the server: the first public IPv4 address in the list of `ip addr`. The A record of your domain must point to the address under which the server can be reached from the internet. On most servers, that is the same one.
 
 - **Several public addresses:** to use another one than the first, use multi mode, and set `listen.address`, for example to `203.0.113.7:53`. Single mode always uses the first one.
 - **The address has changed:** run `sudo dnstm router restart`.
-- **No public address on the server,** as at cloud providers that translate addresses (NAT): DNSTM takes the first private one. If a server also has an address from `100.64.0.0/10`, as with Tailscale, it takes the one of the network card with the default route.
+- **No public address on the server,** as at cloud providers that translate addresses (NAT): DNSTM takes the first private one. The A record needs the public address that your provider shows. If a server also has an address from `100.64.0.0/10`, as with Tailscale, it takes the one of the network card with the default route.
 - **IPv6:** use multi mode, and set `listen.address` to `[::]:53`. Then the DNS router listens on all addresses, IPv4 too, and you can add an AAAA record next to the A record.
   - This fails while another program, such as systemd-resolved, has port 53 on any address. Then give one address, such as `[2001:db8::1]:53`. The server answers only there.
   - Use `[::]:53` only on a server with one IPv4 and one IPv6 address. With more, answers can leave from another address than the one that was asked, and resolvers drop them.
@@ -470,7 +470,7 @@ To get a new key, remove the tunnel and add it again. All clients then need the 
 
 ### Your own key or certificate
 
-Put it into the folder of the tunnel before you add the tunnel. Then DNSTM uses it. For VayDNS and DNSTT, the file is `server.key`:
+Put it into a folder with the name of the tunnel, and then add the tunnel with the same name (`-t my-tunnel`). DNSTM then uses it. For VayDNS and DNSTT, the file is `server.key`:
 
 ```sh
 sudo mkdir -p /etc/dnstm/tunnels/my-tunnel
@@ -484,7 +484,7 @@ Files can also stay in another place, such as `/etc/ssl/dnstm`. Then write their
 - The user `dnstm` must be able to read them.
 - They cannot be in `/home`, `/root`, `/run/user`, `/tmp` or `/var/tmp`, which the services do not see.
 - The path begins with `/`, and has no spaces, quotes or backslashes.
-- Do not put them into the folder of another tunnel: it is deleted when you remove that tunnel, unless one that is left uses a file in it.
+- Keep them outside `/etc/dnstm/tunnels`, because DNSTM deletes folders there.
 
 ## Ports
 
@@ -499,7 +499,7 @@ Only port 53 has to be reachable from the internet.
 
 ## Firewall rules
 
-DNSTM opens port 53 for UDP and TCP in ufw, firewalld or iptables. It does so when you install it, start the router or switch the mode. You have to open port 53 yourself:
+DNSTM opens port 53 for UDP and TCP in ufw, firewalld or iptables. It does so when you install it, start the router or switch the mode. In these places, you also have to open port 53 yourself:
 
 - in the firewall of your hosting provider, if it has one
 - if you use another firewall on the server, such as nftables rules of your own

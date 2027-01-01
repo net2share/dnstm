@@ -89,7 +89,7 @@ func init() {
 1. Add its ID to `internal/actions/ids.go`.
 2. Register the action, and set its handler.
 3. If it changes the server, set `Exclusive`, so that two changes never run at once, and add it to the list in `internal/actions/exclusive_test.go`.
-4. Add it to the menu in `internal/menu`. The command line picks up a new action by itself, but the Tunnels, Reverse tunnels, Backends and Router menus are built by hand.
+4. Add it to the menu in `internal/menu`. The command line picks up a new action by itself, but the main menu and the Tunnels, Reverse tunnels, Backends and Router menus are built by hand.
 5. If it shows its result in its own info or progress view, add it to `isInfoViewAction` in `internal/menu/adapter.go`.
 
 ### Fields

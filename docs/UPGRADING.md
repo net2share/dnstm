@@ -35,7 +35,7 @@ This part is for v0.9.0, v0.9.1 and v0.9.2. The update to v0.9.3 brings VayDNS v
 
 **If this server is the way out of a reverse tunnel:** it now uses all its resolvers together, without a new link. So each resolver in its list sees the domain of the tunnel all the time. With a plain address or `tcp://` in the list, everybody on the way sees it too. If you do not want that for one of them, [remove the reverse tunnel and join again](REVERSE.md#resolvers) without it.
 
-If you have updated with `--self` only, the way out still uses only its first resolver. `sudo dnstm reverse start -t TAG` installs the new `vaydns-client`.
+If you have updated with `--self` only, the way out still uses only its first resolver, and the tunnel does not work if that one fails. `sudo dnstm reverse start -t TAG` installs the new `vaydns-client`.
 
 ## From v0.8.x
 
@@ -63,7 +63,7 @@ If you have missed one, the update names it if it was running. A stopped one fai
 
 ## From v0.7.1
 
-What [From v0.8.x](#from-v08x) and [From v0.9.x](#from-v09x) say about tunnels and clients is for you too. Read both first.
+Everything in [From v0.8.x](#from-v08x) and [From v0.9.x](#from-v09x) is for you too. Read both first.
 
 ### 1. Back up
 
@@ -83,7 +83,7 @@ sudo dnstm update --force   # 1: v0.7.1 installs the new DNSTM
 sudo dnstm update --force   # 2: the new DNSTM changes the server, and installs the new tunnel programs
 ```
 
-In the menu, choose Update, start `sudo dnstm` again when it closes, and choose Update once more.
+In the menu, choose Update, start `sudo dnstm` again when it closes, and choose Update once more. If you run `install.sh` on a server that has DNSTM, that counts as the first run only.
 
 Read the output of the second run. If a step has failed, it says so. The next `dnstm` command tries it again, and the steps after it wait until then.
 
@@ -109,21 +109,30 @@ sudo dnstm update            # Should find nothing more to install
 - **Names of tunnels:** tunnels named `socks`, `dnsrouter`, `router`, `default`, `all` or `none` get `-tunnel` at the end, such as `socks-tunnel`. Clients keep working, but scripts need the new name.
 - **Single mode:** only the active tunnel keeps running.
 - **Shadowsocks:** existing backends still let clients reach services on the server itself. To stop that, turn on [`block_private`](CONFIGURATION.md#shadowsocks-backend).
-- **SSH users:** if you have set them up with `dnstm ssh-users`, their fail2ban jail now works. It bans an address after 5 failed logins in 10 minutes.
+- **SSH Tunnel Users:** if you have set them up with `dnstm ssh-users`, their fail2ban jail now works. It bans an address after 5 failed logins in 10 minutes.
 - **Links:** `tunnel share` prints them in another format, [dnst-url-spec](https://github.com/net2share/dnst-url-spec). Programs that read links need a version that knows it. Clients that are set up keep working.
 
 [Upgrades](ARCHITECTURE.md#upgrades) lists all steps. The notes of v0.8.0 on the [releases page](https://github.com/net2share/dnstm/releases) list every change, also those that can affect scripts.
 
 ## Back to an older version
 
-`dnstm update` never installs an older version. If you have to go back, you replace `/usr/local/bin/dnstm` with the file of the older release yourself. Going back to v0.7.1 is [not supported](#1-back-up).
+`dnstm update` never installs an older version. If you have to go back, you put the file of the older release in its place yourself. Going back to v0.7.1 is [not supported](#1-back-up).
 
 **From v0.9.x to v0.8.x,** do this with the newer version, before you replace the file:
 
 1. Remove the [reverse tunnels](REVERSE.md). Versions before v0.9.0 do not know them.
-2. If you have removed a `clientid_size` of 4 from a tunnel, put it back. Otherwise, clients with 4 bytes cannot connect.
+2. If you have removed a `clientid_size` of 4 from a tunnel, put it back. Tunnels without this setting, also those that you have added with v0.9.x, accept only client IDs of 2 bytes then: take `-clientid-size 4` out of the commands of their clients.
 
-After that, load the config once with the older version, with `config export` and `config load`. If you have put back an older `vaydns-server` as well, clients of tunnels with another record type than `txt` may not connect before that.
+Then download the file for your server from the [releases page](https://github.com/net2share/dnstm/releases), put it in place, and load the configuration once with the older version:
+
+```sh
+sudo install -m 755 dnstm-linux-amd64 /usr/local/bin/dnstm
+sudo dnstm config export -o c.json
+sudo dnstm config load c.json
+sudo rm c.json
+```
+
+If you have put back an older `vaydns-server` as well, clients of tunnels with another record type than `txt` may not connect before that.
 
 **If you have gone back and still have reverse tunnels:**
 

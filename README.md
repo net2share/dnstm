@@ -80,7 +80,7 @@ A tunnel is a **transport**, a **backend** and a domain. The transport carries t
 | Backend | What it is | Transports |
 | --- | --- | --- |
 | **SOCKS** | The built-in SOCKS5 proxy, with a generated password. It refuses addresses on the server and in private networks | all |
-| **SSH** | The SSH server of this machine, for [users who can only open tunnels](docs/CLI.md#ssh-users). Best for browsers | all |
+| **SSH** | The SSH server of this machine, for [users who can only open tunnels](docs/CLI.md#ssh-tunnel-users). Best for browsers | all |
 | **Shadowsocks** | An encrypted proxy | Slipstream |
 | **Custom** | Any other TCP address, for example a proxy of your own | all |
 
@@ -124,7 +124,7 @@ sudo dnstm tunnel logs -t my-tunnel       # Its log
 sudo dnstm tunnel remove -t my-tunnel --force
 sudo dnstm update                         # Is there something new?
 sudo dnstm update --force                 # Install it
-sudo dnstm uninstall --force              # Remove all tunnels, keys and services. SSH users stay
+sudo dnstm uninstall --force              # Remove all tunnels, keys and services. SSH Tunnel Users stay
 ```
 
 ## Documentation
