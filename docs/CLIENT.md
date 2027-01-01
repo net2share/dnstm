@@ -1,398 +1,193 @@
-# Client Setup
+# Client setup
 
-**VayDNS tunnels:** use `vaydns-client`, see [VayDNS SOCKS](#vaydns-socks) and [VayDNS SSH](#vaydns-ssh). It does not read `dnst://` URLs: [this table](https://github.com/net2share/vaydns/blob/main/docs/getting-started.md#if-you-have-a-dnst-link) says which part of the readable form belongs to which flag.
+How to use a tunnel from your computer. You need the link that `dnstm tunnel share` prints on the server, and a client program. For a browser, the tunnel should have the SSH backend, see [below](#a-tunnel-for-browsers).
 
-**DNSTT and Slipstream tunnels:** use dnstc as below, or their own clients.
+**What others can see:** with plain DNS (`-udp`, `-tcp`, and always with Slipstream), your network can see the domain of the tunnel. `-doh` and `-dot` hide the domain, but not the amount of traffic. A tunnel does not make you anonymous: whoever runs the server can see which sites you connect to.
 
-**Browsing:** Chrome and Firefox cannot log in to a SOCKS5 proxy, and the built-in proxy has a login, so `curl` works with a SOCKS backend but the browser does not. Use a tunnel with the SSH backend instead: `ssh -D` gives the browser a proxy without a login. Or turn the login off with `sudo dnstm backend auth -t socks --disable`. That is less safe: everyone who can use a tunnel to this proxy then gets to the internet through your server. With Slipstream, knowing the domain is enough.
+## A tunnel for browsers
 
-**Privacy:** with plain DNS (`-udp`, `-tcp`, and always with Slipstream), your network can see the domain of the tunnel. `-doh` and `-dot` hide it, but not the amount of traffic.
+Chrome and Firefox cannot log in to a SOCKS5 proxy. The built-in proxy of the `socks` backend has a login, so `curl` can use it, but browsers cannot. With the `ssh` backend, SSH on your computer gives the browser a proxy without a login, and the tunnel is still protected by a password. Do this once on the server:
 
-## Quick Setup with dnstc
+1. Run `sudo dnstm ssh-users`. The first time, choose "Configure sshd hardening". It changes SSH for all logins of the server, also yours, so keep your session open until a new login works.
+2. Choose "Create tunnel user", and give it a long random password. Such a user can only open tunnels.
+3. Let the tunnel lead to SSH:
+   - **If you have a tunnel already,** for example from the [Quick start](../README.md#quick-start), change `"backend": "socks"` to `"backend": "ssh"` as in [Change a setting](CONFIGURATION.md#change-a-setting). Its domain and key stay the same.
+   - **If you have none yet,** add one:
 
-With [dnstc](https://github.com/net2share/dnstc) (DNS Tunnel Client), generate a shareable URL on the server and import it on the client.
+     ```sh
+     sudo dnstm tunnel add -t my-tunnel --transport vaydns --backend ssh --domain t.example.com
+     ```
 
-dnstc supports Slipstream and DNSTT tunnels with SOCKS, SSH and Shadowsocks backends (Shadowsocks with Slipstream only). For VayDNS tunnels and custom backends, use the manual setup below. URLs from dnstm v0.8.0 and later need a current dnstc: `go install github.com/net2share/dnstc@latest`.
+There is a simpler way, but it is less safe: turn the login of the proxy off with `sudo dnstm backend auth -t socks --disable`. Everybody who can use a tunnel to this proxy then gets to the internet through your server. With Slipstream, knowing the domain is enough for that.
 
-```bash
-# On the server — generate a shareable URL
-sudo dnstm tunnel share -t my-tunnel
+## 1. Get the link
 
-# For SSH backend tunnels, include credentials
-sudo dnstm tunnel share -t my-tunnel --user tunnel-user --password secret
+On the server:
+
+```sh
+sudo dnstm tunnel share -t my-tunnel --readable
 ```
 
-This outputs a `dnst://` URL containing all connection info (transport, domain, certificates/keys, backend credentials), in the base64-JSON form of the [dnst:// URL specification](https://github.com/net2share/dnst-url-spec); `--readable` gives the human-readable form.
+For a tunnel with the SSH backend, the link needs the tunnel user. This asks for the password:
 
-**Keep the URL private.** Anyone who has it can use the tunnel, and it contains the password or key. The base64 form is no protection, everybody can decode it. For SSH, share a [tunnel user](CLI.md#ssh-users), never your own account.
-
-A link from `dnstm reverse add`, for a [reverse tunnel](REVERSE.md), looks similar (`dnst://<domain>/vaydns/reverse?...` in the readable form), but is not for clients: it is for the server that becomes the way out, and private like a password.
-
-```bash
-# On the client — download the client binaries, then import the URL (quote it for the shell)
-dnstc install
-dnstc tunnel import 'dnst://...'
-
-# Linux with systemd: install the service once, then start it
-sudo dnstc daemon enable
-dnstc daemon start
+```sh
+sudo dnstm tunnel share -t my-tunnel --readable --user USER --password-stdin
 ```
 
-Without systemd (macOS, some Linux systems), run `dnstc daemon run` instead of the last two commands and keep that terminal open: it starts the tunnels. In a second terminal, `dnstc daemon status` shows the proxy address (usually `127.0.0.1:1080`), and `dnstc` opens the menu. If you add another tunnel later, run `dnstc daemon start` there.
+It looks like this:
 
-- **macOS**: dnstc runs only DNSTT tunnels. `dnstc install` shows an error for `slipstream-client`: ignore it.
-- **Windows**: dnstc can't download its tunnel programs. Use the [manual setup](#manual-setup) for DNSTT and VayDNS tunnels. Slipstream has no Windows version there.
-
-See the [dnstc README](https://github.com/net2share/dnstc#readme) for installing dnstc.
-
-## Manual Setup
-
-For manual client setup without dnstc, follow the sections below.
-
-### Prerequisites
-
-Download client binaries:
-
-- [slipstream-client](https://github.com/net2share/slipstream-rust-build/releases)
-- [dnstt-client](https://github.com/net2share/dnstt/releases) (builds of [dnstt](https://www.bamsoftware.com/software/dnstt/))
-- [vaydns-client](https://github.com/net2share/vaydns/releases)
-- [sslocal](https://github.com/shadowsocks/shadowsocks-rust/releases) (for Shadowsocks)
-
-### Connection Info
-
-Get connection details from the server:
-
-```bash
-sudo dnstm tunnel status -t <tag>
+```txt
+dnst://t.example.com/vaydns/socks?pubkey=ab3f…c8&record-type=txt&idle-timeout=10s&keepalive=2s&user=dnstm&password=secret#my-tunnel
 ```
 
-This shows:
+| In the link | What it is |
+| --- | --- |
+| the name after `dnst://` | the domain of the tunnel |
+| the two words after it | the transport (`vaydns`, `dnstt`, `slipstream`) and the backend (`socks`, `ssh`, `shadowsocks`, `custom`) |
+| `pubkey` | the public key of the server (VayDNS and DNSTT) |
+| `user`, `password` | the login of the proxy or of SSH |
+| `pk` | an SSH key instead of a password. Ask for the key file, or for a password |
+| `cert` | the certificate of the server (Slipstream) |
+| `method` | the encryption of Shadowsocks |
+| the others | settings of VayDNS, see [below](#vaydns) |
+| what follows the `#` | only a name for the tunnel |
 
-- Domain
-- Certificate fingerprint (Slipstream)
-- Public key (DNSTT, VayDNS)
-- User (SOCKS backend; generated at install). The password is hidden here: `sudo dnstm backend status -t socks` shows it, and `dnstm tunnel share` puts it in the URL.
+Each value ends before the next `&`, and the last one before the `#`. The client programs on this page do not read the link: you copy its values into the commands. Some characters are written as codes, such as `%2B` for `+` and `%3D` for `=`. Write the real character then, but keep the code in an address such as `socks5h://…`.
 
-## Certificate/Key Files
+**Keep the link private.** Everybody who has it can use the tunnel. Share the login of a tunnel user, never that of your own account.
 
-Certificate and key files are stored per-tunnel on the server:
+A link with `/vaydns/reverse` is not for clients. It is for [the other server of a reverse tunnel](REVERSE.md).
 
-- Slipstream certificates: `/etc/dnstm/tunnels/<tag>/cert.pem`
-- DNSTT public keys: `/etc/dnstm/tunnels/<tag>/server.pub`
-- VayDNS public keys: `/etc/dnstm/tunnels/<tag>/server.pub`
+## 2. Download the client
 
-## Slipstream + Shadowsocks
+| Transport | Program | For |
+| --- | --- | --- |
+| VayDNS | [vaydns-client](https://github.com/net2share/vaydns/releases) | Linux, macOS, Windows, routers |
+| DNSTT | [dnstt-client](https://github.com/net2share/dnstt/releases) | Linux, macOS, Windows |
+| Slipstream | [slipstream-client](https://github.com/net2share/slipstream-rust-build/releases) | Linux on amd64 and arm64 |
 
-### 1. Get Connection Info
+The end of the file name says for which system it is. `darwin` is macOS, and `amd64` is right for most PCs. [This table](https://github.com/net2share/vaydns/blob/main/docs/getting-started.md#1-get-the-programs) explains the others.
 
-```bash
-# On server
-sudo dnstm tunnel status -t <tag>        # domain
-sudo dnstm backend status -t <backend>   # Shadowsocks password and method
+- **Linux and macOS:** rename the file to the name of the program, such as `vaydns-client`, and make it executable with `chmod +x vaydns-client`. Open a terminal in its folder.
+- **Windows:** rename the file to `vaydns-client.exe`. Open its folder, type `cmd` into the address bar, and press Enter. Write the commands below without `./`.
+
+## 3. Start the client
+
+Use the domain and the public key from your link. The client keeps running, so leave the terminal open. The tunnel is then at `127.0.0.1`, port `7000`, on your computer.
+
+### VayDNS
+
+```sh
+./vaydns-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY -domain t.example.com -listen 127.0.0.1:7000
 ```
 
-Note the domain, password, and encryption method. `dnstm tunnel share -t <tag>` also gives all of them in one client config URL.
+When it is connected, it says `session … ready`. If not, its log says what is wrong, see [Troubleshooting](https://github.com/net2share/vaydns/blob/main/docs/troubleshooting.md) of VayDNS.
 
-### 2. Copy Certificate
+Add these values of the link to the command. You can leave out `record-type=txt`, `idle-timeout=10s` and `keepalive=2s`, because the client has the same defaults:
 
-```bash
-scp root@server:/etc/dnstm/tunnels/<tag>/cert.pem ./cert.pem
+| In the link | In the command |
+| --- | --- |
+| `record-type`, if it is not `txt` | `-record-type`, with the value |
+| `clientid-size`, `idle-timeout`, `keepalive` | the flag with the same name, with the value |
+| `dnstt-compat=true` | `-dnstt-compat`, without a value |
+
+- **In a network that lets only short names through,** add `-max-qname-len 61`. The domain then needs to be [short as well](CLI.md#short-names).
+- **If a network blocks TXT records,** try another type, such as `-record-type https`. For `a`, the tunnel needs an MTU of at least 730 on the server. Tunnels that use `a` themselves, or the dnstt format, answer only their own type.
+
+### DNSTT
+
+```sh
+./dnstt-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY t.example.com 127.0.0.1:7000
 ```
 
-### 3. Start Tunnel and Connect
+### Slipstream
 
-```bash
-# Start slipstream tunnel (creates local TCP port)
-slipstream-client -d DOMAIN -r 8.8.8.8:53 --cert cert.pem -l 5201 &
+First copy the certificate of the tunnel from the server, so that the client can check that it talks to your server. On the server, this shows it:
 
-# Connect sslocal through the tunnel
-sslocal -s 127.0.0.1:5201 -k "PASSWORD" -m METHOD -b 127.0.0.1:1080
+```sh
+sudo cat /etc/dnstm/tunnels/my-tunnel/cert.pem
 ```
 
-### 4. Test
+Save the text as `cert.pem` on your computer, and start the client:
 
-```bash
-curl -x socks5h://127.0.0.1:1080 https://httpbin.org/ip
+```sh
+./slipstream-client -d t.example.com -r 8.8.8.8:53 --cert cert.pem --tcp-listen-host 127.0.0.1 -l 7000
 ```
 
-## Slipstream SOCKS
+Without `--tcp-listen-host 127.0.0.1`, everybody in your network could use your end of the tunnel.
 
-### 1. Copy Certificate
+## 4. Use the tunnel
 
-```bash
-scp root@server:/etc/dnstm/tunnels/<tag>/cert.pem ./cert.pem
+It depends on the backend, the second word in the link.
+
+### SOCKS
+
+The tunnel leads to a SOCKS5 proxy with a user and a password. Test it in a second terminal:
+
+```sh
+curl --proxy socks5h://USER:PASSWORD@127.0.0.1:7000/ https://wtfismyip.com/text
 ```
 
-### 2. Connect
+It prints the address of the server.
 
-```bash
-slipstream-client -d DOMAIN -r 8.8.8.8:53 --cert cert.pem -l 1080
+Browsers can use this proxy only if its login is off, see [A tunnel for browsers](#a-tunnel-for-browsers). Then [set the browser](#set-the-browser) to port `7000`.
+
+### SSH
+
+SSH makes a SOCKS5 proxy without a login, which browsers can use. Keep the tunnel client running, and start this in a second terminal:
+
+```sh
+ssh -N -D 127.0.0.1:1080 -o HostKeyAlias=t.example.com -p 7000 USER@127.0.0.1
 ```
 
-The tunnel acts directly as a SOCKS5 proxy: it reaches dnstm's SOCKS proxy on the server, which asks for the backend's user and password.
+The first time, it asks whether you trust the server: answer with `yes`. After the password, it prints nothing and keeps running. Without `-N` it ends at once, because tunnel users have no shell. With a key instead of a password, add `-i KEYFILE`. If it says `Too many authentication failures`, your computer has offered its own SSH keys first: add `-o PubkeyAuthentication=no` to log in with the password.
 
-### 3. Test
+Now [set the browser](#set-the-browser) to port `1080`. To test it in a third terminal:
 
-```bash
-curl -x socks5h://USER:PASSWORD@127.0.0.1:1080 https://httpbin.org/ip
+```sh
+curl --proxy socks5h://127.0.0.1:1080/ https://wtfismyip.com/text
 ```
 
-## Slipstream SSH
+### Shadowsocks
 
-### 1. Copy Certificate
+This is only for Slipstream tunnels. You also need `sslocal` from [shadowsocks-rust](https://github.com/shadowsocks/shadowsocks-rust/releases). On the server, `sudo dnstm backend status -t BACKEND` shows the password and the method.
 
-```bash
-scp root@server:/etc/dnstm/tunnels/<tag>/cert.pem ./cert.pem
+```sh
+./sslocal -s 127.0.0.1:7000 -k 'PASSWORD' -m METHOD -b 127.0.0.1:1080
 ```
 
-### 2. Start Tunnel
+Then [set the browser](#set-the-browser) to port `1080`.
 
-```bash
-slipstream-client -d DOMAIN -r 8.8.8.8:53 --cert cert.pem -l 2222
-```
+### Custom
 
-### 3. SOCKS Proxy via SSH
+The tunnel leads to the address that the server has for this backend. Use `127.0.0.1`, port `7000`, in place of that address in your program.
 
-```bash
-ssh -N -D 127.0.0.1:1080 -o HostKeyAlias=<tag> -p 2222 user@127.0.0.1
-```
+### Set the browser
 
-It prints nothing and keeps running. [Tunnel users](CLI.md#ssh-users) have no shell, so without `-N` it ends at once.
+We describe Firefox, because it has a proxy setting of its own:
 
-Then use `127.0.0.1:1080` as SOCKS5 proxy.
+1. Open the settings, search for "proxy", and choose "Configure proxy".
+2. Choose "Manual proxy configuration".
+3. Set "SOCKS Host" to `127.0.0.1`, and "Port" to `1080`, or to `7000` if the text above says so.
+4. Choose "SOCKS v5", and tick "Proxy DNS when using SOCKS v5".
 
-### 4. Test with curl
+The first website can take some seconds. To browse without the tunnel again, choose "No proxy".
 
-```bash
-# Start SSH with dynamic port forwarding in background, unless step 3 is still running
-ssh -f -N -D 127.0.0.1:1080 -o HostKeyAlias=<tag> -p 2222 user@127.0.0.1
+## Resolvers
 
-# Test connection
-curl -x socks5h://127.0.0.1:1080 https://httpbin.org/ip
-```
+The address after `-udp` (or `-r`) is a DNS resolver. Any public one can work, for example `8.8.8.8` (Google), `9.9.9.9` (Quad9) or `1.1.1.1` (Cloudflare). If one does not work or is slow, try another one.
 
-## DNSTT SOCKS
+- **If plain DNS is blocked,** or to hide the domain from your network, use DNS over HTTPS or TLS in place of `-udp`: `-doh https://dns.google/dns-query` or `-dot 8.8.8.8:853`. That works with VayDNS and DNSTT.
+- **VayDNS can also use TCP:** `-tcp 8.8.8.8:53`.
+- **VayDNS can use several resolvers at once,** such as `-udp 8.8.8.8:53 -udp 1.1.1.1:53`. If one fails, the others go on.
 
-### 1. Get Public Key
+A resolver can stop answering for some minutes after many queries. Then take another one. More about limits, short names and networks that filter is in [Resolvers](https://github.com/net2share/vaydns/blob/main/docs/resolvers.md) of VayDNS.
 
-From server:
+## If it does not work
 
-```bash
-sudo dnstm tunnel status -t <tag>
-```
-
-Copy the public key (64 hex digits).
-
-### 2. Connect
-
-```bash
-dnstt-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY DOMAIN 127.0.0.1:1080
-```
-
-Or with key file:
-
-```bash
-scp root@server:/etc/dnstm/tunnels/<tag>/server.pub ./
-dnstt-client -udp 8.8.8.8:53 -pubkey-file server.pub DOMAIN 127.0.0.1:1080
-```
-
-### 3. Test
-
-```bash
-curl -x socks5h://USER:PASSWORD@127.0.0.1:1080 https://httpbin.org/ip
-```
-
-## DNSTT SSH
-
-### 1. Get Public Key
-
-```bash
-sudo dnstm tunnel status -t <tag>
-```
-
-### 2. Start Tunnel
-
-```bash
-dnstt-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY DOMAIN 127.0.0.1:2222
-```
-
-### 3. SOCKS Proxy via SSH
-
-```bash
-ssh -N -D 127.0.0.1:1080 -o HostKeyAlias=<tag> -p 2222 user@127.0.0.1
-```
-
-It prints nothing and keeps running. [Tunnel users](CLI.md#ssh-users) have no shell, so without `-N` it ends at once.
-
-### 4. Test with curl
-
-```bash
-# Start SSH with dynamic port forwarding in background, unless step 3 is still running
-ssh -f -N -D 127.0.0.1:1080 -o HostKeyAlias=<tag> -p 2222 user@127.0.0.1
-
-# Test connection
-curl -x socks5h://127.0.0.1:1080 https://httpbin.org/ip
-```
-
-## VayDNS Settings
-
-`vaydns-client` must use the same settings as the server. Pass a flag only if its value differs from the default:
-
-| `tunnel add` flag | `vaydns-client` flag | Default                              |
-| ----------------- | -------------------- | ------------------------------------ |
-| `--record-type`   | `-record-type`       | `txt`                                |
-| `--clientid-size` | `-clientid-size`     | `2` or `4` (see below)               |
-| `--idle-timeout`  | `-idle-timeout`      | `10s` (`2m` with `-dnstt-compat`)    |
-| `--keepalive`     | `-keepalive`         | `2s` (`10s` with `-dnstt-compat`)    |
-| `--dnstt-compat`  | `-dnstt-compat`      | off                                  |
-
-`dnstm tunnel status -t <tag>` shows the client ID size:
-
-- **2 or 4 bytes** (the default): clients need no `-clientid-size`.
-- **Another size**, such as 4 for the tunnels that v0.8.1 and v0.8.2 added: add `-clientid-size` with that size to the commands below. Only `vaydns-client` v0.3.0 and later finds out by itself that it is 4.
-
-With the record types `a` and `aaaa`, clients need `vaydns-client` v0.3.0 or later.
-
-A client can use another record type than its tunnel, for example if a network blocks one. For clients with `a`, the tunnel's MTU must be at least 730. The server answers only the type of the tunnel if that is `a`, in dnstt-compat mode, and for tunnels with another type than `txt` from before v0.9.0, until the next `config load`, `router switch` or change of the mode.
-
-`dnstm tunnel share -t <tag> --readable` prints a tunnel's values as URL parameters. For an SSH backend it also needs the user and a password or key.
-
-## VayDNS SOCKS
-
-### 1. Get Public Key
-
-From server:
-
-```bash
-sudo dnstm tunnel status -t <tag>
-```
-
-Copy the public key (64 hex digits).
-
-### 2. Connect
-
-```bash
-vaydns-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY -domain DOMAIN -listen 127.0.0.1:1080
-```
-
-Or with key file:
-
-```bash
-scp root@server:/etc/dnstm/tunnels/<tag>/server.pub ./
-vaydns-client -udp 8.8.8.8:53 -pubkey-file server.pub -domain DOMAIN -listen 127.0.0.1:1080
-```
-
-When connecting to a VayDNS tunnel with dnstt-compat mode enabled, which is [deprecated](CONFIGURATION.md#deprecated-vaydns-settings), you can use either `vaydns-client` with `-dnstt-compat` or the standard `dnstt-client`:
-
-```bash
-# Using vaydns-client in compat mode
-vaydns-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY -domain DOMAIN -dnstt-compat -listen 127.0.0.1:1080
-
-# Using dnstt-client (since server is in dnstt-compat mode)
-dnstt-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY DOMAIN 127.0.0.1:1080
-```
-
-### 3. Test
-
-```bash
-curl -x socks5h://USER:PASSWORD@127.0.0.1:1080 https://httpbin.org/ip
-```
-
-## VayDNS SSH
-
-### 1. Get Public Key
-
-```bash
-sudo dnstm tunnel status -t <tag>
-```
-
-### 2. Start Tunnel
-
-```bash
-vaydns-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY -domain DOMAIN -listen 127.0.0.1:2222
-```
-
-### 3. SOCKS Proxy via SSH
-
-```bash
-ssh -N -D 127.0.0.1:1080 -o HostKeyAlias=<tag> -p 2222 user@127.0.0.1
-```
-
-It prints nothing and keeps running. [Tunnel users](CLI.md#ssh-users) have no shell, so without `-N` it ends at once.
-
-### 4. Test with curl
-
-```bash
-# Start SSH in the background, unless step 3 is still running
-ssh -f -N -D 127.0.0.1:1080 -o HostKeyAlias=<tag> -p 2222 user@127.0.0.1
-curl -x socks5h://127.0.0.1:1080 https://httpbin.org/ip
-```
-
-## DNS Resolvers
-
-Use any public DNS resolver, for example:
-
-- `8.8.8.8` (Google)
-- `9.9.9.9` (Quad9)
-- `1.1.1.1` (Cloudflare)
-
-If UDP is blocked, use DNS-over-TLS or DNS-over-HTTPS:
-
-- DNSTT and VayDNS: `-dot 8.8.8.8:853` or `-doh https://dns.google/dns-query`, in place of `-udp`
-- VayDNS also has `-tcp 8.8.8.8:53`
-
-A resolver can stop answering for a while after heavy use. Then take another one. `vaydns-client` v0.4.1 or later can use several together, such as `-udp 8.8.8.8:53 -udp 1.1.1.1:53`: if one fails, the others go on, see [Several resolvers](https://github.com/net2share/vaydns/blob/main/docs/resolvers.md#several-resolvers). For limits, short names and networks that filter, see [Resolvers](https://github.com/net2share/vaydns/blob/main/docs/resolvers.md) of VayDNS.
-
-## Troubleshooting
-
-### Connection Timeout
-
-1. Verify server is running:
-
-   ```bash
-   sudo dnstm router status
-   ```
-
-2. Check server logs:
-
-   ```bash
-   sudo dnstm tunnel logs -t <tag>
-   ```
-
-3. For a SOCKS backend, check the proxy's log:
-
-   ```bash
-   sudo journalctl -u dnstm-socks
-   ```
-
-4. For VayDNS, check that the client uses the server's [settings](#vaydns-settings). The log of `vaydns-client` says what is wrong, and [Troubleshooting](https://github.com/net2share/vaydns/blob/main/docs/troubleshooting.md) of VayDNS what to do
-
-5. Try a different DNS resolver (8.8.8.8 vs 1.1.1.1)
-
-### Certificate Mismatch (Slipstream)
-
-Copy the latest certificate from server:
-
-```bash
-scp root@server:/etc/dnstm/tunnels/<tag>/cert.pem ./cert.pem
-```
-
-### Wrong Public Key (DNSTT, VayDNS)
-
-Get the correct key:
-
-```bash
-sudo dnstm tunnel status -t <tag>
-```
-
-### Slow Connection
-
-Try another resolver first. For VayDNS, see [It is slow](https://github.com/net2share/vaydns/blob/main/docs/troubleshooting.md#it-is-slow).
-
-### Slipstream Connection Disconnects
-
-Check the client output for errors. Common issues:
-
-- Certificate mismatch: re-copy the certificate
-- DNS propagation: try a different resolver
-- Server not running: check `sudo dnstm router status`
+1. **Does the tunnel run?** On the server, `sudo dnstm router status` shows it, and `sudo dnstm tunnel logs -t my-tunnel` shows its log.
+2. **Are the domain and the key right?** `sudo dnstm tunnel status -t my-tunnel` shows both. With Slipstream, copy `cert.pem` again.
+3. **Do the DNS records lead to the server?** See [DNS records](../README.md#1-set-the-dns-records). Changes can take some hours until all resolvers know them.
+4. **Try another resolver,** and with VayDNS or DNSTT also `-doh` or `-dot`.
+5. **The client is connected, but no site opens.** With SSH: does `ssh` accept the password, and is the client in the first terminal still running? With the `socks` backend: is the login right? `sudo dnstm backend status -t socks` shows it, and `sudo journalctl -u dnstm-socks` shows the log of the proxy.
+6. **With VayDNS,** the log of the client names the reason. [Troubleshooting](https://github.com/net2share/vaydns/blob/main/docs/troubleshooting.md) of VayDNS says what to do, also if the tunnel is slow.

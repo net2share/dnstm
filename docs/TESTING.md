@@ -1,188 +1,153 @@
 # Testing Guide
 
-This document describes the testing strategy for dnstm.
+How to test DNSTM. For the build, the code layout and releases, see the [Development Guide](DEVELOPMENT.md).
 
-## Overview
+> **Warning:** the [remote tests](#remote-e2e-tests) (`scripts/remote-e2e.sh`) erase DNSTM on the server they run against: all its tunnels, keys and backends. Use only a test server.
 
-dnstm uses a three-tier testing approach:
+## Test Levels
 
-| Level       | Purpose                               | Dependencies    | Speed        |
-| ----------- | ------------------------------------- | --------------- | ------------ |
-| Unit        | Test individual functions             | None            | Fast (~1s)   |
-| Integration | Config round-trips                    | None            | Fast (~1s)   |
-| E2E         | Test actual tunnel connectivity       | Auto-downloaded | Slow (~15s+) |
-
-## Test File Naming
-
-- `*_test.go` - Test files live alongside the code they test
-- `internal/testutil/` - Shared test utilities
-- `internal/ui/uitest/` - Answers the menu's dialogs in tests
-- `internal/golden/` - Compares output with files in `testdata/` (see [Server formats](#server-formats))
-- `tests/integration/` - Integration tests: config round-trips (they do not run CLI commands or systemd)
-- `tests/e2e/` - End-to-end tests with real binaries
+| Level       | Where                                          | What it tests                                                   | Speed |
+| ----------- | ---------------------------------------------- | --------------------------------------------------------------- | ----- |
+| Unit        | `*_test.go` next to the code, in `cmd/` and `internal/` | Single functions and handlers                          | Fast  |
+| Integration | `tests/integration/`                           | Writing and reading the config (no CLI commands, no systemd)    | Fast  |
+| E2E         | `tests/e2e/`                                   | Real tunnels on this computer, with the real tunnel programs    | Slow  |
+| Remote E2E  | `scripts/remote-e2e.sh`                        | A full server and real DNS (**erases DNSTM on the server**)     | Slow  |
 
 ## Running Tests
 
-| Command                 | What it runs                     | Requirements         |
-| ----------------------- | -------------------------------- | -------------------- |
-| `make test`             | Unit + Integration               | None                 |
-| `make test-unit`        | Unit tests only                  | None                 |
-| `make test-integration` | Integration tests only           | None                 |
-| `make test-e2e`         | E2E tests                        | Internet (first run) |
-| `make test-all`         | Unit + Integration + E2E         | Internet (first run) |
-| `make test-coverage`    | Unit tests with coverage         | None                 |
+| Command                 | What it runs                    | Needs                |
+| ----------------------- | ------------------------------- | -------------------- |
+| `make test`             | Unit and integration            |                      |
+| `make test-unit`        | Unit only                       |                      |
+| `make test-integration` | Integration only                |                      |
+| `make test-e2e`         | E2E                             | Internet (first run) |
+| `make test-all`         | Unit, integration and E2E       | Internet (first run) |
+| `make test-coverage`    | Unit tests, with `coverage.html` |                     |
 
-### Unit Tests
+None of these needs root or systemd. To run one package:
 
-```bash
-make test-unit
-
-# Or specific packages
+```sh
 go test -v ./internal/config/...
-go test -v ./internal/keys/...
 ```
 
-### Server formats
+## E2E Tests
 
-Existing servers, and the tool that will migrate them to the next major version, read what dnstm writes. The files in `internal/*/testdata/` pin these formats, and a test fails when one changes.
+E2E tests run only on Linux amd64 or arm64, because Slipstream has no other builds.
 
-| Files                                                 | What they pin                                    |
-| ----------------------------------------------------- | ------------------------------------------------ |
-| `internal/{transport,proxy,dnsrouter,reversesvc}/testdata/` | systemd units and the Shadowsocks `config.json`  |
-| `internal/config/testdata/config-fields.txt`          | The fields of `/etc/dnstm/config.json`           |
-| `internal/handlers/testdata/upgrade-steps.txt`        | The upgrade steps and their order                |
-| `internal/handlers/testdata/server-names.txt`         | Paths, unit names, backend and transport types   |
-| `internal/network/testdata/firewall-marks.txt`        | How dnstm marks its firewall rules               |
-| `internal/updater/testdata/versions.json`             | Installed versions file, written by go-corelib   |
-
-If you meant the change:
-
-1. Check that existing servers get it, usually with an [upgrade step](ARCHITECTURE.md#upgrades). A new config field needs a step too, as older versions use the number of steps to notice a newer one. Only ever append steps: servers record how many have run, so a moved or removed one is skipped or runs twice.
-2. Update the files with `UPDATE_GOLDEN=1 go test ./internal/...` and review their diff.
-3. Say in the PR that the format changed, so the migration tool can follow.
-
-### Integration Tests
-
-```bash
-make test-integration
-```
-
-No root privileges or external binaries required.
-
-### E2E Tests
-
-```bash
-make test-e2e
-```
-
-E2E tests automatically download required binaries on first run to `tests/.testbin/`.
-
-**Binaries downloaded:**
+The first run downloads the programs to `tests/.testbin/`:
 
 - `dnstt-client`, `dnstt-server` from [net2share/dnstt](https://github.com/net2share/dnstt/releases)
 - `slipstream-client`, `slipstream-server` from [net2share/slipstream-rust-build](https://github.com/net2share/slipstream-rust-build/releases)
 - `vaydns-client`, `vaydns-server` from [net2share/vaydns](https://github.com/net2share/vaydns/releases)
 - `sslocal`, `ssserver` from [shadowsocks-rust](https://github.com/shadowsocks/shadowsocks-rust/releases)
 
-## Binary Management
+Later runs use these files, whatever their version. **After you change a pinned version, delete `tests/.testbin/`** (`make clean` does it), or the old program is tested.
 
-### Automatic Download
+### Your Own Binaries
 
-On first E2E test run, binaries are downloaded to `tests/.testbin/`. Subsequent runs use cached binaries.
+These variables name a program to use instead. A path that does not exist is ignored.
 
-### Custom Binary Paths
-
-Use environment variables to override binary paths:
-
-**Server binaries (used in production and tests):**
-
-| Variable                       | Binary            |
-| ------------------------------ | ----------------- |
-| `DNSTM_DNSTT_SERVER_PATH`      | dnstt-server      |
-| `DNSTM_SLIPSTREAM_SERVER_PATH` | slipstream-server |
-| `DNSTM_VAYDNS_SERVER_PATH`     | vaydns-server     |
-| `DNSTM_SSSERVER_PATH`          | ssserver          |
-| `DNSTM_SSHTUN_USER_PATH`       | sshtun-user       |
-
-**Client binaries (test only, except that the way out of a reverse tunnel runs vaydns-client):**
-
-| Variable                            | Binary            |
+| Variable                            | Program           |
 | ----------------------------------- | ----------------- |
+| `DNSTM_DNSTT_SERVER_PATH`           | dnstt-server      |
+| `DNSTM_SLIPSTREAM_SERVER_PATH`      | slipstream-server |
+| `DNSTM_VAYDNS_SERVER_PATH`          | vaydns-server     |
+| `DNSTM_SSSERVER_PATH`               | ssserver          |
+| `DNSTM_SSHTUN_USER_PATH`            | sshtun-user (the E2E tests do not use it) |
 | `DNSTM_TEST_DNSTT_CLIENT_PATH`      | dnstt-client      |
 | `DNSTM_TEST_SLIPSTREAM_CLIENT_PATH` | slipstream-client |
 | `DNSTM_TEST_VAYDNS_CLIENT_PATH`     | vaydns-client     |
 | `DNSTM_TEST_SSLOCAL_PATH`           | sslocal           |
 
-Example:
+`dnstm` itself reads the variables without `TEST` too, and on the way out of a reverse tunnel also `DNSTM_TEST_VAYDNS_CLIENT_PATH`. The others with `TEST` are only for tests.
 
-```bash
-export DNSTM_TEST_DNSTT_CLIENT_PATH=/usr/local/bin/dnstt-client
+```sh
+export DNSTM_TEST_VAYDNS_CLIENT_PATH=/path/to/vaydns-client
 make test-e2e
 ```
 
-### Supported Platforms
+### When a Run Fails
 
-| Binary        | Linux                    | macOS        | Windows      |
-| ------------- | ------------------------ | ------------ | ------------ |
-| dnstt-\*      | amd64, arm64             | amd64, arm64 | amd64, arm64 |
-| slipstream-\* | amd64, arm64             | -            | -            |
-| vaydns-\*     | amd64, arm64, 386, armv7 | amd64, arm64 | amd64        |
-| ss\*          | amd64, arm64             | amd64, arm64 | -            |
+- **A download fails:** the output names the program. Check the internet connection, or set the variable above.
+- **Timeout:** `make test-e2e` stops after 5 minutes. For more time, run `go test -v -timeout 10m ./tests/e2e/...`.
 
-## Troubleshooting
+## Writing Tests
 
-### Binary Download Fails
+Follow the tests that are there:
 
-Check internet connectivity. The test will print which binary failed to download.
+- **Unit tests:** table tests next to the code.
+- **Integration tests:** `NewTestEnv(t)` in [tests/integration/helpers_test.go](../tests/integration/helpers_test.go) gives a temporary config folder, with `DefaultConfig`, `WriteConfig` and `ReadConfig`.
+- **E2E tests:** `NewE2EEnv(t)` in [tests/e2e/helpers_test.go](../tests/e2e/helpers_test.go). Start programs with `env.Start(cmd)`, so that they are stopped after the test. [slipstream_test.go](../tests/e2e/slipstream_test.go) is a complete example.
 
-To use local binaries instead:
+Shared helpers:
 
-```bash
-export DNSTM_TEST_DNSTT_CLIENT_PATH=/path/to/dnstt-client
-export DNSTM_DNSTT_SERVER_PATH=/path/to/dnstt-server
-```
+- `internal/testutil`: `AllocatePort`, `WaitForPort`, `WaitForUDPPort`, and `NewTestEnv` for a temporary config.
+- `internal/testutil`, without systemd: `testutil.FakeServer(t, active, broken)` puts temporary directories in place of `/etc/dnstm` and the units, and a script in place of `systemctl`, and returns what it was asked to do.
+- `internal/ui/uitest`: answers the menu's dialogs.
+- `internal/golden`: compares output with files in `testdata/` (see below).
 
-### Port Already in Use
+## Server formats
 
-```bash
-lsof -i :5310
-```
+Existing servers, and the tool that will migrate them to the next major version, read what DNSTM writes. The files in `internal/*/testdata/` fix these formats, and a test fails when one changes.
 
-### E2E Tests Timeout
+| Files                                                       | What they fix                                   |
+| ----------------------------------------------------------- | ----------------------------------------------- |
+| `internal/{transport,proxy,dnsrouter,reversesvc}/testdata/` | systemd units and the Shadowsocks `config.json` |
+| `internal/config/testdata/config-fields.txt`                | The fields of `/etc/dnstm/config.json`          |
+| `internal/handlers/testdata/upgrade-steps.txt`              | The upgrade steps and their order               |
+| `internal/handlers/testdata/server-names.txt`               | Paths, unit names, backend and transport types  |
+| `internal/network/testdata/firewall-marks.txt`              | How DNSTM marks its firewall rules              |
+| `internal/updater/testdata/versions.json`                   | Installed versions file, written by go-corelib  |
 
-```bash
-go test -v -timeout 10m ./tests/e2e/...
-```
+If you meant the change:
+
+1. Check that existing servers get it, usually with an [upgrade step](ARCHITECTURE.md#upgrades). A new config field needs a step too, because older versions use the number of steps to notice a newer one. Only add steps at the end: servers record how many have run, so a moved or removed step is skipped or runs twice.
+2. Update the files and check their diff:
+   ```sh
+   UPDATE_GOLDEN=1 go test ./internal/...
+   ```
+3. Say in the pull request that the format changed, so that the migration tool can follow.
+
+## CI
+
+`.github/workflows/ci.yml` runs on pull requests and on `main`. It builds every release architecture and calls `test.yml`, which runs:
+
+- gofmt, `go vet`, staticcheck, deadcode, govulncheck and shellcheck
+- the unit tests with `-race`, and again for linux/386 (which has fewer transports)
+- the integration and E2E tests
+
+A release must pass `test.yml` too (see [Releases](DEVELOPMENT.md#releases)).
 
 ## Remote E2E Tests
 
-The script `scripts/remote-e2e.sh` automates the full remote testing workflow against a server with dnstm deployed. It builds, deploys, installs, creates tunnels, and validates connectivity for the Slipstream and DNSTT tunnels listed below.
+> **Warning:** every phase runs `dnstm uninstall -f` on the server. This deletes all its tunnels, keys and backends. The script also replaces `/usr/local/bin/dnstm` with a build of your code. Use only a test server.
 
-### Prerequisites
+`scripts/remote-e2e.sh` builds DNSTM, copies it to a server, installs it, creates Slipstream and DNSTT tunnels and connects to them through a public resolver. It does not test VayDNS tunnels or custom backends; the local E2E tests cover VayDNS.
 
-Local machine:
+### You Need
 
-- `go` (for building the binary)
-- `jq`, `curl`
-- `slipstream-client`, `dnstt-client`, `sslocal` in `$PATH`
-- SSH access to the target server
+On your computer:
 
-Remote server:
+- `go`, `jq`, `curl`, `ssh`, `scp`
+- `slipstream-client`, `dnstt-client` and `sslocal` in `$PATH`. After `make test-e2e` they are in `tests/.testbin/`: `export PATH="$PWD/tests/.testbin:$PATH"`
 
-- NS records pointing test domains to the server IP
-- SSH root access
+The test server:
+
+- Linux amd64 or arm64, with `curl` and `jq`
+- SSH login as root. The tests of SSH tunnels also log in as `root@127.0.0.1` through the tunnel, so the server must accept one of your default SSH keys.
+- Five test domains whose NS records point to the server
 
 ### Setup
 
-Copy the example config and fill in your SSH target, domains, and credentials:
-
-```bash
+```sh
 cp scripts/e2e-config.json.example scripts/e2e-config.json
 ```
 
+Then fill it in. Git ignores this file, which holds passwords.
+
 ```json
 {
-  "ssh_target": "user@host-or-ssh-alias",
+  "ssh_target": "root@host-or-ssh-alias",
   "dns_resolver": "8.8.8.8",
   "domains": {
     "dnstt_socks": "dnstt-socks.example.com",
@@ -202,60 +167,38 @@ cp scripts/e2e-config.json.example scripts/e2e-config.json
 }
 ```
 
-- `ssh_target`: SSH config alias or `user@host` (required)
-- `dns_resolver`: public DNS resolver for client connections (default: `8.8.8.8`)
-- `socks_auth`: SOCKS5 authentication credentials for auth tests (optional, enables auth tests in `single` and `config-reload` phases)
+- `ssh_target`: SSH alias or `root@host` (required)
+- `dns_resolver`: resolver for the clients (default: `8.8.8.8`)
+- `socks_auth`: optional. With it, the `single` and `config-reload` phases also test the SOCKS login.
 
-### Usage
+### Run
 
-```bash
-# Run all phases
-./scripts/remote-e2e.sh
-
-# Custom config file
-./scripts/remote-e2e.sh -c my-config.json
-
-# Run only a specific phase
-./scripts/remote-e2e.sh --phase multi
+```sh
+./scripts/remote-e2e.sh                      # All phases
+./scripts/remote-e2e.sh --phase multi        # One phase
+./scripts/remote-e2e.sh -c my-config.json    # Another config file
 ```
 
-### Phases
+| Phase           | What it tests                                                                           |
+| --------------- | --------------------------------------------------------------------------------------- |
+| `single`        | Fresh install, `tunnel add` for the five tunnels, each one in single mode, SOCKS login  |
+| `multi`         | Multi mode set up with `config load`, three tunnels                                     |
+| `mode-switch`   | Multi mode to single mode and back                                                      |
+| `config-load`   | Fresh install, then `config load` with the multi config                                 |
+| `config-reload` | `config load` of a single config (with SOCKS login) over a multi setup, and the cleanup |
 
-| Phase           | What it tests                                                                                                                                 |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `single`        | Fresh install, `tunnel add` for each tunnel below, each tested individually in single mode, SOCKS auth enable/disable with multiple transports|
-| `multi`         | Setup multi-mode state via `config load`, test 3 tunnels simultaneously                                                                       |
-| `mode-switch`   | Switch multi→single→multi, verify tunnels work after each switch                                                                              |
-| `config-load`   | Clean reinstall, `config load` with multi config, verify tunnels work                                                                         |
-| `config-reload` | `config load` single config (with SOCKS auth) over existing multi, validate cleanup and auth enforcement                                      |
+Each phase sets up what it needs, so it can run alone.
 
-Each phase is standalone — it sets up its own prerequisite state and can be run independently via `--phase`.
+| Tunnel      | Transport  | Backend     | Test method                            |
+| ----------- | ---------- | ----------- | -------------------------------------- |
+| slip-socks  | Slipstream | SOCKS       | `slipstream-client` → curl             |
+| slip-ssh    | Slipstream | SSH         | `slipstream-client` → `ssh -D` → curl  |
+| slip-ss     | Slipstream | Shadowsocks | `slipstream-client` → `sslocal` → curl |
+| dnstt-socks | DNSTT      | SOCKS       | `dnstt-client` → curl                  |
+| dnstt-ssh   | DNSTT      | SSH         | `dnstt-client` → `ssh -D` → curl       |
+
+A test passes when `https://httpbin.org/ip`, fetched through the tunnel, shows the server's public IP. A failed test is counted and the run goes on. Client programs use local ports from 10801 up and are stopped after each test.
 
 ### Output
 
-After all phases complete, the script generates `temp/e2e-connections.md` with connection commands for each tunnel on the server, along with fetched certs/pubkeys in `temp/certs/`.
-
-### Tunnel types tested
-
-| Tag          | Transport  | Backend     | Test method                            |
-| ------------ | ---------- | ----------- | -------------------------------------- |
-| slip-socks   | Slipstream | SOCKS       | `slipstream-client` → curl             |
-| slip-ssh     | Slipstream | SSH         | `slipstream-client` → `ssh -D` → curl  |
-| slip-ss      | Slipstream | Shadowsocks | `slipstream-client` → `sslocal` → curl |
-| dnstt-socks  | DNSTT      | SOCKS       | `dnstt-client` → curl                  |
-| dnstt-ssh    | DNSTT      | SSH         | `dnstt-client` → `ssh -D` → curl       |
-
-The script does not test VayDNS tunnels or custom backends. The local E2E tests cover VayDNS.
-
-All tests validate that `curl -x socks5h://127.0.0.1:PORT https://httpbin.org/ip` returns the server's public IP.
-
-### Remote E2E Notes
-
-- Each test uses a unique local port (incrementing from 10800) to avoid conflicts
-- Certificates and public keys are fetched from the remote and cached per phase
-- Client processes are automatically cleaned up after each test and on script exit
-- Individual test failures are counted but don't abort the run
-
-## CI Integration
-
-CI (`.github/workflows/ci.yml`) builds every release architecture and runs gofmt, `go vet`, staticcheck, deadcode, govulncheck and shellcheck, the unit tests with `-race`, the unit tests again for linux/386 (which has fewer transports), and the integration and E2E tests. A release must pass the same tests before it is built; see [Releases](DEVELOPMENT.md#releases).
+At the end, the script writes `temp/e2e-connections.md` with the connection commands for each tunnel on the server, their public keys and the Shadowsocks password. Certificates go to `temp/certs/`.

@@ -1,114 +1,294 @@
 # Configuration
 
-## Main Configuration
+All settings of DNSTM are in one JSON file, `/etc/dnstm/config.json`. For most of them you need no file: [commands and the menu](CLI.md) add tunnels and backends, switch the mode, and set the login of the proxy. This page is for everything else, and for [files](#files-on-disk), [keys](#certificates-and-keys), [ports](#ports) and the [firewall](#firewall-rules).
 
-**Path**: `/etc/dnstm/config.json`
+## Change a setting
+
+Do not edit `/etc/dnstm/config.json` itself: many settings are also in the systemd services, so your change would have only a part of its effect, or none. Export the configuration, change the copy, and load it.
+
+> **Warning:** `config load` replaces the whole setup, and does not ask first.
+>
+> - Every tunnel, backend and reverse tunnel that is not in the file is removed. **The keys of removed tunnels are deleted.** So make a new export each time: an old one does not have the tunnels that you have added since.
+> - All tunnels restart, and their clients are disconnected for a moment. Tunnels that you had stopped with `router stop` start again, and in single mode also an active tunnel that you had stopped with `tunnel stop`.
+
+1. Write the configuration to a file:
+
+   ```sh
+   sudo dnstm config export -o c.json
+   ```
+
+2. Change the file, for example with `sudo nano c.json`. The tables below have all settings.
+
+3. Check it. This also names misspelled settings, which DNSTM would ignore:
+
+   ```sh
+   sudo dnstm config validate c.json
+   ```
+
+4. Load it:
+
+   ```sh
+   sudo dnstm config load c.json
+   ```
+
+5. Delete the file, because it contains passwords: `sudo rm c.json`
+
+If something is wrong with the file, nothing changes. If a tunnel does not stay running with the new settings, DNSTM puts the previous configuration back. If your SSH session goes through one of the tunnels, it breaks, but the loading goes on.
+
+**Keys stay** as long as a tunnel keeps its `tag`. If you change the `tag`, leave the path of the key in the file as it is, and change the name in `route.active` and `route.default` too: then the tunnel goes on using the old key, and clients need no change.
+
+**What you leave out gets its default,** not the value that the server has now:
+
+| Left out | What you get |
+| --- | --- |
+| `route.mode` | single mode, also if the server is in multi mode |
+| `route.active` | the first enabled tunnel |
+| the `ssh` backend | `127.0.0.1:22`, also if your SSH server has another port |
+| the `socks` backend | the one that the server has, with its login. This is the only exception |
+
+### Set up a server from a file
+
+On a new server, this is a quick way to get several tunnels. The file can be short. Install DNSTM first, and then load, for example, this one, with two VayDNS tunnels in multi mode:
 
 ```json
 {
-  "listen": {
-    "address": "0.0.0.0:53"
-  },
-  "proxy": {
-    "port": 1080
-  },
-  "backends": [
+  "tunnels": [
     {
-      "tag": "socks",
-      "type": "socks",
-      "address": "127.0.0.1:1080"
+      "tag": "my-tunnel",
+      "transport": "vaydns",
+      "backend": "socks",
+      "domain": "t.example.com"
     },
+    {
+      "tag": "my-ssh-tunnel",
+      "transport": "vaydns",
+      "backend": "ssh",
+      "domain": "s.example.com"
+    }
+  ],
+  "route": { "mode": "multi" }
+}
+```
+
+DNSTM makes the keys, chooses the ports, and prints the public keys.
+
+### Back up or move a server
+
+An export has the passwords, but **not the keys** of the tunnels. Without them, all clients need a new public key, and with a reverse tunnel, the other server has to join again. So for a backup, or to move to another server, copy the folder `/etc/dnstm/tunnels` too. [Back up and restore](CLI.md#back-up-and-restore) has the steps. If a tunnel uses [files of your own](#your-own-key-or-certificate) in another place, copy them as well.
+
+## The file
+
+This is the file after the installation and one `tunnel add`:
+
+```json
+{
+  "listen": { "address": "0.0.0.0:53" },
+  "proxy": { "port": 34512 },
+  "backends": [
     {
       "tag": "ssh",
       "type": "ssh",
       "address": "127.0.0.1:22"
     },
     {
-      "tag": "ss-primary",
-      "type": "shadowsocks",
-      "shadowsocks": {
-        "password": "generated-password",
-        "method": "aes-256-gcm",
-        "block_private": true
-      }
+      "tag": "socks",
+      "type": "socks",
+      "address": "127.0.0.1:34512",
+      "socks": { "user": "dnstm", "password": "GENERATED_PASSWORD" }
     }
   ],
   "tunnels": [
     {
-      "tag": "tunnel-1",
+      "tag": "my-tunnel",
       "enabled": true,
-      "transport": "slipstream",
-      "backend": "ss-primary",
-      "domain": "t1.example.com",
-      "port": 5310,
-      "slipstream": {
-        "cert": "/etc/dnstm/tunnels/tunnel-1/cert.pem",
-        "key": "/etc/dnstm/tunnels/tunnel-1/key.pem"
-      }
-    },
-    {
-      "tag": "tunnel-2",
-      "enabled": true,
-      "transport": "dnstt",
+      "transport": "vaydns",
       "backend": "socks",
-      "domain": "t2.example.com",
-      "port": 5311,
-      "dnstt": {
+      "domain": "t.example.com",
+      "port": 5310,
+      "vaydns": {
         "mtu": 1232,
-        "private_key": "/etc/dnstm/tunnels/tunnel-2/server.key"
+        "private_key": "/etc/dnstm/tunnels/my-tunnel/server.key"
       }
     }
   ],
-  "route": {
-    "mode": "single",
-    "active": "tunnel-1",
-    "default": "tunnel-1"
+  "route": { "mode": "single", "active": "my-tunnel" }
+}
+```
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `tunnels` | none | The list of [tunnels](#tunnels) |
+| `backends` | `socks` and `ssh` | The list of [backends](#backends), which the tunnels lead to |
+| `exits` | none | The reverse tunnels for which this server is the way out, see [Exits](#exits) |
+| `route.mode` | `single` | `single`: only the active tunnel runs. `multi`: all enabled tunnels run. `sudo dnstm router mode` changes it without a file |
+| `route.active` | first enabled tunnel | The active tunnel in single mode. `sudo dnstm router switch` changes it without a file |
+| `route.default` | first enabled tunnel | In multi mode, lists mark this tunnel as the default. It has no other effect |
+| `listen.address` | `0.0.0.0:53` | Where the DNS router listens in multi mode, see [The address of the server](#the-address-of-the-server) |
+| `proxy.port` | none | The port of the built-in SOCKS proxy. Keep it the same as in the `socks` backend. If the file has no `socks` backend, DNSTM makes one with this port |
+
+### Tags
+
+A tag is the name of a tunnel, a backend or a reverse tunnel. Commands accept 3 to 63 characters: lowercase letters, digits and single hyphens, with a letter first. They turn uppercase letters into lowercase ones, and underscores into hyphens.
+
+`socks`, `dnsrouter`, `router`, `default`, `all` and `none` are reserved. In the file, `socks` and `ssh` are also the tags of the two built-in backends.
+
+A file that you load may also have uppercase letters and underscores in tags, and up to 200 characters.
+
+## Tunnels
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `tag` | (required) | The [name](#tags) of the tunnel |
+| `transport` | (required) | `vaydns`, `dnstt` or `slipstream`. We recommend `vaydns` for new tunnels |
+| `backend` | (required) | The tag of the [backend](#backends) |
+| `domain` | (required) | The domain whose NS record points to this server. In multi mode, each tunnel needs its own |
+| `enabled` | `true` | Whether the tunnel runs in multi mode. In single mode, `route.active` decides. The commands that start, stop or switch tunnels set it |
+| `port` | the first free one from 5310 on | The port on `127.0.0.1` where the tunnel listens in multi mode: 1024 to 65535, another one for each tunnel |
+| `vaydns`, `dnstt`, `slipstream` | see below | The settings of the transport |
+
+### VayDNS
+
+```json
+{
+  "tag": "my-tunnel",
+  "transport": "vaydns",
+  "backend": "socks",
+  "domain": "t.example.com",
+  "vaydns": {
+    "mtu": 1232,
+    "record_type": "txt"
   }
 }
 ```
 
-### General Fields
+All settings are optional, and the defaults suit most servers.
 
-| Field               | Default      | Description                                                                                                     |
-| ------------------- | ------------ | --------------------------------------------------------------------------------------------------------------- |
-| `listen.address`    | `0.0.0.0:53` | Where the DNS router listens in multi mode; see [Route Configuration](#route-configuration)                     |
-| `proxy.port`        | (none)       | Port for the built-in SOCKS proxy when the config has no `socks` backend. Otherwise the backend's `address` counts |
-| `tunnels[].enabled` | `true`       | Whether the tunnel runs in multi mode. `tunnel start`, `tunnel stop` and mode switches set it                   |
-| `tunnels[].port`    | (assigned)   | Local port the tunnel listens on in multi mode: 1024 to 65535, and different for each tunnel                    |
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `mtu` | `1232` | The largest DNS answer in bytes, 512 to 1400. Try a smaller one if clients connect, but downloads stop, see [Payload sizes](https://github.com/net2share/vaydns/blob/main/docs/tuning.md#payload-sizes) of VayDNS |
+| `record_type` | `txt` | The DNS record type that links give to clients: `txt`, `cname`, `a`, `aaaa`, `mx`, `ns` or `srv`. With `a`, the server answers only this type, and `mtu` must be at least 730. With the others, each client can use its own type. With `cname`, `mx`, `ns` and `srv`, the domain can have at most 118 characters |
+| `idle_timeout` | `10s` | How long a session can be idle. Clients need the same value in `-idle-timeout` |
+| `keep_alive` | `2s` | How often an idle session sends a sign of life. It must be less than `idle_timeout`, and clients need the same value in `-keepalive`. With a [reverse backend](#reverse-backend), at least `500ms` |
+| `private_key` | `server.key` in the [folder of the tunnel](#files-on-disk) | The file with the private key. DNSTM makes it if it is missing at the default place. A file in another place must exist |
+| `log_level` | `info` | `debug`, `info`, `warning` or `error` |
+| `fallback` | none | An address, such as `127.0.0.1:8888`, that gets the UDP packets that are not DNS. It works only in single mode: in multi mode, the DNS router drops these packets |
+| `queue_size` | `512` | The size of the packet queue, at least 32. Below 256, fast downloads get much slower. Above 131071, set `kcp_window_size` too |
+| `kcp_window_size` | half of `queue_size` | Keep the default, see [KCP window](#kcp-window). At most `queue_size`, and at most 65535 |
+| `queue_overflow` | `drop` | What happens when the queue is full: `drop` loses packets, `block` makes the sender wait |
+| `dnstt_compat` | `false` | [Deprecated](#deprecated-vaydns-settings). The message format of DNSTT. The record type is then always `txt`, and the defaults are `2m` for `idle_timeout` and `10s` for `keep_alive` |
+| `clientid_size` | none | [Deprecated](#deprecated-vaydns-settings). The only size of client IDs, in bytes, that the server accepts. Without it, or with `2`, clients can use 2 or 4 |
 
-### Tags
+#### KCP window
 
-`tunnel add`, `backend add`, `reverse add` and `reverse join` accept tags of 3 to 63 characters: lowercase letters, digits and single hyphens, starting with a letter. They lowercase the tag and turn underscores into hyphens. `socks`, `dnsrouter`, `router`, `default`, `all` and `none` are reserved.
+`kcp_window_size` limits how many packets of a download can wait at the server in front of new data. **Keep the default,** which is 256.
 
-A loaded config may also use uppercase letters and underscores, and tags of any length up to 200 characters for tunnels. There the reserved tags are refused only for tunnels and exits: `socks` is the built-in backend's tag.
+If you have set 64 or 128 because websites loaded slowly beside a download, remove it: it no longer helps if there are few queries per second. On a fast path, 64 halves the speed of downloads, and 128 makes them 9 to 16 % slower. See [Websites load slowly beside a download](https://github.com/net2share/vaydns/blob/main/docs/tuning.md#websites-load-slowly-beside-a-download) of VayDNS.
 
-## Backend Types
+`tunnel add`, `config load` and `config validate` warn about tunnels with a window below 128, and so does `dnstm update` when it installs a new `vaydns-server`. To change one, remove `kcp_window_size` from its `vaydns` part, and also a `queue_size` below 256, as in [Change a setting](#change-a-setting). Clients need no change.
 
-### SOCKS5 Backend
+#### Deprecated VayDNS settings
 
-Forward traffic to a SOCKS5 proxy. The built-in `socks` backend is served by dnstm itself (the `dnstm-socks` service, `dnstm socks serve`), which reads its address and credentials from this file; `/etc/dnstm/tunnels` is hidden from it. It allows only CONNECT and refuses destinations on the server and in private and special-purpose ranges (loopback, link-local and cloud metadata, RFC 1918, CGNAT, ULA, non-global IPv6 and similar), checked on the address it connects to. A connection with no data either way for 10 minutes is closed. Install picks a free loopback port and generates a user and password:
+These two still work, but `tunnel add`, `config load` and `config validate` warn about them. Change them as in [Change a setting](#change-a-setting).
+
+**`dnstt_compat`** goes away with VayDNS 0.5. What to do depends on the clients:
+
+- **Some use `dnstt-client`:** change the `transport` of the tunnel to `dnstt`, rename its `vaydns` part to `dnstt`, and keep only `mtu` and `private_key` in it. The tunnel keeps its key. The clients need no change, also not `vaydns-client` with `-dnstt-compat`.
+- **All use `vaydns-client`:** remove `dnstt_compat`, and also `idle_timeout` and `keep_alive`, which have the values for DNSTT. At the same time, leave out `-dnstt-compat`, `-idle-timeout` and `-keepalive` at the clients. With `-max-qname-len 253`, their uploads stay as fast as before. If the domain has more than 54 characters, they need it to connect.
+
+**`clientid_size`** will be ignored by VayDNS 0.5.
+
+- **If it is 4,** as in tunnels that DNSTM v0.8.1 or v0.8.2 made, you can remove it. The clients keep working, and those with 2 bytes can connect too. This needs `vaydns-server` v0.3.0 or later, which `sudo dnstm update --force` installs. Keep the 4 if hundreds of people use the tunnel, some with a `vaydns-client` before v0.3.0, see [Servers with many users](https://github.com/net2share/vaydns/blob/main/docs/upgrading.md#servers-with-many-users) of VayDNS.
+- **Another size:** keep it as long as clients set it.
+
+The log of a tunnel can also call the option `-record-type` deprecated. You need not do anything about that.
+
+### DNSTT
+
+```json
+{
+  "tag": "my-tunnel",
+  "transport": "dnstt",
+  "backend": "socks",
+  "domain": "t.example.com",
+  "dnstt": {
+    "mtu": 1232
+  }
+}
+```
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `mtu` | `1232` | The largest DNS answer in bytes, 512 to 1400 |
+| `private_key` | `server.key` in the [folder of the tunnel](#files-on-disk) | The file with the private key. DNSTM makes it if it is missing at the default place. A file in another place must exist |
+
+The domain can have at most 101 characters: with a longer one, `dnstt-client` does not start.
+
+### Slipstream
+
+```json
+{
+  "tag": "my-tunnel",
+  "transport": "slipstream",
+  "backend": "socks",
+  "domain": "t.example.com"
+}
+```
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `slipstream.cert` | `cert.pem` in the [folder of the tunnel](#files-on-disk) | The file with the certificate |
+| `slipstream.key` | `key.pem` in the same folder | The file with its private key |
+
+Set both or none. DNSTM makes the files if they are missing at the default place. Files in another place must exist.
+
+## Backends
+
+A backend is what a tunnel leads to.
+
+| `type` | Where the traffic goes | Transports |
+| --- | --- | --- |
+| `socks` | To the [built-in SOCKS5 proxy](#socks5-backend) | all |
+| `ssh` | To the [SSH server](#ssh-backend) of this machine | all |
+| `custom` | To [any other TCP address](#custom-backend) | all |
+| `shadowsocks` | To a [Shadowsocks server](#shadowsocks-backend), which DNSTM runs | Slipstream |
+| `reverse` | Out through another server, see [Reverse backend](#reverse-backend) | VayDNS |
+
+| Setting | What it does |
+| --- | --- |
+| `tag` | Required. The [name](#tags) of the backend |
+| `type` | Required. One of the types above |
+| `address` | Required, except for `shadowsocks`, which has none. An IP address or a name, and a port |
+| `socks`, `shadowsocks`, `reverse` | The settings of this type |
+
+The backends with the tags `socks` and `ssh` are built in, and always there. One of type `socks` or `ssh` with another tag is a server of your own. For a proxy of your own, DNSTM only writes the login into links.
+
+### SOCKS5 backend
 
 ```json
 {
   "tag": "socks",
   "type": "socks",
-  "address": "127.0.0.1:1080",
+  "address": "127.0.0.1:34512",
   "socks": {
     "user": "dnstm",
-    "password": "generated-password"
+    "password": "GENERATED_PASSWORD"
   }
 }
 ```
 
-Without `socks`, the proxy needs no authentication. It listens only on loopback, but everyone who can use a tunnel to it then gets to the internet through your server. With a Slipstream tunnel, knowing its domain is enough. A config loaded without a `socks` backend keeps the server's current one, credentials included.
+The built-in proxy is part of DNSTM, and runs as the service `dnstm-socks`. The installation chooses a free port from 10000 to 59999, and makes the password.
 
-Authentication can also be configured via CLI: `dnstm backend auth -t socks --user myuser --password mypass`, or turned off with `--disable`. User and password are at most 255 bytes each. The config file is readable only by root and the `dnstm` group (mode 0640), since it holds these credentials.
+- **Address:** it must be on `127.0.0.1`.
+- **Login:** user and password have at most 255 bytes each. You can change them without a file, and clients then need the new ones. This command asks for the password:
 
-### SSH Backend
+  ```sh
+  sudo dnstm backend auth -t socks --user USER --password-stdin
+  ```
 
-Forward traffic to an SSH server. Create its users with `sudo dnstm ssh-users`, see [SSH Users](CLI.md#ssh-users). Unlike clients of the SOCKS5 proxy, they can connect to everything that the server can reach, also to services on its `127.0.0.1` and in its private network.
+- **Without a login** (no `socks` part, or `backend auth -t socks --disable`), everybody who can use a tunnel to the proxy gets to the internet through your server. With a Slipstream tunnel, knowing its domain is enough for that.
+- **Limits:** it carries only TCP. It refuses addresses on the server itself, in private networks and in other special ranges, such as the metadata service of a cloud. A connection without any data for 10 minutes is closed.
 
-If root can log in to this server with a password, an SSH key is safer. Once root can log in with one, set `PermitRootLogin` to `prohibit-password`, also in the files in `/etc/ssh/sshd_config.d`, because those count first, and reload sshd.
+### SSH backend
 
 ```json
 {
@@ -118,516 +298,235 @@ If root can log in to this server with a password, an SSH key is safer. Once roo
 }
 ```
 
-### Shadowsocks Backend
+DNSTM does not look for the port of your SSH server. If it is not 22, change `address` here.
 
-Use Shadowsocks encryption (Slipstream only, via SIP003 plugin).
+Create users for the tunnel with `sudo dnstm ssh-users`, see [SSH Tunnel Users](CLI.md#ssh-tunnel-users). Unlike users of the SOCKS proxy, they can connect to everything that the server can reach, also to services on its `127.0.0.1` and in its private network.
+
+If root can log in to this server with a password, an SSH key is safer. Once the key works, set `PermitRootLogin` to `prohibit-password`, and reload sshd. Look in `/etc/ssh/sshd_config.d` too, because the files there count first.
+
+### Shadowsocks backend
 
 ```json
 {
-  "tag": "ss-primary",
+  "tag": "my-shadowsocks",
   "type": "shadowsocks",
   "shadowsocks": {
-    "password": "your-password",
+    "password": "YOUR_PASSWORD",
     "method": "aes-256-gcm",
     "block_private": true
   }
 }
 ```
 
-With `block_private`, the tunnels connect out through the built-in SOCKS proxy, which refuses destinations on the server and in private ranges (see above). `dnstm backend add` sets it. Without it, as in backends from before v0.8.0, clients can reach services on the server that listen only on loopback.
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `password` | (required) | The password. `backend add` makes one if you give none |
+| `method` | `aes-256-gcm` | The encryption: `aes-256-gcm`, `aes-128-gcm` or `chacha20-ietf-poly1305` |
+| `block_private` | `false`, but `backend add` sets `true` | Whether clients are kept away from the server itself and from private networks |
 
-To change it for an existing backend, export the config, edit it and load it with `dnstm config load`. Clients need no change.
+**Set `block_private` to `true`.** Without it, clients can reach services on the server that listen only on `127.0.0.1`. To turn it on for an existing backend, see [Change a setting](#change-a-setting). Clients need no change.
 
-What it needs:
+With `block_private`, the tunnels go out through the built-in SOCKS proxy. So its limits are true for them too, and they run only while it runs:
 
-- ssserver 1.25.0 or newer.
-- The `dnstm-socks` service, which starts with the tunnel. `dnstm backend status` says whether it runs. Its limits apply to these tunnels too, such as the 10 idle minutes.
-- After editing the SOCKS credentials in the config file by hand, `dnstm config load`: the tunnels use a login derived from them.
+- `sudo dnstm backend status -t my-shadowsocks` says whether the proxy runs.
+- If another program has the port of the proxy, the tunnel does not start. Stop that program, and start the tunnel again.
+- If you stop `dnstm-socks` yourself, the tunnel stops too. `sudo dnstm router start` starts both again.
 
-If another program holds the proxy's port:
-
-- When you start or restart the tunnel with dnstm, dnstm reports it and stops the tunnel.
-- From v0.8.1 on, the tunnel also checks before each start, also at boot, that the proxy holds its port. Until it does, the tunnel does not run, and systemd retries it every few seconds. The tunnel also stops and restarts with the proxy: after `systemctl stop dnstm-socks`, start both again.
-- v0.8.0 checks nothing at boot or later, so keep other programs off that port.
-
-Supported methods:
-
-- `aes-256-gcm` (recommended)
-- `aes-128-gcm`
-- `chacha20-ietf-poly1305`
-
-By default, `ssserver` would log the site for every connection that fails. dnstm turns that part of its log off, and with it the messages about failed logins. When a client cannot connect, or to look for another problem, turn it on for a while: run `systemctl edit dnstm-<tag>`, add the lines below and restart the tunnel. Remove them afterwards with `systemctl revert dnstm-<tag>`, which removes all your changes to that unit, and another restart:
+**If a client cannot connect:** DNSTM keeps the sites that clients visit out of the log of `ssserver`, and with them the messages about wrong passwords. To see these messages for a while, run `sudo systemctl edit dnstm-my-tunnel`, with the tag of the tunnel after `dnstm-`, and add:
 
 ```ini
 [Service]
 Environment=RUST_LOG=info
 ```
 
-### Custom Backend
+Then restart the tunnel. Afterwards, `sudo systemctl revert dnstm-my-tunnel` and another restart turn it off again. This removes all changes that you have made with `systemctl edit` there.
 
-Forward traffic to any custom address.
+### Custom backend
 
 ```json
 {
-  "tag": "web-server",
+  "tag": "my-proxy",
   "type": "custom",
-  "address": "192.168.1.100:8080"
+  "address": "127.0.0.1:8000"
 }
 ```
 
-### Reverse Backend
+`address` is any TCP address that the server can reach.
 
-The way out of a [reverse tunnel](REVERSE.md), on the restricted server. `dnstm reverse add` creates it together with its tunnel.
+### Reverse backend
+
+The way out of a [reverse tunnel](REVERSE.md), on the restricted server. `sudo dnstm reverse add` makes it, together with its tunnel.
 
 ```json
 {
-  "tag": "way-out",
+  "tag": "my-tunnel",
   "type": "reverse",
   "address": "127.0.0.1:41873",
   "reverse": {
-    "secret": "64 hex digits",
+    "secret": "64_HEX_DIGITS",
     "proxy": "127.0.0.1:1080",
-    "user": "generated-user",
-    "password": "generated-password"
+    "user": "GENERATED_USER",
+    "password": "GENERATED_PASSWORD"
   }
 }
 ```
 
-| Field            | Description                                                                                     |
-| ---------------- | ----------------------------------------------------------------------------------------------- |
-| `address`        | Loopback address where the tunnel delivers the connections that the other server has opened     |
-| `reverse.secret` | What the other server must know to be the way out: 32 random bytes in hex. It is part of the link |
-| `reverse.proxy`  | Loopback address of the SOCKS5 proxy for the programs on this server                            |
-| `reverse.user`, `reverse.password` | The proxy's login, at most 255 bytes each. Without both, it needs none: then everybody who can connect to 127.0.0.1 on this server, such as SSH tunnel users, gets out through the other one |
+| Setting | What it does |
+| --- | --- |
+| `address` | Where the tunnel delivers the connections that the other server has opened. It must be on `127.0.0.1` |
+| `reverse.secret` | What the other server must know to be the way out: 64 hex digits. It is part of the link, so if you change it, the other server has to join again |
+| `reverse.proxy` | The address of the SOCKS5 proxy for the programs on this server. It must be on `127.0.0.1` |
+| `reverse.user`, `reverse.password` | The login of this proxy, at most 255 bytes each. Without both, everybody who can connect to `127.0.0.1` on this server, such as SSH tunnel users, gets out through the other server |
 
-It needs a VayDNS tunnel without `dnstt_compat` and `clientid_size`, and each reverse backend can have only one tunnel.
+Each reverse backend has exactly one tunnel. That tunnel uses VayDNS, without `dnstt_compat` and `clientid_size`.
 
 ## Exits
 
-`exits` lists the reverse tunnels for which this server is the way out. `dnstm reverse join` adds them.
+`exits` has the reverse tunnels for which this server is the way out. `sudo dnstm reverse join` adds them.
 
 ```json
 {
   "exits": [
     {
-      "tag": "way-out",
-      "enabled": true,
+      "tag": "my-tunnel",
       "domain": "r.example.com",
-      "pubkey": "64 hex digits",
-      "secret": "64 hex digits",
+      "pubkey": "64_HEX_DIGITS",
+      "secret": "64_HEX_DIGITS",
       "resolvers": ["8.8.8.8", "tls://1.1.1.1"]
     }
   ]
 }
 ```
 
-| Field           | Default              | Description                                                                                       |
-| --------------- | -------------------- | ------------------------------------------------------------------------------------------------- |
-| `tag`           | (required)           | Tag. It must differ from the tags of this server's own reverse tunnels                            |
-| `enabled`       | `true`               | Whether it runs. `reverse start` and `reverse stop` set it. The operating mode does not matter    |
-| `domain`        | (required)           | The tunnel's domain                                                                               |
-| `pubkey`        | (required)           | The tunnel's public key                                                                           |
-| `secret`        | (required)           | `reverse.secret` of the other server                                                              |
-| `resolvers`     | `8.8.8.8`, `1.1.1.1` | Used together: addresses with or without a port (UDP), `tcp://`, `tls://` or `https://` URLs. `reverse join` takes at most 5 |
-| `max_qname_len` | 253                  | Longest DNS name to send (60-253). Longer names carry more data                                   |
-| `record_type`   | `txt`                | As in the tunnel                                                                                  |
-| `idle_timeout`  | `10s`                | As in the tunnel                                                                                  |
-| `keep_alive`    | `2s`                 | As in the tunnel                                                                                  |
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `tag` | (required) | The [name](#tags). It must differ from those of the reverse tunnels that this server has itself |
+| `domain` | (required) | The domain of the tunnel |
+| `pubkey` | (required) | The public key of the tunnel |
+| `secret` | (required) | `reverse.secret` of the other server |
+| `enabled` | `true` | Whether it runs, in both modes. `reverse start` and `reverse stop` set it |
+| `resolvers` | `8.8.8.8` and `1.1.1.1` | The DNS resolvers, which are used together: an address with or without a port (UDP), or one that begins with `tcp://`, `tls://` or `https://`. See [Resolvers](REVERSE.md#resolvers) |
+| `max_qname_len` | `253` | The longest DNS name to send, 60 to 253. Longer names carry more data, but some resolvers drop them. Then set `101` or less |
+| `record_type` | `txt` | The DNS record type, as in the tunnel |
+| `idle_timeout` | `10s` | As in the tunnel |
+| `keep_alive` | `2s` | As in the tunnel. At least `500ms`, and less than `idle_timeout` |
 
-## Transport Types
+## The address of the server
 
-### Slipstream
+By default, DNSTM answers on one address, the **external address** of the server: the first public IPv4 address in the list of `ip addr`. The A record of your domain must point to the address under which the server can be reached from the internet. On most servers, that is the same one.
 
-DNS tunnel with TLS encryption.
+- **Several public addresses:** to use another one than the first, use multi mode, and set `listen.address`, for example to `203.0.113.7:53`. Single mode always uses the first one.
+- **The address has changed:** run `sudo dnstm router restart`.
+- **No public address on the server,** as at cloud providers that translate addresses (NAT): DNSTM takes the first private one. The A record needs the public address that your provider shows. If a server also has an address from `100.64.0.0/10`, as with Tailscale, it takes the one of the network card with the default route.
+- **IPv6:** use multi mode, and set `listen.address` to `[::]:53`. Then the DNS router listens on all addresses, IPv4 too, and you can add an AAAA record next to the A record.
+  - This fails while another program, such as systemd-resolved, has port 53 on any address. Then give one address, such as `[2001:db8::1]:53`. The server answers only there.
+  - Use `[::]:53` only on a server with one IPv4 and one IPv6 address. With more, answers can leave from another address than the one that was asked, and resolvers drop them.
 
-```json
-{
-  "tag": "my-tunnel",
-  "transport": "slipstream",
-  "backend": "ss-primary",
-  "domain": "t.example.com",
-  "port": 5310,
-  "slipstream": {
-    "cert": "/etc/dnstm/tunnels/my-tunnel/cert.pem",
-    "key": "/etc/dnstm/tunnels/my-tunnel/key.pem"
-  }
-}
+## Files on disk
+
+| Path | What it is |
+| --- | --- |
+| `/etc/dnstm/config.json` | The configuration. Only root and the services of DNSTM can read it, because it contains passwords |
+| `/etc/dnstm/tunnels/TAG/` | The folder of a tunnel, with its key |
+| in this folder: `server.key`, `server.pub` | VayDNS and DNSTT: the private and the public key |
+| in this folder: `cert.pem`, `key.pem` | Slipstream: the certificate and its private key |
+| in this folder: `config.json` | Slipstream with Shadowsocks: the settings for `ssserver`. DNSTM writes this file |
+| `/etc/dnstm/versions.json` | The versions of the installed programs |
+| `/etc/dnstm/upgrade.json` | How many [upgrade steps](ARCHITECTURE.md#upgrades) have run |
+| `/etc/dnstm/upgrade-renames.json` | Only while an upgrade renames tunnels |
+| `/etc/dnstm/firewalld-ports` | The ports that DNSTM has opened in firewalld, if any |
+| `/etc/systemd/system/dnstm-*.service` | The [services](ARCHITECTURE.md#services). DNSTM writes them again when settings change. For changes of your own, use `systemctl edit`, which DNSTM leaves alone |
+
+The services run as the user `dnstm`, which has no login shell and no home folder. It owns the folders of the tunnels, and nobody else but root can open them.
+
+These programs are in `/usr/local/bin`:
+
+| Program | What it is |
+| --- | --- |
+| `dnstm` | DNSTM itself, also the DNS router and the SOCKS proxy |
+| `vaydns-server`, `dnstt-server`, `slipstream-server` | The servers of the transports |
+| `ssserver` | The Shadowsocks server |
+| `vaydns-client` | Only on a server that is the way out of a reverse tunnel |
+| `sshtun-user` | Manages the users for SSH tunnels |
+
+On 386 and armv7, `dnstt-server`, `slipstream-server` and `ssserver` do not exist, see [Requirements](../README.md#requirements).
+
+## Certificates and keys
+
+DNSTM makes them for each tunnel, when you add it or load it from a file. It never replaces an existing private key.
+
+| Transport | What DNSTM makes | What clients need |
+| --- | --- | --- |
+| VayDNS, DNSTT | A Curve25519 key pair, as 64 hex digits each | The public key |
+| Slipstream | A self-signed certificate (ECDSA P-256), valid for 10 years | The certificate, to check that it is your server |
+
+This shows the public key, or the SHA-256 fingerprint of the certificate:
+
+```sh
+sudo dnstm tunnel status -t my-tunnel
 ```
 
-Slipstream supports all backend types including Shadowsocks.
+To get a new key, remove the tunnel and add it again. All clients then need the new one.
 
-### DNSTT
+### Your own key or certificate
 
-Classic DNS tunnel using Curve25519 keys.
+Put it into a folder with the name of the tunnel, and then add the tunnel with the same name (`-t my-tunnel`). DNSTM then uses it. For VayDNS and DNSTT, the file is `server.key`:
 
-```json
-{
-  "tag": "my-tunnel",
-  "transport": "dnstt",
-  "backend": "socks",
-  "domain": "t.example.com",
-  "port": 5311,
-  "dnstt": {
-    "mtu": 1232,
-    "private_key": "/etc/dnstm/tunnels/my-tunnel/server.key"
-  }
-}
+```sh
+sudo mkdir -p /etc/dnstm/tunnels/my-tunnel
+sudo cp YOUR_KEY_FILE /etc/dnstm/tunnels/my-tunnel/server.key
 ```
 
-**Note:** DNSTT does not support the `shadowsocks` backend type.
+For Slipstream, it is `cert.pem` and `key.pem`. The two must belong together, and the key must have no password.
 
-The domain can have at most 101 characters: with a longer one, `dnstt-client` does not start.
+Files can also stay in another place, such as `/etc/ssl/dnstm`. Then write their paths into `private_key`, or into `cert` and `key`, and [load the configuration](#change-a-setting). DNSTM never changes them. For such files:
 
-### VayDNS
+- The user `dnstm` must be able to read them.
+- They cannot be in `/home`, `/root`, `/run/user`, `/tmp` or `/var/tmp`, which the services do not see.
+- The path begins with `/`, and has no spaces, quotes or backslashes.
+- Keep them outside `/etc/dnstm/tunnels`, because DNSTM deletes folders there.
 
-Our own DNS tunnel, suggested for new tunnels. It uses Curve25519 keys.
+## Ports
 
-```json
-{
-  "tag": "my-tunnel",
-  "transport": "vaydns",
-  "backend": "socks",
-  "domain": "t.example.com",
-  "port": 5312,
-  "vaydns": {
-    "mtu": 1232,
-    "private_key": "/etc/dnstm/tunnels/my-tunnel/server.key",
-    "idle_timeout": "10s",
-    "keep_alive": "2s",
-    "queue_size": 512
-  }
-}
+| Port | Where | What listens there |
+| --- | --- | --- |
+| 53, UDP and TCP | the [address of the server](#the-address-of-the-server) | Single mode: the active tunnel (DNSTT and Slipstream only on UDP). Multi mode: the DNS router |
+| from 5310 on | `127.0.0.1` | Multi mode: the tunnels |
+| one from 10000 to 59999 | `127.0.0.1` | The SOCKS proxy. `sudo dnstm backend status -t socks` shows the port |
+| 1080, or the next free one | `127.0.0.1` | The proxy of a reverse tunnel, for programs on this server |
+
+Only port 53 has to be reachable from the internet.
+
+## Firewall rules
+
+DNSTM opens port 53 for UDP and TCP in ufw, firewalld or iptables. It does so when you install it, start the router or switch the mode. In these places, you also have to open port 53 yourself:
+
+- in the firewall of your hosting provider, if it has one
+- if you use another firewall on the server, such as nftables rules of your own
+
+If you filter traffic on the loopback interface, let all of `127.0.0.0/8` reach the ports of VayDNS tunnels, over UDP and TCP.
+
+DNSTM adds only the rules below, no NAT rules, and it does not reload the firewall. If a rule already opens the port for everybody, it stays as it is. DNSTM warns about a `limit` rule of ufw, because it slows tunnels down. `dnstm uninstall` removes the rules that DNSTM has added, and prints the commands for others that open port 53.
+
+**ufw.** If ufw is installed but off, it gets these rules too, so that port 53 stays open when you turn it on:
+
+```sh
+sudo ufw allow 53/udp comment dnstm
+sudo ufw allow 53/tcp comment dnstm
 ```
 
-**VayDNS configuration fields:**
+**firewalld.** The rules have no comments there, so DNSTM writes the ports that it has opened into `/etc/dnstm/firewalld-ports`:
 
-| Field             | Type   | Default                              | Description                                                                                                  |
-| ----------------- | ------ | ------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `mtu`             | int    | 1232                                 | MTU size (512-1400; at least 730 with the record type `a`)                                                   |
-| `private_key`     | string | (auto-generated)                     | Path to Curve25519 private key                                                                               |
-| `idle_timeout`    | string | `10s` (native) / `2m` (dnstt-compat) | Connection idle timeout                                                                                      |
-| `keep_alive`      | string | `2s` (native) / `10s` (dnstt-compat) | Keepalive interval (must be < idle_timeout)                                                                  |
-| `fallback`        | string | (empty)                              | UDP endpoint for non-DNS packets. Only in single mode: in multi mode, the DNS router drops them                                                                             |
-| `dnstt_compat`    | bool   | false                                | Deprecated, see below: dnstt-compatible wire format (8-byte client IDs)                                       |
-| `clientid_size`   | int    | (empty)                              | Deprecated, see below: client ID size in bytes that every client must use. Empty or 2: clients can use 2 or 4. The longest depends on the domain (not allowed with dnstt_compat, which uses 8) |
-| `queue_size`      | int    | 512                                  | Packet queue size (min 32; below 256, fast downloads get much slower; above 131071, set kcp_window_size too) |
-| `kcp_window_size` | int    | 0                                    | KCP window size (0 = queue_size/2, must be ≤ queue_size and at most 65535). See [KCP Window](#kcp-window)     |
-| `queue_overflow`  | string | `drop`                               | Queue overflow strategy: `drop` or `block`                                                                   |
-| `log_level`       | string | `info`                               | Server log level: `debug`, `info`, `warning`, `error`                                                        |
-| `record_type`     | string | `txt`                                | DNS record type that share links give to clients: `txt`, `cname`, `a`, `aaaa`, `mx`, `ns`, `srv` (must be `txt` when dnstt_compat is enabled). With `a`, the server answers only this one, otherwise all. With `cname`, `mx`, `ns` and `srv`, the domain can have at most 118 characters |
-
-**Note:** VayDNS does not support the `shadowsocks` backend type.
-
-#### KCP Window
-
-`kcp_window_size` limits how many packets of a download can wait at the server in front of new data. Keep the default, half of `queue_size` and so 256. VayDNS v0.4.0 recommended 64 for websites that load slowly beside a download. If you have set 64 or 128 for that, remove it: with vaydns-server v0.4.1 or later, it no longer helps if there are few queries per second, and on a fast path, 64 halves the speed of downloads and 128 makes them 9 to 16 % slower. See [Websites load slowly beside a download](https://github.com/net2share/vaydns/blob/main/docs/tuning.md#websites-load-slowly-beside-a-download) of VayDNS.
-
-`tunnel add`, `config load` and `config validate` name the tunnels with a smaller window, and so does `dnstm update` when it installs a new vaydns-server. To change one, use `config export`, remove `kcp_window_size` from its `vaydns` block, and also a `queue_size` below 256, and load the config with `config load`. The clients need no change.
-
-#### Deprecated VayDNS Settings
-
-These still work, but the menu does not offer them any more, and `tunnel add`, `config load` and `config validate` warn about them:
-
-- **`dnstt_compat`** goes away with VayDNS 0.5. Change the config with `config export` and `config load`:
-  - If clients use `dnstt-client`, change the tunnel's `transport` to `dnstt`, rename its `vaydns` block to `dnstt`, and keep only `mtu` and `private_key` in it. If the tag and the domain stay the same, it keeps its key, and neither these clients nor `vaydns-client` with `-dnstt-compat` need a change.
-  - If all clients use `vaydns-client`, remove `dnstt_compat`, and also `idle_timeout` and `keep_alive`, which hold the values for dnstt. Leave out `-dnstt-compat` at the clients at the same time, and any `-idle-timeout` and `-keepalive`. With `-max-qname-len 253`, uploads stay as fast as before; with a domain of more than 54 characters, clients need it to connect.
-- **`clientid_size`** will be ignored by VayDNS 0.5. If it is 4, as v0.8.1 and v0.8.2 set it for every new tunnel, you can remove it with vaydns-server v0.3.0 or later: the clients keep working, and those with 2 bytes can connect too. Keep it if hundreds of people with a `vaydns-client` before v0.3.0 use the tunnel, see [Tunnel Add Flags](CLI.md#tunnel-add-flags). Keep another size as long as clients set it.
-
-The log of a tunnel can name one more option, `-record-type`: if `record_type` is `a`, and for tunnels with another type than `txt` from before v0.9.0, until the next `config load`, `router switch` or change of the mode. You need not change anything.
-
-## Transport-Backend Compatibility
-
-| Transport  | socks | ssh | shadowsocks | custom | reverse |
-| ---------- | ----- | --- | ----------- | ------ | ------- |
-| slipstream | ✓     | ✓   | ✓           | ✓      | ✗       |
-| dnstt      | ✓     | ✓   | ✗           | ✓      | ✗       |
-| vaydns     | ✓     | ✓   | ✗           | ✓      | ✓       |
-
-## Route Configuration
-
-```json
-{
-  "route": {
-    "mode": "single",
-    "active": "tunnel-1",
-    "default": "tunnel-1"
-  }
-}
+```sh
+sudo firewall-cmd --add-port=53/udp --add-port=53/tcp
+sudo firewall-cmd --permanent --add-port=53/udp --add-port=53/tcp
 ```
 
-| Field     | Description                                                                            |
-| --------- | -------------------------------------------------------------------------------------- |
-| `mode`    | Operating mode: `single` or `multi`                                                    |
-| `active`  | Active tunnel tag (single mode only)                                                   |
-| `default` | Tunnel marked as the default in status and list output (multi mode); it routes nothing |
+**iptables,** if neither of the two is active. With IPv6 on the server, `ip6tables` gets the same rules:
 
-In multi mode, the DNS router forwards queries for the enabled tunnels' domains and refuses the others.
-
-`listen.address` is where the DNS router listens in multi mode (`0.0.0.0` means the server's external IP). In single mode the active tunnel binds port 53 on the external IP itself, and `listen.address` is not used. If the server's IP changes, `dnstm router restart` moves the active tunnel to the new one.
-
-To answer over IPv6 too, use multi mode with `[::]:53`, which takes port 53 on every address. That fails while another program, such as systemd-resolved, holds port 53 on any of them; give one address instead, such as `[2001:db8::1]:53`, to listen only there. Use `[::]:53` only on a server with one IPv4 and one IPv6 address: with more, replies can leave from another address than the one asked, and resolvers drop those.
-
-The external IP is the first public IPv4 address on the server's interfaces that are up, in the order `ip addr` lists them. A server without one (such as a cloud server behind 1:1 NAT) uses its first private address: RFC 1918, link-local or CGNAT (`100.64.0.0/10`, also used by Tailscale). If a CGNAT address is among them, the first address on the default route's interface is used instead, or without a default route, the first CGNAT address.
-
-Keys dnstm has no setting for are ignored; `config validate` and `config load` list them as a warning, so a misspelt key is noticed.
-
-## Directory Structure
-
-```
-/etc/dnstm/
-├── config.json           # Main configuration (JSON)
-├── versions.json         # Installed binary versions
-├── upgrade.json          # Upgrade steps this server has run
-├── firewalld-ports       # Ports dnstm opened in firewalld, if any
-└── tunnels/              # Per-tunnel directories
-    └── <tag>/
-        ├── cert.pem      # TLS certificate (Slipstream)
-        ├── key.pem       # TLS private key (Slipstream)
-        ├── server.key    # Curve25519 private key (DNSTT, VayDNS)
-        ├── server.pub    # Curve25519 public key (DNSTT, VayDNS)
-        └── config.json   # Shadowsocks config for SIP003
+```sh
+sudo iptables -I INPUT -p udp --dport 53 -m comment --comment dnstm -j ACCEPT
+sudo iptables -I INPUT -p tcp --dport 53 -m comment --comment dnstm -j ACCEPT
 ```
 
-## Certificates (Slipstream)
-
-**Location**: `/etc/dnstm/tunnels/<tag>/cert.pem` and `key.pem`
-
-Properties:
-
-- ECDSA P-256 algorithm
-- 10-year validity
-- Self-signed
-- Auto-generated per tunnel if not provided
-
-View fingerprint:
-
-```bash
-dnstm tunnel status -t <tag>
-```
-
-## Keys (DNSTT, VayDNS)
-
-**Location**: `/etc/dnstm/tunnels/<tag>/server.key` and `server.pub`
-
-Auto-generated per tunnel if not provided. Both DNSTT and VayDNS use Curve25519 key pairs.
-
-View public key:
-
-```bash
-dnstm tunnel status -t <tag>
-```
-
-## Port Allocation
-
-Ports auto-allocated starting from 5310:
-
-- First tunnel: 5310
-- Second tunnel: 5311
-- etc.
-
-Port 53 is used by:
-
-- Active transport (single-mode, binds directly)
-- DNS router (multi-mode)
-
-## User and Permissions
-
-Services run as `dnstm` system user:
-
-- UID: auto-allocated
-- Home directory: not created
-- Shell: `/usr/sbin/nologin`
-
-Directory permissions:
-
-- `/etc/dnstm/` - 755
-- `/etc/dnstm/tunnels/` - 750
-- `/etc/dnstm/tunnels/<tag>/` - 750
-
-## Firewall Rules
-
-dnstm opens port 53 (UDP and TCP) in the active firewall on install, on every router start (in multi mode also when a tunnel is added or started) and on mode switches. A rule that already opens the port to everyone is left as it is; dnstm warns about a ufw `limit` rule, which slows tunnels down. Uninstall removes the rules dnstm added and prints the commands for other such rules. It adds nothing else: no NAT rules and no firewall reloads.
-
-### UFW
-
-```bash
-ufw allow 53/udp comment dnstm
-ufw allow 53/tcp comment dnstm
-```
-
-An installed but inactive ufw gets these rules too (next to the iptables rules below), so enabling ufw later keeps port 53 open.
-
-### firewalld
-
-Applied to both the runtime and the permanent configuration:
-
-```bash
-firewall-cmd --add-port=53/udp --add-port=53/tcp
-firewall-cmd --permanent --add-port=53/udp --add-port=53/tcp
-```
-
-firewalld has no comments, so dnstm lists the ports it added in `/etc/dnstm/firewalld-ports`.
-
-### iptables
-
-Inserted once for IPv4, and for IPv6 when the host has it, marked with the comment `dnstm`. They are saved only when they change, and only where the host already persists rules (`netfilter-persistent` or `/etc/sysconfig/iptables`):
-
-```bash
-iptables -I INPUT -p udp --dport 53 -m comment --comment dnstm -j ACCEPT
-iptables -I INPUT -p tcp --dport 53 -m comment --comment dnstm -j ACCEPT
-```
-
-`netfilter-persistent save` stores the whole live ruleset, so rules other tools added since the last save (Docker, fail2ban) are saved with dnstm's. A failed save is reported as a warning.
-
-## Binaries
-
-Transport binaries are stored in `/usr/local/bin/`:
-
-- `dnstm` - CLI tool
-- `slipstream-server` - Slipstream transport
-- `dnstt-server` - DNSTT transport
-- `vaydns-server` - VayDNS transport
-- `vaydns-client` - only on a server that is the way out of a reverse tunnel
-- `ssserver` - Shadowsocks server
-- `sshtun-user` - SSH user management tool
-
-## Config Management Commands
-
-```bash
-# Export current config to file
-dnstm config export -o backup.json
-
-# Validate a config file
-dnstm config validate backup.json
-
-# Load config from file
-dnstm config load backup.json
-```
-
-## Loading Configuration from File
-
-The `config load` command provides a quick way to deploy a complete configuration.
-
-**Prerequisites:** Run `dnstm install` first to set up the system user, directories, and services.
-
-### Behavior
-
-Loading replaces the running setup with the file's configuration:
-
-1. **Validation**: Defaults are applied and the config is validated. User-provided key files must exist and be readable by the dnstm user. Nothing on the system changes if this fails.
-2. **Crypto material**: dnstm manages `server.key` (DNSTT/VayDNS) or `cert.pem` and `key.pem` (Slipstream) in `/etc/dnstm/tunnels/<tag>/`.
-   - Existing keys there are reused, so clients of tunnels that keep their tag keep working. An existing private key is never overwritten.
-   - Missing keys are generated (for example, when loading on another server).
-   - Any other path is user-provided: it is used as-is and never created or replaced. It is deleted only if it lies inside the key directory of a tunnel removed from the config (see Cleanup).
-3. **Services**: Units of tunnels not in the file are removed, the config and units are written, and the router and the enabled exits are started. A file with `exits` first installs `vaydns-client`, if it is missing or too old.
-4. **Rollback**: If applying fails, or a service (including the SOCKS proxy, if it was running before) does not stay running for a few seconds after starting, the previous config file, unit files, generated tunnel files and service states are restored, and the restored services are checked. An interrupt (Ctrl-C, SIGTERM) or a dropped terminal during this phase takes effect only after the load has finished and reported its result.
-5. **Cleanup**: After a successful load, key directories of tunnels removed from the config are deleted, unless a configured tunnel still uses a file in them.
-6. **Output**: Displays connection info (fingerprints/public keys) and file paths
-
-A reverse tunnel loaded on another server gets a new key there, so its link changes: the other side must join again.
-
-To rotate a tunnel's keys, remove the tunnel and add it again.
-
-### Example Workflow
-
-```bash
-# 1. Install dnstm
-dnstm install --mode multi
-
-# 2. Load config (tunnels start immediately)
-dnstm config load config.json
-```
-
-### Example Config (No Cert/Key Paths)
-
-When cert/key paths are omitted, they are auto-generated:
-
-```json
-{
-  "tunnels": [
-    {
-      "tag": "my-slip",
-      "transport": "slipstream",
-      "backend": "socks",
-      "domain": "t1.example.com",
-      "port": 5310
-    },
-    {
-      "tag": "my-vaydns",
-      "transport": "vaydns",
-      "backend": "socks",
-      "domain": "t2.example.com",
-      "port": 5311,
-      "vaydns": {
-        "mtu": 1232,
-        "idle_timeout": "15s",
-        "keep_alive": "3s"
-      }
-    }
-  ],
-  "route": {
-    "mode": "multi"
-  }
-}
-```
-
-### Example Config (With Existing Certs)
-
-Provide paths to use existing certificates:
-
-```json
-{
-  "tunnels": [
-    {
-      "tag": "my-slip",
-      "transport": "slipstream",
-      "backend": "socks",
-      "domain": "t.example.com",
-      "port": 5310,
-      "slipstream": {
-        "cert": "/path/to/cert.pem",
-        "key": "/path/to/key.pem"
-      }
-    }
-  ],
-  "route": {
-    "mode": "multi"
-  }
-}
-```
-
-**Note:** Both `cert` and `key` must be provided together. Files must be readable by the dnstm user.
-
-### Example Config (With SOCKS5 Authentication)
-
-Enable username/password authentication on the built-in SOCKS5 proxy:
-
-```json
-{
-  "backends": [
-    {
-      "tag": "socks",
-      "type": "socks",
-      "address": "127.0.0.1:1080",
-      "socks": {
-        "user": "myuser",
-        "password": "mypass"
-      }
-    }
-  ],
-  "tunnels": [
-    {
-      "tag": "my-slip",
-      "transport": "slipstream",
-      "backend": "socks",
-      "domain": "t.example.com",
-      "port": 5310
-    }
-  ],
-  "route": {
-    "mode": "multi"
-  }
-}
-```
-
-The SOCKS5 credentials take effect when `config load` restarts the SOCKS proxy, and are included in generated `dnst://` share URLs.
+They are saved only on servers that already save their rules, with `netfilter-persistent` or in `/etc/sysconfig/iptables`. `netfilter-persistent` saves all rules that are active at that moment, also those of other programs, such as Docker and fail2ban.

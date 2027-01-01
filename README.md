@@ -1,304 +1,163 @@
-# DNS Tunnel Manager (dnstm)
+# DNSTM
 
-A CLI tool to deploy and manage DNS tunnel servers on Linux. Run single tunnels or scale with the built-in DNS router for multi-tunnel setups. Configure via interactive menu, CLI commands, or config files with auto-generated certificates and keys.
+DNSTM (DNS Tunnel Manager) sets up and runs DNS tunnel servers on Linux. A DNS tunnel carries connections inside DNS messages, for networks where little else gets through.
 
-## Supported Transports
+DNSTM does everything on the server: it installs the tunnel programs, makes the keys, sets up a proxy, the firewall rules and the systemd services, and keeps them up to date. You use it with a menu or with commands.
 
-| Transport      | Description                                      |
-| -------------- | ------------------------------------------------ |
-| **VayDNS**     | Our own DNS tunnel. Suggested for new tunnels    |
-| **DNSTT**      | Classic DNS tunnel using Curve25519 keys         |
-| **Slipstream** | DNS tunnel with TLS encryption                   |
+## Quick start
 
-## Supported Backends
+This sets up a [VayDNS](https://github.com/net2share/vaydns#readme) tunnel with a SOCKS5 proxy, which we recommend for new tunnels. You need a Linux server with root access and a free port 53, and a domain. See [Requirements](#requirements) for the details.
 
-| Backend         | Description                       | Transports                |
-| --------------- | --------------------------------- | ------------------------- |
-| **SOCKS**       | Built-in SOCKS5 proxy             | Slipstream, DNSTT, VayDNS |
-| **SSH**         | Forward to local SSH server       | Slipstream, DNSTT, VayDNS |
-| **Shadowsocks** | Encrypted proxy via SIP003 plugin | Slipstream only           |
-| **Custom**      | Forward to any TCP address        | Slipstream, DNSTT, VayDNS |
+### 1. Set the DNS records
 
-## Features
+At the provider of your domain, add these two records, with the address of your server instead of `203.0.113.2`:
 
-- Two operating modes: single-tunnel and multi-tunnel (DNS router)
-- Interactive menu and full CLI support
-- Auto-generated TLS certificates (Slipstream) and Curve25519 keys (DNSTT, VayDNS)
-- Shareable `dnst://` URLs for easy client setup (`tunnel share`)
-- Firewall configuration (UFW, firewalld, iptables)
-- systemd service management with security hardening
-- SSH tunnel user management with sshd hardening
-- Built-in SOCKS5 proxy with generated credentials that refuses private and local destinations
-- Reverse tunnels: fast uploads from a restricted server, through another server with free internet access
+| Type | Name | Value |
+| --- | --- | --- |
+| A | `ns.example.com` | `203.0.113.2` |
+| NS | `t.example.com` | `ns.example.com` |
 
-## System Overview
+`t.example.com` is then the domain of the tunnel. Choose a short, neutral name like `t`: some networks block names that hint at a tunnel or a VPN, and others let [only short names](docs/CLI.md#short-names) through. Add no AAAA record for `ns`, because DNSTM answers over IPv4 only, unless you change that. More about these records is in [DNS zone](https://github.com/net2share/vaydns/blob/main/docs/dns-setup.md#dns-zone) of VayDNS.
 
-In single mode, one tunnel is active:
+If your hosting provider has a firewall of its own, open port 53 there for UDP and TCP.
+
+### 2. Install DNSTM on the server
+
+It asks once whether to go on. Answer with `y`.
+
+```sh
+curl -sSL https://raw.githubusercontent.com/net2share/dnstm/main/install.sh | sudo bash
+```
+
+### 3. Add a tunnel
+
+`my-tunnel` is a name of your choice.
+
+```sh
+sudo dnstm tunnel add -t my-tunnel --transport vaydns --backend socks --domain t.example.com
+```
+
+Or run `sudo dnstm` and choose Tunnels → Add in the menu.
+
+### 4. Get the link for clients
+
+```sh
+sudo dnstm tunnel share -t my-tunnel --readable
+```
+
+The link has everything that a client needs: the public key after `pubkey=`, and the user and password of the proxy after `user=` and `password=`. Each value ends before the next `&`, and the password before the `#`.
+
+**Keep the link private.** Everybody who has it can use the tunnel.
+
+### 5. Connect from your computer
+
+Download `vaydns-client` for your system from the [releases page of VayDNS](https://github.com/net2share/vaydns/releases), for example `vaydns-client-linux-amd64`. Rename the file to `vaydns-client`, and make it executable with `chmod +x vaydns-client`. For Windows, see [Client setup](docs/CLIENT.md#2-download-the-client). Start it with the public key from the link, and leave the terminal open:
+
+```sh
+./vaydns-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY -domain t.example.com -listen 127.0.0.1:7000
+```
+
+Test it in a second terminal, with the user and password from the link:
+
+```sh
+curl --proxy socks5h://USER:PASSWORD@127.0.0.1:7000/ https://wtfismyip.com/text
+```
+
+It prints the address of your server.
+
+**For a browser,** the tunnel needs the SSH backend, because browsers cannot log in to this proxy: see [A tunnel for browsers](docs/CLIENT.md#a-tunnel-for-browsers). [Client setup](docs/CLIENT.md) also has other tunnels, other resolvers, and what to do if it does not work.
+
+## What DNSTM can run
+
+A tunnel is a **transport**, a **backend** and a domain. The transport carries the data inside DNS. The backend is what the tunnel leads to.
+
+| Transport | What it is |
+| --- | --- |
+| **VayDNS** | Our own DNS tunnel. Recommended for new tunnels |
+| **DNSTT** | The classic DNS tunnel |
+| **Slipstream** | A DNS tunnel with TLS encryption. Clients can only use plain DNS |
+
+| Backend | What it is | Transports |
+| --- | --- | --- |
+| **SOCKS** | The built-in SOCKS5 proxy, with a generated password. It refuses addresses on the server and in private networks | all |
+| **SSH** | The SSH server of this machine, for [users who can only open tunnels](docs/CLI.md#ssh-tunnel-users). Best for browsers | all |
+| **Shadowsocks** | An encrypted proxy | Slipstream |
+| **Custom** | Any other TCP address, for example a proxy of your own | all |
+
+## One tunnel or several
+
+In **single mode**, the default, one tunnel is active, and it listens on port 53 itself:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/single-mode-dark.svg">
   <img src="docs/images/single-mode-light.svg" alt="Single mode: DNS resolvers send the queries to port 53 of your server, where the active tunnel listens. It hands the traffic to its backend, which connects to the internet.">
 </picture>
 
-In multi mode, several tunnels run at once behind a DNS router:
+In **multi mode**, several tunnels run at once, each with its own domain. A DNS router listens on port 53 and passes each query on to the right tunnel:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/multi-mode-dark.svg">
   <img src="docs/images/multi-mode-light.svg" alt="Multi mode: DNS resolvers send the queries to port 53 of your server, where the DNS router listens. It passes each query on to the tunnel of that domain. The tunnels listen on 127.0.0.1, from port 5310 on, and hand the traffic to their backends, which connect to the internet.">
 </picture>
 
-## Quick Start
-
-### DNS Setup
-
-Configure NS records pointing to your server:
-
-```
-ns.example.com.  IN  A   YOUR_SERVER_IP
-t.example.com.   IN  NS  ns.example.com.
+```sh
+sudo dnstm router mode multi          # Run all tunnels at once
+sudo dnstm router mode single         # Back to one
+sudo dnstm router switch -t TUNNEL    # Single mode: choose the active tunnel
 ```
 
-Add no AAAA record for `ns`: by default, dnstm answers over IPv4 only, and queries over IPv6 would be lost. See [DNS zone](https://github.com/net2share/vaydns/blob/main/docs/dns-setup.md#dns-zone) of VayDNS for more about these records. If your hosting provider has a firewall of its own, open port 53 there for UDP and TCP.
+## A server on a restricted network
 
-Choose a short, neutral name for the tunnel, like `t` here: some networks block names that hint at a tunnel or a VPN. Others let only short names through. There, only VayDNS can work, with a domain of at most 14 characters in all, such as `t.example.com`, see [Short names](docs/CLI.md#short-names).
+Such a server can use the free internet of another server in two ways:
 
-### Concepts
+- **Direct tunnel,** for most cases: set up DNSTM on the server with free internet access, and run the client on the restricted one. Downloads are fast, uploads slow.
+- **[Reverse tunnel](docs/REVERSE.md),** for fast uploads. It might also help if the restricted server cannot reach any DNS resolver itself, because it only has to answer queries.
 
-- **Backend**: Where traffic goes after decapsulation (socks, ssh, shadowsocks, custom)
-- **Transport**: DNS tunnel protocol (slipstream, dnstt, or vaydns)
-- **Tunnel**: A transport + backend + domain combination
+## Everyday commands
 
-> **Note:** Slipstream + Shadowsocks uses SIP003 plugin mode - the shadowsocks server runs as a plugin to slipstream, providing encrypted tunneling. This requires defining a shadowsocks backend instead of using the built-in socks proxy. DNSTT and VayDNS do not support Shadowsocks backends.
-
-### Install
-
-```bash
-curl -sSL https://raw.githubusercontent.com/net2share/dnstm/main/install.sh | sudo bash
-```
-
-The installer verifies the binary against the release's SHA-256 checksum before installing it. To upgrade a server, see [Upgrading](docs/UPGRADING.md); from v0.7.1, the update must run twice.
-
-### Configuration Methods
-
-#### 1. Interactive Menu
-
-```bash
-sudo dnstm
-# Navigate: Tunnels → Add
-```
-
-#### 2. CLI Commands
-
-In single mode, the default, only the active tunnel runs: the first one you add, until you change it with `router switch`. To run all of these at once, switch to multi mode first.
-
-```bash
-# Run several tunnels at once (optional)
-sudo dnstm router mode multi
-
-# Add vaydns + socks tunnel
-sudo dnstm tunnel add -t vaydns-socks --transport vaydns --backend socks --domain t4.example.com
-
-# Add slipstream + socks tunnel
-sudo dnstm tunnel add -t slip-socks --transport slipstream --backend socks --domain t1.example.com
-
-# Change the generated SOCKS5 credentials (optional)
-sudo dnstm backend auth -t socks --user myuser --password mypass
-
-# Add dnstt + ssh tunnel. Create the SSH user with: sudo dnstm ssh-users
-sudo dnstm tunnel add -t dnstt-ssh --transport dnstt --backend ssh --domain t2.example.com
-
-# Add a shadowsocks backend, then a slipstream tunnel that uses it
-sudo dnstm backend add -t my-ss --type shadowsocks --password mypass123 --method aes-256-gcm
-sudo dnstm tunnel add -t slip-ss --transport slipstream --backend my-ss --domain t3.example.com
-
-# Add slipstream + custom backend (e.g., MTProto proxy)
-sudo dnstm backend add -t mtproto --type custom --address 127.0.0.1:8443
-sudo dnstm tunnel add -t slip-mtproto --transport slipstream --backend mtproto --domain t6.example.com
-```
-
-#### 3. Config File
-
-```bash
-sudo dnstm config load config.json
-```
-
-Example `config.json` (certs/keys auto-generated when paths are omitted):
-
-```json
-{
-  "backends": [
-    {
-      "tag": "socks",
-      "type": "socks",
-      "address": "127.0.0.1:1080",
-      "socks": {
-        "user": "myuser",
-        "password": "mypass"
-      }
-    },
-    {
-      "tag": "my-ss",
-      "type": "shadowsocks",
-      "shadowsocks": {
-        "password": "mypass123",
-        "method": "aes-256-gcm",
-        "block_private": true
-      }
-    },
-    {
-      "tag": "mtproto",
-      "type": "custom",
-      "address": "127.0.0.1:8443"
-    }
-  ],
-  "tunnels": [
-    {
-      "tag": "slip-socks",
-      "transport": "slipstream",
-      "backend": "socks",
-      "domain": "t1.example.com",
-      "port": 5310,
-      "slipstream": {
-        "cert": "/path/to/cert.pem",
-        "key": "/path/to/key.pem"
-      }
-    },
-    {
-      "tag": "slip-ss",
-      "transport": "slipstream",
-      "backend": "my-ss",
-      "domain": "t2.example.com",
-      "port": 5311
-    },
-    {
-      "tag": "dnstt-ssh",
-      "transport": "dnstt",
-      "backend": "ssh",
-      "domain": "t3.example.com",
-      "port": 5312,
-      "dnstt": {
-        "mtu": 1232
-      }
-    },
-    {
-      "tag": "vaydns-socks",
-      "transport": "vaydns",
-      "backend": "socks",
-      "domain": "t4.example.com",
-      "port": 5313,
-      "vaydns": {
-        "mtu": 1232,
-        "idle_timeout": "10s",
-        "keep_alive": "2s",
-        "queue_size": 512,
-        "record_type": "txt"
-      }
-    },
-    {
-      "tag": "slip-mtproto",
-      "transport": "slipstream",
-      "backend": "mtproto",
-      "domain": "t6.example.com",
-      "port": 5315
-    }
-  ],
-  "route": {
-    "mode": "multi",
-    "default": "slip-socks"
-  }
-}
-```
-
-### Share with Client
-
-Generate a `dnst://` URL ([dnst-url-spec](https://github.com/net2share/dnst-url-spec) v1.1) to share tunnel configuration with a client such as [dnstc](https://github.com/net2share/dnstc). dnstc does not support VayDNS tunnels or custom backends yet; see [Client Setup](docs/CLIENT.md) for those. Keep the URL private: it contains the login.
-
-```bash
-# SOCKS or Shadowsocks tunnel
-sudo dnstm tunnel share -t slip-socks
-
-# SSH tunnel (requires credentials)
-sudo dnstm tunnel share -t dnstt-ssh --user tunnel-user --password secret
-```
-
-### Reverse Tunnels
-
-The programs on a restricted server can upload fast through another server, with a SOCKS5 proxy on `127.0.0.1`. Their downloads are slow that way: for those, use a direct tunnel, with the client on the restricted server. A reverse tunnel might also help if that server cannot reach any DNS resolver itself.
-
-```bash
-# On the restricted server. It prints the command for the other server
-sudo dnstm reverse add -d r.example.com
-
-# On a server with free internet access
-sudo dnstm reverse join 'dnst://...'
-```
-
-See [Reverse Tunnels](docs/REVERSE.md) for which of the two you need, how programs use the proxy, what speed to expect, and the limits.
-
-### Common Commands
-
-```bash
-sudo dnstm router status          # View router and tunnel status
-sudo dnstm tunnel list            # List all tunnels
-sudo dnstm tunnel share -t <tag>  # Generate shareable client config URL
-sudo dnstm tunnel logs -t <tag>   # View tunnel logs
-sudo dnstm reverse list           # List the reverse tunnels, on both of their servers
-sudo dnstm router logs            # View logs of the router, or of the active tunnel (single-mode)
-sudo dnstm update                 # List available updates
-sudo dnstm update --force         # Install them
-sudo dnstm uninstall --force      # Remove all components
-```
-
-See [CLI Reference](docs/CLI.md) for all available flags and options.
-
-## Operating Modes
-
-### Single-Tunnel Mode (Default)
-
-One tunnel active at a time. The active transport binds directly to port 53.
-
-```bash
-sudo dnstm router mode single
-sudo dnstm router switch -t <tag>
-```
-
-### Multi-Tunnel Mode
-
-All tunnels run simultaneously. DNS router handles domain-based routing.
-
-Each query goes through the router first.
-
-```bash
-sudo dnstm router mode multi
+```sh
+sudo dnstm                                # The menu
+sudo dnstm router status                  # What runs, and what does not
+sudo dnstm tunnel list                    # All tunnels
+sudo dnstm tunnel status -t my-tunnel     # Domain, public key and settings of a tunnel
+sudo dnstm tunnel logs -t my-tunnel       # Its log
+sudo dnstm tunnel remove -t my-tunnel --force
+sudo dnstm update                         # Is there something new?
+sudo dnstm update --force                 # Install it
+sudo dnstm uninstall --force              # Remove all tunnels, keys and services. SSH Tunnel Users stay
 ```
 
 ## Documentation
 
-- [Architecture](docs/ARCHITECTURE.md) - System design and operating modes
-- [CLI Reference](docs/CLI.md) - Complete command reference
-- [Configuration](docs/CONFIGURATION.md) - Configuration files and options
-- [Client Setup](docs/CLIENT.md) - Client-side connection guides
-- [Reverse Tunnels](docs/REVERSE.md) - Fast uploads from a restricted server, and when a direct tunnel is better
-- [Upgrading](docs/UPGRADING.md) - Upgrading a server, also from v0.7.1
-- [Development](docs/DEVELOPMENT.md) - Action-based architecture and adding commands
-- [Testing](docs/TESTING.md) - Testing guide and remote test setup
+| Page | What is in it |
+| --- | --- |
+| [Client setup](docs/CLIENT.md) | Connect from your computer, with each kind of tunnel, and use it in a browser |
+| [Commands](docs/CLI.md) | All commands and flags, and the menu |
+| [Configuration](docs/CONFIGURATION.md) | Change settings, the configuration file, certificates and keys, ports, firewall |
+| [Reverse tunnels](docs/REVERSE.md) | Fast uploads from a server on a restricted network |
+| [Upgrading](docs/UPGRADING.md) | What to do when you update |
+
+For developers: [Architecture](docs/ARCHITECTURE.md), [Development](docs/DEVELOPMENT.md), [Testing](docs/TESTING.md).
 
 ## Requirements
 
-- Linux (Debian/Ubuntu, RHEL/CentOS/Fedora) on amd64 or arm64. On 386 and armv7 (ARMv7 with VFPv3), only VayDNS is offered: Slipstream and DNSTT have no server builds there, and Shadowsocks backends, which need Slipstream, are not offered either
-- For Slipstream tunnels: glibc 2.28 or later (Debian 10, Ubuntu 20.04, RHEL 8 or newer)
+- Linux with systemd: Debian, Ubuntu, RHEL, CentOS or Fedora
 - Root access
-- systemd
-- Domain with NS records pointing to your server
+- amd64 or arm64. On 386 and armv7 (with VFPv3), only VayDNS is offered, because there are no server programs for the others
+- For Slipstream: glibc 2.28 or later, as in Debian 10, Ubuntu 20.04 and RHEL 8
+- A domain of which you can change the DNS records
+- Port 53 free on the server, for UDP and TCP
+- For tunnels with the SSH backend: OpenSSH 8.2 or later
 
-## Building from Source
+## Build from source
 
-Requires Go 1.26 or later.
+You need Go 1.26 or later.
 
-```bash
+```sh
 git clone https://github.com/net2share/dnstm.git
 cd dnstm
 go build -o dnstm .
+sudo ./dnstm install
 ```
 
 ## License
