@@ -19,7 +19,9 @@ func TestCheckTunnels(t *testing.T) {
 	enabled := true
 	cfg := &config.Config{
 		Route: config.RouteConfig{Mode: "multi"},
+		Proxy: config.ProxyConfig{Port: 1080}, // it listens at its backend's address
 		Backends: []config.BackendConfig{
+			{Tag: config.BuiltinSocksTag, Type: config.BackendSOCKS, Address: "127.0.0.1:1085"},
 			{Tag: "old", Type: config.BackendShadowsocks, Shadowsocks: &config.ShadowsocksConfig{Password: "x"}},
 			{Tag: "new", Type: config.BackendShadowsocks, Shadowsocks: &config.ShadowsocksConfig{Password: "x", BlockPrivate: true}},
 		},
@@ -42,7 +44,7 @@ func TestCheckTunnels(t *testing.T) {
 	if err := checkTunnels(cfg, []string{"dnstm-a"}); err != nil || stopped != nil {
 		t.Errorf("a tunnel without the block: %v, stopped %v", err, stopped)
 	}
-	if err := checkTunnels(cfg, []string{"dnstm-b"}); err == nil || !slices.Equal(stopped, []string{"b"}) {
+	if err := checkTunnels(cfg, []string{"dnstm-b"}); err == nil || !strings.Contains(err.Error(), "holds 127.0.0.1:1085,") || !slices.Equal(stopped, []string{"b"}) {
 		t.Errorf("proxy down: %v, stopped %v", err, stopped)
 	}
 

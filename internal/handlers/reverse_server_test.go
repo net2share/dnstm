@@ -67,7 +67,7 @@ func TestReverseStray(t *testing.T) {
 		t.Errorf("listed: %q", lines)
 	}
 	for name, handler := range map[string]actions.Handler{"status": HandleReverseStatus, "logs": HandleReverseLogs, "start": HandleReverseStart, "stop": HandleReverseStop, "share": HandleReverseShare} {
-		if err := handler(ctx); err == nil || !strings.Contains(err.Error(), "'dnstm reverse remove -t old'") {
+		if err := handler(ctx); err == nil || !strings.Contains(err.Error(), "'dnstm reverse remove -t old --force'") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -127,7 +127,7 @@ func TestReverseRemoveFails(t *testing.T) {
 		if wantErr {
 			text = errors.Join(err).Error()
 		}
-		if (err != nil) != wantErr || !strings.Contains(text, "dnstm-reverse@"+tag+" is still installed") || !strings.Contains(text, "'dnstm reverse remove -t "+tag+"' again") {
+		if (err != nil) != wantErr || !strings.Contains(text, "dnstm-reverse@"+tag+" is still installed") || !strings.Contains(text, "'dnstm reverse remove -t "+tag+" --force' again") {
 			t.Errorf("%s: %v, %s", tag, err, text)
 		}
 		if err := os.Remove(filepath.Join(path, "x")); err != nil {
@@ -473,7 +473,7 @@ func TestShowNewReverse(t *testing.T) {
 		}
 	}
 	text := strings.Join(out.calls, "\n")
-	for _, want := range []string{"warning: 'way-out' does not run yet", "Reverse tunnels → This server is the way out", "like a password", "one is in use, the others stand", "ns.example.com.  A  ", "way-out.example.com.  NS  ns.example.com."} {
+	for _, want := range []string{"warning: 'way-out' does not run yet", "Reverse tunnels → This server is the way out", "like a password", "one is in use, the others stand", "ns.example.com.  A  ", "If ns.example.com already leads to another server", "way-out.example.com.  NS  ns.example.com."} {
 		if !strings.Contains(text, want) {
 			t.Errorf("not shown: %s", want)
 		}

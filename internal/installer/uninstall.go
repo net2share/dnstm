@@ -123,7 +123,7 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 	output.Info("      To fully remove: rm /usr/local/bin/dnstm")
 
 	if sshTunnelsSetUp() {
-		output.Info("The SSH setup made with SSH Users is still there, with any tunnel users. To remove it, install dnstm again and use SSH Users.")
+		output.Info("The SSH setup made with SSH Tunnel Users is still there, with any users it created. To remove it, install dnstm again and use SSH Tunnel Users.")
 	}
 
 	if isInteractive {

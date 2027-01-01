@@ -50,7 +50,7 @@ func checkSSServerVersion(ssserver, out string) error {
 		return fmt.Errorf("%s --version gave %q, not a version", ssserver, out)
 	}
 	if binman.CompareVersions(f[1], first) < 0 {
-		return fmt.Errorf("%s is version %s, and a Shadowsocks backend with block_private needs %s or newer; 'dnstm update' installs it", ssserver, f[1], first)
+		return fmt.Errorf("%s is version %s, and a Shadowsocks backend with block_private needs %s or newer; 'dnstm update --force' installs it", ssserver, f[1], first)
 	}
 	return nil
 }

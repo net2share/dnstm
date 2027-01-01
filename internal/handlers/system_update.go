@@ -181,7 +181,7 @@ func HandleUpdate(ctx *actions.Context) error {
 		case err == nil:
 			errs = append(errs, runNewBinaryUpdate(ctx))
 		default:
-			errs = append(errs, errors.New("the binary updates were skipped; run 'dnstm update' again"))
+			errs = append(errs, errors.New("the binary updates were skipped; run 'dnstm update --force' again"))
 		}
 	}
 	restarted, err := updater.RestartRunning(restart, statusFn)
@@ -393,7 +393,7 @@ func runNewBinaryUpdate(ctx *actions.Context) error {
 		}
 	})
 	if err := cmd.Wait(); err != nil {
-		return fmt.Errorf("the new version's binary update failed (%v): do what its output above says; for a failed download, run 'dnstm update' again", err)
+		return fmt.Errorf("the new version's binary update failed (%v): do what its output above says; for a failed download, run 'dnstm update --force' again", err)
 	}
 	return nil
 }

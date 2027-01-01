@@ -13,7 +13,7 @@ func init() {
 		Confirm: &ConfirmConfig{
 			Message: "Uninstall dnstm?",
 			Description: "This deletes all tunnels, the keys in /etc/dnstm and all backends. " +
-				"SSH tunnel users stay: to delete them too, use SSH Users (dnstm ssh-users) first.",
+				"SSH tunnel users stay: to delete them too, use SSH Tunnel Users (dnstm ssh-users) first.",
 			DefaultNo: true,
 			ForceFlag: "force",
 		},
@@ -60,7 +60,7 @@ func init() {
 		Use:          "ssh-users",
 		Short:        "Manage SSH tunnel users",
 		Long:         "Launch sshtun-user for managing SSH tunnel users and hardening",
-		MenuLabel:    "SSH Users",
+		MenuLabel:    "SSH Tunnel Users",
 		Hidden:       true,
 		RequiresRoot: true,
 		// It needs only sshtun-user, which its handler checks.

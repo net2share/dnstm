@@ -391,7 +391,7 @@ func ensureSocksProxy(ctx *actions.Context, cfg *config.Config, newBinary bool) 
 	if b != nil && b.HasSocksAuth() {
 		auth = "user " + b.Socks.User
 	}
-	ctx.Output.Status(fmt.Sprintf("SOCKS proxy running on port %d (%s)", cfg.Proxy.Port, auth))
+	ctx.Output.Status(fmt.Sprintf("SOCKS proxy running on %s (%s)", proxyAddress(cfg), auth))
 	return nil
 }
 

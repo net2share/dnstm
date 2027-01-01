@@ -34,7 +34,7 @@ func TestRemoveChecks(t *testing.T) {
 		{"socks-type backend of the user's", CheckBackendRemovable(cfg, "socks2"), ""},
 		{"backend in use", CheckBackendRemovable(cfg, "web"), "t1"},
 		{"removable backend", CheckBackendRemovable(cfg, "spare"), ""},
-		{"reverse tunnel's backend", CheckBackendRemovable(cfg, "own"), "dnstm reverse remove -t way-out"},
+		{"reverse tunnel's backend", CheckBackendRemovable(cfg, "own"), "dnstm reverse remove -t way-out --force'"},
 		{"reverse backend without a tunnel", CheckBackendRemovable(cfg, "left"), ""},
 		{"unknown tunnel", CheckTunnelExists(cfg, "nope"), "not found"},
 		{"known tunnel", CheckTunnelExists(cfg, "t1"), ""},
