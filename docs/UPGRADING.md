@@ -11,7 +11,7 @@ In the menu, choose Update. After updating itself, dnstm runs the new version's 
 
 VayDNS tunnels:
 
-- **Update the clients too**, after the server. With an older server, connections of a `vaydns-client` v0.4.0 can break sooner on some networks. `vaydns-client` up to v0.2.9 still connects, except with the record types `a` and `aaaa`. But if a network keeps dropping the same packet, it can stand still for about two minutes, while newer ones go on within seconds.
+- **Update the clients too**, after the server. With v0.4.1 on both sides, open connections survive up to 2 minutes without a network or resolver, instead of 15 to 20 seconds. With an older server, connections of a `vaydns-client` v0.4.0 or later can break sooner on some networks. `vaydns-client` up to v0.2.9 still connects, except with the record types `a` and `aaaa`. But if a network keeps dropping the same packet, it can stand still for about two minutes, while newer ones go on within seconds.
 - **Deprecated settings:** `dnstt_compat` and `clientid_size` work as before, but `tunnel add`, `config load` and `config validate` warn about them. See [what to do](CONFIGURATION.md#deprecated-vaydns-settings).
 - **Client ID size:** new tunnels and those from before v0.8.1 accept 2 and 4 bytes, so their clients need no `-clientid-size`, and links leave it out. Clients that are set up already keep working. Tunnels added with v0.8.1 or v0.8.2 keep 4 bytes: `vaydns-client` before v0.3.0 needs `-clientid-size 4` for them, which `tunnel share` includes. `dnstm update --self` alone does not update vaydns-server: until then, tunnels without a size accept only 2 bytes.
 - **Record types `a` and `aaaa`:** clients need `vaydns-client` v0.3.0 or later.
