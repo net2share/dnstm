@@ -36,12 +36,13 @@ esac
 		}
 	}
 	t.Setenv("PATH", bin)
-	units, dir, lock, lookup := service.UnitDir, config.ConfigDir, config.LockPath, system.LookupUser
+	units, dir, tunnels, lock, lookup := service.UnitDir, config.ConfigDir, config.TunnelsDir, config.LockPath, system.LookupUser
 	t.Cleanup(func() {
-		service.UnitDir, config.ConfigDir, config.LockPath, system.LookupUser = units, dir, lock, lookup
+		service.UnitDir, config.ConfigDir, config.TunnelsDir, config.LockPath, system.LookupUser = units, dir, tunnels, lock, lookup
 	})
 	system.LookupUser = func(string) (*user.User, error) { return user.Current() }
 	service.UnitDir, config.ConfigDir, config.LockPath = t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "lock")
+	config.TunnelsDir = filepath.Join(config.ConfigDir, "tunnels") // worked out at the start, from the real one
 	return func() []string {
 		data, _ := os.ReadFile(log)
 		return slices.DeleteFunc(strings.Split(strings.TrimSpace(string(data)), "\n"), func(call string) bool {
