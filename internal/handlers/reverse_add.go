@@ -126,6 +126,7 @@ func showNewReverse(ctx *actions.Context, cfg *config.Config, t *config.TunnelCo
 	for _, line := range dnsRecords(t.Domain, ip) {
 		ctx.Output.Println("  " + line)
 	}
+	ctx.Output.Println(fmt.Sprintf("If %s already leads to another server, use another name in both records.", nsName(t.Domain)))
 	if ctx.IsInteractive {
 		ctx.Output.Println()
 		ctx.Output.Info("The next page shows the command for the other server, and the proxy")
@@ -170,17 +171,22 @@ func joinHelp(link string) []string {
 // cgnat are the addresses of carrier-grade NAT (RFC 6598).
 var cgnat = netip.MustParsePrefix("100.64.0.0/10")
 
+// nsName returns the usual name for this server in the DNS records of domain.
+func nsName(domain string) string {
+	_, parent, _ := strings.Cut(domain, ".")
+	if !strings.Contains(parent, ".") { // a whole domain for the tunnel
+		parent = domain
+	}
+	return "ns." + parent
+}
+
 // dnsRecords returns the records that lead the queries for domain to this
 // server at ip, which may be an address behind NAT, or "".
 func dnsRecords(domain, ip string) []string {
 	if addr, err := netip.ParseAddr(ip); err != nil || addr.IsPrivate() || addr.IsLinkLocalUnicast() || cgnat.Contains(addr) {
 		ip = "PUBLIC_IP_OF_THIS_SERVER"
 	}
-	_, parent, _ := strings.Cut(domain, ".")
-	if !strings.Contains(parent, ".") { // a whole domain for the tunnel
-		parent = domain
-	}
-	ns := "ns." + parent
+	ns := nsName(domain)
 	return []string{fmt.Sprintf("%s.  A  %s", ns, ip), fmt.Sprintf("%s.  NS  %s.", domain, ns)}
 }
 

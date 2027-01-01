@@ -81,7 +81,7 @@ func TestEnsureSocksProxyFollowsConfig(t *testing.T) {
 				t.Fatal(err)
 			}
 			cfg := proxyConfig("socks")
-			cfg.Proxy.Port = 1080
+			cfg.Proxy.Port = 1081 // it listens at its backend's address
 			cfg.Tunnels[0].Tag = "known"
 			out := &installOutput{}
 			err := ensureSocksProxy(&actions.Context{Output: out}, cfg, false)
@@ -91,7 +91,7 @@ func TestEnsureSocksProxyFollowsConfig(t *testing.T) {
 			if got := slices.Contains(calls(), "restart "+proxy.ServiceName); got != tt.restart {
 				t.Errorf("restarted: %v, calls %q", got, calls())
 			}
-			if said := len(out.lines) == 1 && strings.Contains(out.lines[0], "running on port 1080"); said != (tt.wantErr == "") {
+			if said := len(out.lines) == 1 && strings.Contains(out.lines[0], "running on "+cfg.GetBackendByTag("socks").Address+" "); said != (tt.wantErr == "") {
 				t.Errorf("said %q", out.lines)
 			}
 		})

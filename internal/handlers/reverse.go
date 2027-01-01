@@ -157,7 +157,7 @@ func requireReverse(ctx *actions.Context) (*config.Config, string, *config.ExitC
 	}
 	if slices.Contains(reversesvc.Strays(cfg), tag) {
 		return nil, "", nil, actions.NewActionError(fmt.Sprintf("reverse tunnel '%s' is not in the config, only its service is left", tag),
-			fmt.Sprintf("To remove it: 'dnstm reverse remove -t %s'", tag))
+			fmt.Sprintf("To remove it: 'dnstm reverse remove -t %s --force'", tag))
 	}
 	if !slices.Contains(cfg.ReverseTags(), tag) {
 		return nil, "", nil, actions.ReverseNotFoundError(tag)
@@ -409,7 +409,7 @@ func HandleReverseRemove(ctx *actions.Context) error {
 
 // strayLeft says that the service of a reverse tunnel could not be removed.
 func strayLeft(tag string, err error) error {
-	return fmt.Errorf("'%[1]s' is no longer in the config, but %[2]s is still installed: %[3]w\nFix the cause, then run 'dnstm reverse remove -t %[1]s' again", tag, reversesvc.ServiceName(tag), err)
+	return fmt.Errorf("'%[1]s' is no longer in the config, but %[2]s is still installed: %[3]w\nFix the cause, then run 'dnstm reverse remove -t %[1]s --force' again", tag, reversesvc.ServiceName(tag), err)
 }
 
 // HandleReverseShare prints the link for the other server.

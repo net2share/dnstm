@@ -98,7 +98,7 @@ func TestReverseTags(t *testing.T) {
 			t.Errorf("%s: %v, want %q", tag, err, want)
 		}
 	}
-	if err := CheckNewExit(cfg, &config.ExitConfig{Domain: "H.example.com"}); err == nil || !strings.Contains(err.Error(), "'dnstm reverse remove -t way-out-2'") {
+	if err := CheckNewExit(cfg, &config.ExitConfig{Domain: "H.example.com"}); err == nil || !strings.Contains(err.Error(), "'dnstm reverse remove -t way-out-2 --force'") {
 		t.Errorf("a second exit for one domain: %v", err)
 	}
 	if err := CheckNewExit(cfg, &config.ExitConfig{Domain: "i.example.com"}); err != nil {

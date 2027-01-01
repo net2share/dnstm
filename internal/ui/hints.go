@@ -12,6 +12,7 @@ var command = regexp.MustCompile(`'dnstm ([a-z][^'\n]*)'`)
 var inMenu = map[string]string{
 	"install":        "Install in the main menu",
 	"update":         "Update in the main menu",
+	"update --force": "Update in the main menu",
 	"router start":   "Router → Start/Restart",
 	"router switch":  "Router → Switch Active",
 	"router mode":    "Router → Mode",
@@ -39,6 +40,9 @@ var inMenu = map[string]string{
 func MenuText(text string) string {
 	return command.ReplaceAllStringFunc(text, func(quoted string) string {
 		args := strings.Fields(command.FindStringSubmatch(quoted)[1])
+		if n := len(args); n > 3 && args[n-3] == "-t" && args[n-1] == "--force" {
+			args = args[:n-1] // the menu asks instead
+		}
 		tag := "the " + args[0]
 		if args[0] == "reverse" {
 			tag = "its name"

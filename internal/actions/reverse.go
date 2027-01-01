@@ -436,7 +436,7 @@ func CheckNewExit(cfg *config.Config, exit *config.ExitConfig) error {
 	for _, e := range cfg.Exits {
 		if strings.EqualFold(e.Domain, exit.Domain) {
 			return NewActionError(fmt.Sprintf("this server has already joined %s, as '%s'", e.Domain, e.Tag),
-				fmt.Sprintf("For a new link, remove the old one first: 'dnstm reverse remove -t %s'", e.Tag))
+				fmt.Sprintf("For a new link, remove the old one first: 'dnstm reverse remove -t %s --force'", e.Tag))
 		}
 	}
 	return nil

@@ -119,3 +119,12 @@ func proxyState(cfg *config.Config) string {
 	}
 	return actions.SymbolError + " Not installed"
 }
+
+// proxyAddress returns where the built-in SOCKS proxy listens: at its backend's
+// address. proxy.port is only for the install.
+func proxyAddress(cfg *config.Config) string {
+	if b := cfg.GetBackendByTag(config.BuiltinSocksTag); b != nil {
+		return b.Address
+	}
+	return fmt.Sprintf("port %d", cfg.Proxy.Port)
+}

@@ -638,11 +638,7 @@ func replaceMicrosocks(out UpgradeOutput) error {
 		if !running {
 			state = "stopped, as microsocks was"
 		}
-		where := fmt.Sprintf("port %d", cfg.Proxy.Port)
-		if b != nil {
-			where = b.Address
-		}
-		out.Status(fmt.Sprintf("Replaced microsocks with the built-in SOCKS proxy on %s (%s)", where, state))
+		out.Status(fmt.Sprintf("Replaced microsocks with the built-in SOCKS proxy on %s (%s)", proxyAddress(cfg), state))
 		if b != nil && !b.HasSocksAuth() {
 			out.Info("SOCKS authentication is off, as before. To require it: dnstm backend auth -t socks --user USER --password PASSWORD")
 		}

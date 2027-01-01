@@ -354,7 +354,7 @@ func CheckBackendRemovable(cfg *config.Config, tag string) error {
 	}
 	if using := cfg.GetTunnelsUsingBackend(tag); len(using) > 0 && backend.Type == config.BackendReverse {
 		return NewActionError(fmt.Sprintf("backend '%s' belongs to the reverse tunnel '%s'", tag, using[0].Tag),
-			fmt.Sprintf("To remove both: 'dnstm reverse remove -t %s'", using[0].Tag))
+			fmt.Sprintf("To remove both: 'dnstm reverse remove -t %s --force'", using[0].Tag))
 	} else if len(using) > 0 {
 		var tags []string
 		for _, t := range using {

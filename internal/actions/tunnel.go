@@ -206,7 +206,7 @@ func init() {
 						return errors.New("SSH user is required")
 					}
 					if !system.UserExists(v) {
-						return fmt.Errorf("there is no user '%s' on this server; SSH Users in the main menu creates one", v)
+						return fmt.Errorf("there is no user '%s' on this server; SSH Tunnel Users in the main menu creates one", v)
 					}
 					return nil
 				},

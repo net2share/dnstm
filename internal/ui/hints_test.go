@@ -23,6 +23,7 @@ func TestMenuText(t *testing.T) {
 		"'dnstm reverse share -t home'; 'dnstm reverse list'":          "Reverse tunnels → home → Share; Reverse tunnels",
 		"'dnstm reverse start -t a', 'dnstm reverse remove -t a'":      "Reverse tunnels → a → Start, Reverse tunnels → a → Remove",
 		"the server does: 'dnstm reverse share -t <tag>' there":        "the server does: Reverse tunnels → its name → Share there",
+		"run 'dnstm reverse remove -t a --force' again":                "run Reverse tunnels → a → Remove again",
 		"for example 'dnstm backend auth'":                             "for example Backends → the backend → Authentication",
 		"run 'dnstm uninstall --force' again":                          "run 'dnstm uninstall --force' again",
 		"backend 'dnstm  ': invalid tag":                               "backend 'dnstm  ': invalid tag",
@@ -45,7 +46,7 @@ func TestMessageNamesMenu(t *testing.T) {
 
 // Each command that a message names is in the menu, or known not to be.
 func TestCommandsInMenu(t *testing.T) {
-	notInMenu := []string{"config load <file>", "config validate <file>", "install --force", "tunnel add --help", "uninstall --force", "update --force"}
+	notInMenu := []string{"config load <file>", "config validate <file>", "install --force", "tunnel add --help", "uninstall --force"}
 	found := 0
 	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || strings.HasSuffix(path, "ui/hints.go") {
