@@ -49,7 +49,7 @@ var menuTunnels = map[string]struct {
 		map[string]any{"transport": "dnstt", "backend": "socks", "mtu": 512},
 	},
 	"vaydns": {
-		[]uitest.Step{choose("Transport Type", "VayDNS"), choose("Backend", "socks"), enter("Tunnel Tag", "new"), enter("Domain", "n.example.com"), accept("MTU"),
+		[]uitest.Step{choose("Transport Type", "VayDNS"), choose("Backend", "socks"), enter("Tunnel Tag", "new"), enter("Domain", "n.example.com").Shows("at most 14 characters"), accept("MTU"),
 			accept("Idle Timeout"), accept("Keepalive Interval"), accept("Queue Size"),
 			accept("DNS Record Type"), accept("Advanced options?")},
 		map[string]any{"transport": "vaydns", "backend": "socks"},
@@ -340,5 +340,14 @@ func TestMenuExplainsFirstQuestions(t *testing.T) {
 		enter("Tunnel Tag", "new").Shows("short name"), enter("Domain", "n.example.com").Shows("NS record"), cancel("MTU").Shows("default suits"))
 	if _, err := askTunnel(&actions.Context{Values: map[string]any{}}, menuConfig()); err != nil {
 		t.Error(err)
+	}
+}
+
+// Only VayDNS works where only short names get through.
+func TestAboutDomain(t *testing.T) {
+	for transport, want := range map[config.TransportType]bool{config.TransportVayDNS: true, config.TransportDNSTT: false, config.TransportSlipstream: false} {
+		if got := strings.Contains(aboutDomain(transport), "short names"); got != want {
+			t.Errorf("%s: %q", transport, aboutDomain(transport))
+		}
 	}
 }

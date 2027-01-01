@@ -127,7 +127,7 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 	tag = router.NormalizeTag(tag)
 
 	// Get domain
-	domain, ok, err := promptUntilValid("Domain", "The one whose NS record points to this server, such as t1.example.com", "", func(v string) error {
+	domain, ok, err := promptUntilValid("Domain", aboutDomain(config.TransportType(transportType)), "", func(v string) error {
 		if v = config.NormalizeDomain(v); v == "" {
 			return errors.New("domain is required")
 		}
@@ -820,6 +820,16 @@ func promptUntilValid(title, description, def string, check func(string) error) 
 	value, ok, err = ui.Ask(tui.InputConfig{Title: title, Description: description, Value: def},
 		func(v string) error { return check(strings.TrimSpace(v)) })
 	return strings.TrimSpace(value), ok, err
+}
+
+// aboutDomain says which domain a tunnel needs. Only the names of VayDNS can be
+// made shorter.
+func aboutDomain(transport config.TransportType) string {
+	about := "The one whose NS record points to this server, such as t1.example.com"
+	if transport == config.TransportVayDNS {
+		about += ". With at most 14 characters, it can also work in networks that let only short names through"
+	}
+	return about
 }
 
 // usableDomain refuses a domain that is too long for a transport with these
