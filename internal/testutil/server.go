@@ -27,6 +27,7 @@ case "$1" in
 is-active) case " ` + strings.Join(active, " ") + ` " in *" $2 "*) echo active;; *) echo inactive;; esac;;
 is-enabled) case " $DNSTM_TEST_ENABLED " in *" $2 "*) echo enabled;; *) echo disabled;; esac;;
 show) [ "$3" != FragmentPath ] || { echo "$DNSTM_TEST_FRAGMENT"; exit; }; for name in ` + strings.Join(active, " ") + `; do printf 'Names=%s.service\nActiveState=active\n\n' "$name"; done;;
+list-units) for name in ` + strings.Join(active, " ") + `; do case "$name.service" in $6) echo "$name.service loaded active running x";; esac; done;;
 start|restart|stop) case " ` + strings.Join(broken, " ") + ` " in *" $2 "*) echo broken; exit 1;; esac;;
 esac
 `
@@ -46,7 +47,7 @@ esac
 	return func() []string {
 		data, _ := os.ReadFile(log)
 		return slices.DeleteFunc(strings.Split(strings.TrimSpace(string(data)), "\n"), func(call string) bool {
-			return call == "" || strings.HasPrefix(call, "is-") || strings.HasPrefix(call, "show") || strings.HasPrefix(call, "reset-failed")
+			return call == "" || strings.HasPrefix(call, "is-") || strings.HasPrefix(call, "show") || strings.HasPrefix(call, "list-units") || strings.HasPrefix(call, "reset-failed")
 		})
 	}
 }

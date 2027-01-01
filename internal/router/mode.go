@@ -9,6 +9,7 @@ import (
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/network"
 	"github.com/net2share/dnstm/internal/notice"
+	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/transport"
 )
 
@@ -193,7 +194,7 @@ func (r *Router) SwitchActiveTunnel(tag string) error {
 		return notApplied(fmt.Errorf("tunnel '%s' does not exist", tag))
 	}
 	current := r.config.Route.Active
-	if current == tag && newTunnel.IsActive() && !UnitMissing(newTunnel.ServiceName) {
+	if current == tag && newTunnel.IsActive() && !service.UnitMissing(newTunnel.ServiceName) {
 		return nil
 	}
 
@@ -253,7 +254,7 @@ func (r *Router) SwitchActiveTunnel(tag string) error {
 // before a switch to single mode or of the active tunnel (it would hold
 // port 53), or before multi mode starts it afresh.
 func (r *Router) stopDNSRouter() error {
-	if !r.dnsrouter.IsServiceInstalled() {
+	if !r.dnsrouter.IsPresent() {
 		return nil
 	}
 	if err := r.dnsrouter.Stop(); err != nil {

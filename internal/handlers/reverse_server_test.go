@@ -368,12 +368,37 @@ func TestStartExits(t *testing.T) {
 	}
 }
 
-// config load removes what the new config does not have. A unit that the admin
-// masked stays masked.
+// Before a change, services that run although their unit was deleted get it
+// back, so that a rollback can start them again.
+func TestCreateMissingUnits(t *testing.T) {
+	running := []string{"dnstm-dnsrouter", "dnstm-reverse@home", "dnstm-reverse@way-out", "dnstm-socks", "dnstm-way-out"}
+	cfg := reverseConfig("multi")
+	cfg.GetTunnelByTag("way-out").VayDNS = &config.VayDNSConfig{PrivateKey: "/keys/way-out"}
+	calls := reverseServer(t, cfg, nil, append(slices.Clone(running), "dnstm-lost", "dnstm-reverse@lost"), nil)
+	server := filepath.Join(t.TempDir(), "vaydns-server")
+	if err := os.WriteFile(server, []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DNSTM_VAYDNS_SERVER_PATH", server)
+	createMissingUnits()
+	names, err := service.InstalledServices("dnstm-")
+	slices.Sort(names)
+	if err != nil || !slices.Equal(names, running) {
+		t.Errorf("units of %q, want %q, %v", names, running, err)
+	}
+	for _, call := range calls() {
+		if strings.HasPrefix(call, "stop") || strings.Contains(call, "start") {
+			t.Errorf("it must not touch what runs: %s", call)
+		}
+	}
+}
+
+// config load removes what the new config does not have, and stops what runs
+// although its unit was deleted. A unit that the admin masked stays masked.
 func TestApplyLoadedConfigReverse(t *testing.T) {
 	cfg := reverseConfig("multi")
 	cfg.Tunnels, cfg.Exits = nil, append(cfg.Exits, config.ExitConfig{Tag: "masked", Domain: "m.example.com", PubKey: hexKey, Secret: hexKey})
-	calls := reverseServer(t, reverseConfig("multi"), []string{"dnstm-reverse@home", "dnstm-reverse@old", "dnstm-old", "dnstm-reverse@way-out"}, nil, nil)
+	calls := reverseServer(t, reverseConfig("multi"), []string{"dnstm-reverse@home", "dnstm-reverse@old", "dnstm-old", "dnstm-reverse@way-out"}, []string{"dnstm-lost", "dnstm-reverse@lost", "dnstm-dnsrouter"}, nil)
 	masked := service.GetServicePath("dnstm-reverse@masked")
 	if err := os.Symlink("/dev/null", masked); err != nil {
 		t.Fatal(err)
@@ -391,7 +416,7 @@ func TestApplyLoadedConfigReverse(t *testing.T) {
 	if data, err := os.ReadFile(service.GetServicePath("dnstm-reverse@home")); err != nil || !strings.Contains(string(data), `"serve" "home"`) {
 		t.Errorf("%q, %v", data, err)
 	}
-	for _, want := range []string{"stop dnstm-reverse@home", "disable dnstm-reverse@home", "stop dnstm-reverse@old", "disable dnstm-reverse@old"} {
+	for _, want := range []string{"stop dnstm-reverse@home", "disable dnstm-reverse@home", "stop dnstm-reverse@old", "disable dnstm-reverse@old", "stop dnstm-lost", "stop dnstm-reverse@lost", "stop dnstm-dnsrouter"} {
 		if !slices.Contains(calls(), want) {
 			t.Errorf("not done: %s", want)
 		}

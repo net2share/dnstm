@@ -197,7 +197,7 @@ func (r *Router) stopMultiMode() error {
 			errs = append(errs, fmt.Errorf("failed to stop tunnel %s: %w", tunnel.Tag, err))
 		}
 	}
-	if r.dnsrouter.IsServiceInstalled() {
+	if r.dnsrouter.IsPresent() {
 		if err := r.dnsrouter.Stop(); err != nil {
 			errs = append(errs, fmt.Errorf("failed to stop DNS router: %w", err))
 		}

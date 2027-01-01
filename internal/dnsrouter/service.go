@@ -55,6 +55,9 @@ func (s *Service) Stop() error {
 	if err := service.StopService(ServiceName); err != nil {
 		return err
 	}
+	if service.UnitMissing(ServiceName) {
+		return nil
+	}
 	if err := s.Disable(); err != nil {
 		notice.Warnf("failed to disable %s: %v", ServiceName, err)
 	}
@@ -91,6 +94,12 @@ func (s *Service) IsActive() bool {
 // IsServiceInstalled checks if the DNS router service unit exists.
 func (s *Service) IsServiceInstalled() bool {
 	return service.IsServiceInstalled(ServiceName)
+}
+
+// IsPresent reports whether the DNS router is installed, or still runs although
+// its unit file was deleted.
+func (s *Service) IsPresent() bool {
+	return s.IsServiceInstalled() || service.IsServiceRunning(ServiceName)
 }
 
 // Remove stops the DNS router and removes its unit (RemoveService also

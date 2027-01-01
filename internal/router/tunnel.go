@@ -54,7 +54,7 @@ func (t *Tunnel) Stop() error {
 	if err := service.StopService(t.ServiceName); err != nil {
 		return err
 	}
-	if UnitMissing(t.ServiceName) {
+	if service.UnitMissing(t.ServiceName) {
 		return nil
 	}
 	if err := service.DisableService(t.ServiceName); err != nil {

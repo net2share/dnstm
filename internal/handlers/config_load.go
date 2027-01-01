@@ -461,7 +461,7 @@ func applyLoadedConfig(ctx *actions.Context, newCfg *config.Config, plans map[st
 	// it, which single mode needs; startLoadedConfig enables it again in
 	// multi mode.
 	routerSvc := dnsrouter.NewService()
-	if routerSvc.IsServiceInstalled() {
+	if routerSvc.IsPresent() {
 		if err := routerSvc.Stop(); err != nil {
 			return fmt.Errorf("failed to stop DNS router: %w", err)
 		}
@@ -488,6 +488,7 @@ func applyLoadedConfig(ctx *actions.Context, newCfg *config.Config, plans map[st
 	if err != nil {
 		return fmt.Errorf("failed to list the services of reverse tunnels: %w", err)
 	}
+	reverse = append(reverse, service.RunningWithoutUnit(reversesvc.ServicePrefix)...)
 	for _, name := range reverse {
 		tag := strings.TrimPrefix(name, reversesvc.ServicePrefix)
 		if slices.Contains(newCfg.ReverseTags(), tag) {

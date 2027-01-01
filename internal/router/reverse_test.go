@@ -8,21 +8,29 @@ import (
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/reversesvc"
 	"github.com/net2share/dnstm/internal/service"
+	"github.com/net2share/dnstm/internal/testutil"
 )
 
 func TestInstalledTunnelUnits(t *testing.T) {
-	defer func(old string) { service.UnitDir = old }(service.UnitDir)
-	service.UnitDir = t.TempDir()
+	testutil.FakeServer(t, []string{"dnstm-a", "dnstm-lost", "dnstm-reverse@lost", "dnstm-dnsrouter", "other-lost"}, nil)
 	for _, name := range []string{"dnstm-a", "dnstm-dnsrouter", "dnstm-reverse@a", "dnstm-socks", "other"} {
 		if err := os.WriteFile(service.GetServicePath(name), nil, 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if names, err := InstalledTunnelUnits(); err != nil || !slices.Equal(names, []string{"dnstm-a"}) {
+	if names, err := InstalledTunnelUnits(); err != nil || !slices.Equal(names, []string{"dnstm-a", "dnstm-lost"}) {
 		t.Errorf("tunnels %v, %v", names, err)
 	}
 	if names, err := reversesvc.Installed(); err != nil || !slices.Equal(names, []string{"dnstm-reverse@a"}) {
 		t.Errorf("reverse tunnels %v, %v", names, err)
+	}
+	if names := service.RunningWithoutUnit(reversesvc.ServicePrefix); !slices.Equal(names, []string{"dnstm-reverse@lost"}) {
+		t.Errorf("reverse tunnels without a unit: %v", names)
+	}
+	// A service that the admin keeps elsewhere is not dnstm's.
+	t.Setenv("DNSTM_TEST_FRAGMENT", "/usr/local/lib/systemd/system/x.service")
+	if names, err := InstalledTunnelUnits(); err != nil || !slices.Equal(names, []string{"dnstm-a"}) {
+		t.Errorf("with units elsewhere: %v, %v", names, err)
 	}
 }
 
