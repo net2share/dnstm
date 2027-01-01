@@ -21,6 +21,7 @@ func TestParseResolver(t *testing.T) {
 		"tcp://[2001:db8::1]":       "-tcp [2001:db8::1]:53",
 		"tls://[2001:db8::1]:8853":  "-dot [2001:db8::1]:8853",
 		"https://dns.example/query": "-doh https://dns.example/query",
+		"https://dns.example:0/q":   "-doh https://dns.example:0/q", // see CheckResolverPort
 		"":                          "",
 		"tcp://":                    "",
 		"8.8.8.8:0":                 "",
@@ -35,6 +36,18 @@ func TestParseResolver(t *testing.T) {
 		option, value, err := ParseResolver(in)
 		if got := strings.TrimSpace(option + " " + value); got != want || (err != nil) != (want == "") {
 			t.Errorf("%q: %q, %v; want %q", in, got, err, want)
+		}
+	}
+}
+
+func TestCheckResolverPort(t *testing.T) {
+	for resolver, want := range map[string]bool{
+		"8.8.8.8": true, "8.8.8.8:53": true, "[2001:db8::1]:53": true, "tls://dns.example:853": true, "https://dns.example/query": true,
+		"https://dns.example:/query": true, "https://dns.example:65535/query": true, "https://[2001:db8::1]:0443/query": true,
+		"https://dns.example:0/query": false, "https://dns.example:65536": false, "https://dns.example:99999999999999999999/query": false,
+	} {
+		if err := CheckResolverPort(resolver); (err == nil) != want {
+			t.Errorf("%s: %v", resolver, err)
 		}
 	}
 }

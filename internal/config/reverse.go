@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -54,7 +55,7 @@ type ExitConfig struct {
 	Domain  string `json:"domain"`
 	PubKey  string `json:"pubkey"`
 	Secret  string `json:"secret"`
-	// Resolvers are tried in this order; see ParseResolver. Without any,
+	// Resolvers are used together; see ParseResolver. Without any,
 	// DefaultResolvers are.
 	Resolvers   []string `json:"resolvers,omitempty"`
 	MaxQnameLen int      `json:"max_qname_len,omitempty"`
@@ -78,7 +79,7 @@ const minExitKeepAlive = 500 * time.Millisecond
 // keyHexLen is the length of a key or secret of 32 bytes in hex.
 const keyHexLen = 64
 
-// ResolvedResolvers returns the resolvers to try.
+// ResolvedResolvers returns the resolvers to use.
 func (e *ExitConfig) ResolvedResolvers() []string {
 	if len(e.Resolvers) == 0 {
 		return DefaultResolvers
@@ -143,6 +144,20 @@ func ParseResolver(s string) (option, value string, err error) {
 	}
 	option = map[string]string{"udp": "-udp", "tcp": "-tcp", "tls": "-dot"}[scheme]
 	return option, address, nil
+}
+
+// CheckResolverPort finds what ParseResolver lets pass, because a config may
+// have it: a URL with a port that cannot exist, with which vaydns-client does
+// not start.
+func CheckResolverPort(resolver string) error {
+	u, err := url.Parse(resolver)
+	if err != nil || u.Port() == "" {
+		return nil
+	}
+	if port, err := strconv.Atoi(u.Port()); err != nil || port < 1 || port > 65535 {
+		return errors.New("its port must be a number between 1 and 65535")
+	}
+	return nil
 }
 
 // validateReverse checks a reverse backend.

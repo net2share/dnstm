@@ -53,7 +53,7 @@ It creates the tunnel and the proxy, starts both, and prints the proxy's address
 sudo dnstm reverse join 'dnst://...'
 ```
 
-It downloads `vaydns-client` if needed, starts the service, and says whether the tunnel works, through which resolver, or what is wrong.
+It downloads `vaydns-client` if needed, starts the service, and says whether the tunnel works, or what is wrong.
 
 **3. Try it** on the first server, with the address that it printed:
 
@@ -131,9 +131,9 @@ Programs inside containers reach the proxy only with `--network host`, as it lis
 Several servers can join with the same link. One of them is in use: the first that connected. The others stand by, so that websites see one address.
 
 - If the one in use is stopped with dnstm, updated or restarted, another takes its place at once. If it fails, that takes about 5 seconds.
-- Connections that are open then break, and programs must connect again.
+- Connections that are open then break, and programs must connect again. If the server in use has failed, they can also stand still for up to 2 minutes before that.
 - When the first server returns, it stands by. dnstm does not switch back by itself.
-- After heavy use, a resolver can stop answering for a domain for some minutes, and then for all of these servers at once, also for other tunnels with names below the same domain. So let one of them begin with another resolver: `--resolver 1.1.1.1,8.8.8.8` when it joins.
+- After heavy use, a resolver can stop answering for a domain for some minutes, and then for all of these servers at once, also for other tunnels with names below the same domain. Each of them goes on through its other resolvers, so give every one at least two, from different providers, as in the default.
 
 A way out sends about 3 DNS queries a second also while nobody uses it, to keep the tunnel open. That is some 230,000 a day.
 
@@ -179,13 +179,20 @@ sudo dnstm reverse join 'dnst://...'       # the new link
 
 All connections of the other server's programs come from this server's address, so use one whose owner and provider allow that.
 
-It tries Google's resolver first (`8.8.8.8`), then Cloudflare's (`1.1.1.1`) if there is no working tunnel after 45 seconds. `--resolver` sets others, tried in the order given:
+### Resolvers
+
+It uses Google's resolver (`8.8.8.8`) and Cloudflare's (`1.1.1.1`) together, for one tunnel. If one of them fails, the tunnel goes on through the other one, and open connections stay open. For that, the other one has to take DNS names of up to 253 characters, as these two do; if yours do not, set `max_qname_len` of the [exit](CONFIGURATION.md#exits) to 101 or less. `--resolver` sets others, at most 5:
 
 ```bash
 sudo dnstm reverse join 'dnst://...' --resolver 9.9.9.9 --resolver tls://1.1.1.1
 ```
 
-A resolver is an address (UDP), or one with `tcp://`, `tls://` (DNS over TLS) or an `https://` URL (DNS over HTTPS). To change them later, remove the reverse tunnel and join again with the same link.
+- A resolver is an address (UDP), or one with `tcp://`, `tls://` (DNS over TLS) or an `https://` URL (DNS over HTTPS). To change them later, remove the reverse tunnel and join again with the same link.
+- The order does not matter. `vaydns-client` measures them all the time, and the good ones get the queries, see [Several resolvers](https://github.com/net2share/vaydns/blob/main/docs/resolvers.md#several-resolvers) of VayDNS.
+- `dnstm reverse logs -t <tag>` says which ones work, and names one that goes silent while another one works.
+- Take different providers: a limit can count for all addresses of one together.
+- Google can stop answering for some minutes if it gets many DNS queries. So if one of them is Google's, each resolver gets at most 700 per second. With more than one of Google's, all resolvers together get 700, so take only one.
+- Each resolver sees the domain of the tunnel. With an address or `tcp://` in the list, everybody on the way does too.
 
 ## If It Does Not Work
 
@@ -193,7 +200,7 @@ A resolver is an address (UDP), or one with `tcp://`, `tls://` (DNS over TLS) or
 
 | Status                | Meaning                                                                                    |
 | --------------------- | ------------------------------------------------------------------------------------------ |
-| **Connected**         | It works                                                                                   |
+| **Connected**         | It works. After a failure, this can stay for up to 2 minutes: the tunnel waits for the network to come back |
 | **Not connected**     | The services run, but there is no tunnel. The way out says why                             |
 | **Starting**          | The service has just begun                                                                 |
 | **Stopped**           | `dnstm reverse start -t <tag>` starts it. In single mode only the active tunnel runs: `dnstm router switch -t <tag>` makes this one active |
@@ -205,7 +212,7 @@ If the way out reports "no answer from the other server", check:
 
 1. The other server: does `dnstm reverse status` there show its services as running? In single mode, is this tunnel the active one?
 2. The DNS records. `dig +trace NS r.example.com` must show a line like `r.example.com. 300 IN NS ns.example.com.`, and `dig A ns.example.com` the address of that server. A plain `dig NS r.example.com` shows nothing, even when all is right.
-3. The other server's firewall, and that of its provider: UDP port 53 must be open, and TCP port 53 should be.
-4. The resolver: try another one with `--resolver`. Some resolvers drop long names: then set `max_qname_len` of the exit to 101 or less on the way out, see [Exits](CONFIGURATION.md#exits).
+3. The other server's firewall, and that of its provider: UDP port 53 must be open, and TCP port 53 should be. Some resolvers get large answers only over TCP: without it, open connections can break when such a resolver is the only one left.
+4. The resolvers: try others with `--resolver`. `dnstm reverse logs -t <tag>` names a silent one only while another one works. If no answer comes through any of them, also because the other server is down, it gives only the reason. Some resolvers drop long names: then set `max_qname_len` of the exit to 101 or less on the way out, see [Exits](CONFIGURATION.md#exits).
 
 The logs never name the sites that programs connect to.

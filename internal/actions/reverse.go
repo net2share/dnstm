@@ -181,9 +181,9 @@ func init() {
 				Name:        "resolver",
 				Label:       "DNS Resolvers",
 				Type:        InputTypeList,
-				Description: "DNS resolver: an address (UDP), or tcp://, tls:// or https:// before one. Several, separated by commas or with several flags, are tried in this order (default " + strings.Join(config.DefaultResolvers, ",") + ")",
+				Description: fmt.Sprintf("DNS resolver: an address (UDP), or tcp://, tls:// or https:// before one. Up to %d, separated by commas or with several flags, are used together (default %s)", maxResolvers, strings.Join(config.DefaultResolvers, ",")),
 				DescriptionFunc: func(*Context) string {
-					return "The DNS servers that the tunnel goes through, tried in this order. An address, or one with tcp://, tls:// or https:// before it"
+					return fmt.Sprintf("The DNS servers that the tunnel goes through, up to %d, used together. An address, or one with tcp://, tls:// or https:// before it", maxResolvers)
 				},
 				DefaultFunc: func(*Context) string { return strings.Join(config.DefaultResolvers, ", ") },
 				Validate: func(v string) error {
@@ -211,7 +211,7 @@ func init() {
 		Parent:       ActionReverse,
 		Use:          "status",
 		Short:        "Show the status of a reverse tunnel",
-		Long:         "Show whether a reverse tunnel works: on the restricted server, which servers are connected; on the way out, through which resolver, or what is wrong",
+		Long:         "Show whether a reverse tunnel works: on the restricted server, which servers are connected; on the way out, since when it works, or what is wrong",
 		MenuLabel:    "Status",
 		RequiresRoot: true,
 		Args:         reverseTag(),
@@ -442,13 +442,23 @@ func CheckNewExit(cfg *config.Config, exit *config.ExitConfig) error {
 	return nil
 }
 
+// maxResolvers is how many resolvers a new way out may have. Config files may
+// have more: up to v0.9.2, there was no limit.
+const maxResolvers = 5
+
 // ParseResolvers splits a list of resolvers at commas and spaces, and checks
 // them. The default ones are returned as nil.
 func ParseResolvers(list string) ([]string, error) {
 	resolvers := strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ' ' })
+	if len(resolvers) > maxResolvers {
+		return nil, fmt.Errorf("%d resolvers are too many: use at most %d", len(resolvers), maxResolvers)
+	}
 	for _, r := range resolvers {
 		if _, _, err := config.ParseResolver(r); err != nil {
 			return nil, err
+		}
+		if err := config.CheckResolverPort(r); err != nil {
+			return nil, fmt.Errorf("resolver '%s': %w", r, err)
 		}
 	}
 	if len(resolvers) == 0 || slices.Equal(resolvers, config.DefaultResolvers) {

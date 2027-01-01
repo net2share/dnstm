@@ -389,7 +389,7 @@ func planVayDNS(tunnel *config.TunnelConfig, backend *config.BackendConfig, targ
 	default:
 		// Since v0.4.0, the server answers every type without the flag. An
 		// older one, left by an update of dnstm alone, answers only txt.
-		if !isAtLeast(vaydns, "v0.4.0") {
+		if !binary.IsAtLeast(vaydns, "v0.4.0") {
 			args = append(args, "-record-type", rt)
 		}
 	}

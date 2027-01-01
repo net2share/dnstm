@@ -7,8 +7,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/net2share/dnstm/internal/syscmd"
 	"github.com/net2share/go-corelib/binman"
 	"golang.org/x/sys/cpu"
 )
@@ -207,6 +209,13 @@ func init() {
 		def.archMappings = releaseArchMappings
 		DefaultBinaries[bt] = def
 	}
+}
+
+// IsAtLeast tells whether the VayDNS program at path says that it has this
+// version or a newer one.
+func IsAtLeast(path, version string) bool {
+	out, err := syscmd.Command(path, "-v").Output()
+	return err == nil && binman.CompareVersions(strings.TrimSpace(string(out)), version) >= 0
 }
 
 // CPUSupported reports whether this CPU runs the 32-bit ARM release builds,

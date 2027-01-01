@@ -175,7 +175,7 @@ func TestReverseStartStop(t *testing.T) {
 	run := func(handler actions.Handler, cfg *config.Config) (calls []string, enabled bool, err error) {
 		t.Helper()
 		asked := reverseServer(t, cfg, []string{name}, []string{name}, broken)
-		fakeReverse(t, map[string]service.State{name: {Active: true}}, map[string]*reversesvc.State{"home": {Resolver: "8.8.8.8"}})
+		fakeReverse(t, map[string]service.State{name: {Active: true}}, map[string]*reversesvc.State{"home": {}})
 		ctx, _ := reverseCommand("home")
 		err = handler(ctx)
 		saved, loadErr := config.Load()
@@ -222,7 +222,7 @@ func joinServer(t *testing.T) (calls func() []string) {
 	for _, def := range binary.ServerBinaries() {
 		t.Setenv(def.EnvVar, self)
 	}
-	fakeReverse(t, map[string]service.State{"dnstm-reverse@new": {Active: true}}, map[string]*reversesvc.State{"new": {Resolver: "8.8.8.8"}})
+	fakeReverse(t, map[string]service.State{"dnstm-reverse@new": {Active: true}}, map[string]*reversesvc.State{"new": {}})
 	old := ensureVayDNSClient
 	t.Cleanup(func() { ensureVayDNSClient = old })
 	ensureVayDNSClient = func(transport.StatusFunc) (bool, error) { return false, nil }

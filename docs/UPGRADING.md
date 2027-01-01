@@ -18,6 +18,12 @@ VayDNS tunnels:
 - **Other record types:** a tunnel with `txt` now answers clients with any type, except in dnstt-compat mode. So if a network blocks one, change only the client. The same goes for new tunnels with the other types, except `a`, and for older ones after the next `config load`, `router switch` or change of the mode.
 - **Settings that vaydns-server now refuses:** a tunnel of type `a` with an MTU below 730, or with its own address as `vaydns.fallback`, no longer starts. The update names those that were running. A stopped one fails later, when you start it or switch to it or to multi mode. Change them with `config export` and `config load`.
 
+Reverse tunnels:
+
+- **A way out now uses all its resolvers together,** instead of one after the other. It does so after the update, without a new link. `reverse status` no longer names the one in use. The log names a silent resolver, but only while another one works. Each resolver in the list now sees the tunnel's domain all the time; with an address or `tcp://` in it, everybody on the way does too. If you do not want that for one of them, remove the reverse tunnel and join again without it.
+- **Update the restricted server first,** then the ways out. Up to v0.9.2, it cannot tell the resolvers apart: one that takes only small answers can then slow down the others, and if those stop, open connections can break.
+- `dnstm update --self` alone does not update vaydns-client. Until then, a way out uses only its first resolver, and does not work if that one fails. `reverse status` says so. `dnstm reverse start -t <tag>` installs the new one.
+
 dnstm now also answers DNS queries over TCP, in single mode only with a VayDNS tunnel, because some resolvers need that to find the server again after a short interruption. The upgrade opens TCP port 53 in the server's firewall, also if v0.8.1 left it closed or you closed it. If your hosting provider has a firewall of its own, allow TCP port 53 there too. Tunnels work without it.
 
 In multi mode, the server now answers queries for unknown domains, and for tunnels that are stopped or down, with "refused". Before, it ignored them, and some resolvers then did not ask again for minutes when the tunnel was back. So somebody who scans for DNS servers can find yours more easily.

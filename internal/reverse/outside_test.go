@@ -126,11 +126,18 @@ func TestStopsWithoutTheRest(t *testing.T) {
 func TestNewOutside(t *testing.T) {
 	key := strings.Repeat("07", 32)
 	for want, c := range map[string]config.ExitConfig{
-		"-pubkey KEY -domain t.example.com -max-qname-len 253 -udp-queries-per-socket 50 -log-level warning": {},
-		"-pubkey KEY -domain t.example.com -max-qname-len 101 -udp-queries-per-socket 50 -log-level warning -record-type cname -idle-timeout 30s -keepalive 5s": {
-			MaxQnameLen: 101, RecordType: "cname", IdleTimeout: "30s", KeepAlive: "5s"},
+		"-pubkey KEY -domain t.example.com -max-qname-len 253 -udp-queries-per-socket 50 -udp 8.8.8.8:53 -udp 1.1.1.1:53 -rps-per-resolver 700": {},
+		"-pubkey KEY -domain t.example.com -max-qname-len 101 -udp-queries-per-socket 50 -record-type cname -idle-timeout 30s -keepalive 5s -udp 9.9.9.9:53 -dot 1.1.1.1:853": {
+			MaxQnameLen: 101, RecordType: "cname", IdleTimeout: "30s", KeepAlive: "5s", Resolvers: []string{"9.9.9.9", "tls://1.1.1.1"}},
+		// Google's need not be the first one.
+		"-pubkey KEY -domain t.example.com -max-qname-len 253 -udp-queries-per-socket 50 -tcp 9.9.9.9:53 -doh https://dns.google/dns-query -rps-per-resolver 700": {
+			Resolvers: []string{"tcp://9.9.9.9", "https://dns.google/dns-query"}},
+		"-pubkey KEY -domain t.example.com -max-qname-len 253 -udp-queries-per-socket 50 -udp 8.8.8.8:53 -rps 700": {Resolvers: []string{"8.8.8.8"}},
+		// Two of Google's have one limit in common.
+		"-pubkey KEY -domain t.example.com -max-qname-len 253 -udp-queries-per-socket 50 -tcp 9.9.9.9:53 -udp 8.8.8.8:53 -doh https://dns.google/dns-query -udp 1.1.1.1:53 -rps 700": {
+			Resolvers: []string{"tcp://9.9.9.9", "8.8.8.8", "https://dns.google/dns-query", "1.1.1.1"}},
 	} {
-		c.Domain, c.PubKey, c.Secret, c.Resolvers = "t.example.com", key, key, []string{"8.8.8.8", "tls://1.1.1.1"}
+		c.Domain, c.PubKey, c.Secret = "t.example.com", key, key
 		o, err := NewOutside(&c, "/client")
 		if err != nil {
 			t.Fatal(err)
@@ -140,9 +147,6 @@ func TestNewOutside(t *testing.T) {
 		}
 		if o.Client != "/client" || string(o.Secret) != string(secret) || o.MaxConns <= 0 || o.Use == nil {
 			t.Errorf("%+v", o)
-		}
-		if r := o.Resolvers; len(r) != 2 || r[0].Name != "8.8.8.8" || strings.Join(append(r[0].Args, r[1].Args...), " ") != "-udp 8.8.8.8:53 -rps 700 -dot 1.1.1.1:853" {
-			t.Errorf("resolvers %v", r)
 		}
 	}
 	if _, err := NewOutside(&config.ExitConfig{Resolvers: []string{"quic://1.1.1.1"}}, ""); err == nil {
@@ -154,7 +158,9 @@ func TestIsGoogle(t *testing.T) {
 	for resolver, want := range map[string]bool{
 		"8.8.8.8": true, "tcp://8.8.4.4": true, "tls://dns.google": true, "2001:4860:4860::8888": true, "[2001:4860:4860::8844]:53": true,
 		"https://dns.google/dns-query": true, "https://DNS.google:443/dns-query": true, "https://8.8.8.8/dns-query": true,
-		"1.1.1.1": false, "8.8.8.80": false, "https://cloudflare-dns.com/dns-query": false, "https://dns.example/dns.google": false,
+		"[2001:4860:4860:0:0:0:0:8888]:53": true, "https://[2001:4860:4860:0::8888]/dns-query": true, "::ffff:8.8.8.8": true, "dns.google.": true, "https://DNS.google./dns-query": true,
+		"https://8888.google/dns-query": true, "tls://dns.google.com": true, "2001:4860:4860:0::64": true,
+		"1.1.1.1": false, "8.8.8.80": false, "2001:4860:4860::8889": false, "::ffff:1.1.1.1": false, "https://cloudflare-dns.com/dns-query": false, "https://dns.example/dns.google": false,
 	} {
 		_, address, err := config.ParseResolver(resolver)
 		if err != nil {

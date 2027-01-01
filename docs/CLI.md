@@ -185,7 +185,7 @@ A reverse tunnel gives a restricted server a way out to the internet through ano
 dnstm reverse add -d <domain> [flags]      # On the restricted server
 dnstm reverse join (<link> | -) [flags]    # On the server that becomes the way out
 dnstm reverse list                         # List the reverse tunnels of this server
-dnstm reverse status -t <tag>              # Show whether it works, and through what
+dnstm reverse status -t <tag>              # Show whether it works, or what is wrong
 dnstm reverse logs -t <tag> [-n lines]     # Show logs
 dnstm reverse start -t <tag>               # Start it, or restart it
 dnstm reverse stop -t <tag>                # Stop it
@@ -208,7 +208,7 @@ dnstm reverse share -t <tag>               # Print the link again (only where it
 | Flag of `reverse join` | Description                                                                                 |
 | ---------------------- | ------------------------------------------------------------------------------------------- |
 | `--tag`, `-t`          | Tag on this server (default: the one in the link, with a number if it is taken)             |
-| `--resolver`           | DNS resolver to use: an address (UDP), or `tcp://`, `tls://` or `https://`. Give several, with commas or several flags, to have them tried in this order (default: `8.8.8.8,1.1.1.1`) |
+| `--resolver`           | DNS resolver to use: an address (UDP), or `tcp://`, `tls://` or `https://`. Give up to 5, with commas or several flags, to have them used together (default: `8.8.8.8,1.1.1.1`) |
 
 `reverse join` takes the link in both forms, also with text around it. With `-` in place of the link, it asks for the link, or reads it from standard input: that keeps this secret out of the system's log, where `sudo` writes the arguments of a command. It installs `vaydns-client` unless a copy of at least the version that dnstm pins is there, which the `dnstm` user can run. `reverse join` and, on the way out, `reverse start` wait up to 20 seconds for the tunnel. If it does not work by then, they say what is wrong and exit non-zero, while the service goes on trying.
 

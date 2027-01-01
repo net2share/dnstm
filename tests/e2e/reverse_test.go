@@ -41,7 +41,7 @@ func TestReverseTunnel(t *testing.T) {
 	logf := func(_, format string, args ...any) { t.Logf(format, args...) }
 
 	exit := &config.ExitConfig{Tag: "home", Domain: "r.example.com", PubKey: pubKey, Secret: strings.Repeat("0a", reverse.SecretSize),
-		Resolvers: []string{"127.0.0.1:" + itoa(dnsPort)}, RecordType: "txt", IdleTimeout: "10s", KeepAlive: "2s"}
+		Resolvers: []string{"127.0.0.1:" + itoa(dnsPort), "tcp://127.0.0.1:" + itoa(dnsPort)}, RecordType: "txt", IdleTimeout: "10s", KeepAlive: "2s"}
 	in := &reverse.Inside{Pool: reverse.Pool{Secret: exit.SecretBytes(), Logf: logf, Changed: func([]reverse.Server) {}}}
 	go in.Serve(streams)
 	proxy := &socks.Server{Dial: in.Dial, DialTimeout: reverse.DialTimeout, Logf: logf}
@@ -57,9 +57,10 @@ func TestReverseTunnel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	out.Args = append(out.Args, "-rps-per-resolver", "700") // as with one of Google's
 	works := make(chan struct{}, 1)
 	out.Logf = logf
-	out.Changed = func(resolver string, problem error) {
+	out.Changed = func(problem error) {
 		if problem == nil {
 			select {
 			case works <- struct{}{}:

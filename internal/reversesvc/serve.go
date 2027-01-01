@@ -2,10 +2,11 @@ package reversesvc
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"net"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/net2share/dnstm/internal/binary"
@@ -88,18 +89,47 @@ func serveInside(ctx context.Context, b *config.BackendConfig, logf logFunc, sav
 	return s.Serve(programs)
 }
 
+// severalResolvers is the first version of vaydns-client that takes more than
+// one resolver.
+const severalResolvers = "v0.4.1"
+
 // serveOutside opens the tunnel, and connects to the destinations.
 func serveOutside(ctx context.Context, e *config.ExitConfig, logf logFunc, save func(*State)) error {
 	client, err := binary.NewDefaultManager().GetPath(binary.BinaryVayDNSClient)
 	if err != nil {
 		return fmt.Errorf("%w; 'dnstm reverse start -t %s' installs it", err, e.Tag)
 	}
-	o, err := reverse.NewOutside(e, client)
+	state := &State{Since: time.Now(), Problem: "starting"}
+	used := *e
+	used.Resolvers = nil
+	var names, hints []string
+	for _, r := range e.ResolvedResolvers() {
+		// With such a one, vaydns-client would not start.
+		if err := config.CheckResolverPort(r); err != nil {
+			hints = append(hints, fmt.Sprintf("the resolver %s is not used: %v", resolverName(r), err))
+			continue
+		}
+		used.Resolvers, names = append(used.Resolvers, r), append(names, resolverName(r))
+	}
+	if len(names) == 0 {
+		// If it ended, systemd would start it again and again.
+		state.Problem = strings.Join(hints, "; ")
+		log.Printf("[reverse] %s", state.Problem)
+		save(state)
+		<-ctx.Done()
+		return nil
+	}
+	if len(names) > 1 && !binary.IsAtLeast(client, severalResolvers) {
+		// An older one, left by an update of dnstm alone, takes only one.
+		used.Resolvers, names = used.Resolvers[:1], names[:1]
+		hints = append(hints, fmt.Sprintf("vaydns-client is older than %s and uses only %s. For a newer one: 'dnstm reverse start -t %s'", severalResolvers, names[0], e.Tag))
+	}
+	state.Hint = strings.Join(hints, "; ")
+	o, err := reverse.NewOutside(&used, client)
 	if err != nil {
 		return err
 	}
 	o.Logf = logf
-	state := &State{Since: time.Now(), Problem: "starting"}
 	last := ""
 	say := func(text string) {
 		if text != last {
@@ -107,27 +137,39 @@ func serveOutside(ctx context.Context, e *config.ExitConfig, logf logFunc, save 
 		}
 		last = text
 	}
-	o.Changed = func(resolver string, problem error) {
+	o.Changed = func(problem error) {
 		text := ""
-		state.First = problem != nil && state.Resolver == ""
 		if problem != nil {
 			text = problem.Error()
 		}
+		state.First = problem != nil && state.Number == 0
 		switch {
 		case problem == nil:
-			say("the tunnel works, through " + resolver)
-		case resolver != state.Resolver && errors.Is(problem, reverse.ErrNoAnswer):
-			say("trying " + resolver)
+			say("the tunnel works")
+		case state.First:
+			say("connecting")
 		default:
-			say("through " + resolver + ": " + text)
+			say("the tunnel does not work: " + text)
 		}
 		if (text == "") != (state.Problem == "") {
 			state.Since = time.Now()
 		}
-		state.Number, state.Resolver, state.Problem = o.Number(), resolver, text
+		state.Number, state.Problem = o.Number(), text
 		save(state)
 	}
-	log.Printf("Reverse tunnel: this server is a way out for %s", e.Domain)
+	log.Printf("Reverse tunnel: this server is a way out for %s, through %s", e.Domain, strings.Join(names, ", "))
+	if state.Hint != "" {
+		log.Printf("[reverse] %s", state.Hint)
+	}
 	o.Run(ctx)
 	return nil
+}
+
+// resolverName returns a resolver for the log. The rest of a URL may identify
+// the user.
+func resolverName(r string) string {
+	if u, err := url.Parse(r); err == nil && u.Scheme == "https" {
+		return "https://" + u.Host
+	}
+	return r
 }
