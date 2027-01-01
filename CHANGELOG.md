@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.9.3](https://github.com/net2share/dnstm/compare/v0.9.2...v0.9.3) (2027-01-01)
+
+
+### Features
+
+* say how short a domain must be for networks with a limit ([#232](https://github.com/net2share/dnstm/issues/232)) ([aa2ecc6](https://github.com/net2share/dnstm/commit/aa2ecc679c6b8c0f528da8482222dc9ce89d6b37))
+* use all resolvers of a reverse tunnel together ([#229](https://github.com/net2share/dnstm/issues/229)) ([1c05868](https://github.com/net2share/dnstm/commit/1c05868842b80ad8f6c4aa5e08ab09d62d26d0b0))
+* use VayDNS v0.4.1 ([#235](https://github.com/net2share/dnstm/issues/235)) ([79de092](https://github.com/net2share/dnstm/commit/79de0920d6dfea5762578a423737427a49e256b6))
+* warn about a small KCP window ([#231](https://github.com/net2share/dnstm/issues/231)) ([2f66a37](https://github.com/net2share/dnstm/commit/2f66a371eb19195f607c506cebc238e426bc5904))
+
+
+### Bug Fixes
+
+* call the menu entry SSH Tunnel Users, and correct some messages ([#240](https://github.com/net2share/dnstm/issues/240)) ([2673cc3](https://github.com/net2share/dnstm/commit/2673cc3809db46abdd99b4fe34797346c652a193))
+* name the menu as the first step after an install ([#238](https://github.com/net2share/dnstm/issues/238)) ([2178485](https://github.com/net2share/dnstm/commit/2178485ed681646479fd30a57532e3e94ea24eb8))
+* **reverse:** keep new streams when a tunnel comes back ([#236](https://github.com/net2share/dnstm/issues/236)) ([e2e347a](https://github.com/net2share/dnstm/commit/e2e347a8353e817103528b6c96aaff7514c25c6a))
+* **router:** let VayDNS tell resolvers apart ([#228](https://github.com/net2share/dnstm/issues/228)) ([b147f88](https://github.com/net2share/dnstm/commit/b147f88bc621403ef0f5710576d35b29825c6571))
+
 ## [0.9.2](https://github.com/net2share/dnstm/compare/v0.9.1...v0.9.2) (2026-12-31)
 
 
