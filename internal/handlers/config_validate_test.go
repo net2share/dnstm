@@ -16,6 +16,18 @@ import (
 	"github.com/net2share/dnstm/internal/updater"
 )
 
+// Each tunnel with a domain that its client cannot use is named, and no other one.
+func TestWarnLongDomains(t *testing.T) {
+	long := strings.Repeat("a", 40) + ".com"
+	dnstt, slip := dnsttTunnel("dnstt", ""), config.TunnelConfig{Tag: "slip", Transport: config.TransportSlipstream, Domain: long}
+	dnstt.Domain = long
+	out := &recorder{}
+	warnLongDomains(&actions.Context{Output: out}, &config.Config{Tunnels: []config.TunnelConfig{dnstt, slip}})
+	if len(out.calls) != 1 || !strings.HasPrefix(out.calls[0], "warning: Tunnel 'slip': the domain "+long+" is too long for slipstream-client") {
+		t.Errorf("got %q", out.calls)
+	}
+}
+
 // Each tunnel with a setting that goes away is named, and no other one.
 func TestWarnDeprecated(t *testing.T) {
 	one, two, plain := vaydnsTunnel("one"), vaydnsTunnel("two"), vaydnsTunnel("plain")

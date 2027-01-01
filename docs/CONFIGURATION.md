@@ -247,6 +247,8 @@ The domain can have at most 101 characters: with a longer one, `dnstt-client` do
 
 Set both or none. DNSTM makes the files if they are missing at the default place. Files in another place must exist.
 
+The domain can have at most 33 characters: with a longer one, `slipstream-client` starts, but no data gets through.
+
 ## Backends
 
 A backend is what a tunnel leads to.

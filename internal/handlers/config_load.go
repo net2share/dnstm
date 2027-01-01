@@ -104,6 +104,7 @@ func HandleConfigLoad(ctx *actions.Context) error {
 		return err
 	}
 	ctx.Output.Status("Configuration validated")
+	warnLongDomains(ctx, newCfg)
 	warnDeprecated(ctx, newCfg)
 	warnSmallWindows(ctx, newCfg)
 

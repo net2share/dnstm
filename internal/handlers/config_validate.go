@@ -53,6 +53,7 @@ func HandleConfigValidate(ctx *actions.Context) error {
 	}
 
 	ctx.Output.Status("Configuration: Valid")
+	warnLongDomains(ctx, cfg)
 	warnDeprecated(ctx, cfg)
 	warnSmallWindows(ctx, cfg)
 
@@ -105,6 +106,16 @@ func HandleConfigValidate(ctx *actions.Context) error {
 	ctx.Output.Println()
 
 	return nil
+}
+
+// warnLongDomains names the tunnels that the usual client of their transport
+// cannot use.
+func warnLongDomains(ctx *actions.Context, cfg *config.Config) {
+	for _, t := range cfg.Tunnels {
+		if err := t.CheckClientDomain(); err != nil {
+			ctx.Output.Warning(fmt.Sprintf("Tunnel '%s': %v", t.Tag, err))
+		}
+	}
 }
 
 // warnDeprecated names the settings in a config file that go away.

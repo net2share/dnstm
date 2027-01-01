@@ -107,7 +107,7 @@ These flags are for all tunnels:
 | `--tag`, `-t` | Name of the tunnel. Without it, DNSTM makes one up |
 | `--port`, `-p` | Local port in multi mode, from 1024 to 65535. Without it, DNSTM chooses a free one |
 
-**Keep the domain short,** because it takes room from the data. With VayDNS and up to 51 characters, clients can connect with their default settings. With more, they may need a higher `-max-qname-len`, and many resolvers drop such long names. `dnstt-client` takes at most 101 characters. Some networks let [only short names](#short-names) through.
+**Keep the domain short,** because it takes room from the data. With VayDNS and up to 51 characters, clients can connect with their default settings. With more, they may need a higher `-max-qname-len`, and many resolvers drop such long names. `dnstt-client` takes at most 101 characters, and `slipstream-client` only 33. Some networks let [only short names](#short-names) through.
 
 The rest is optional, and the defaults are right for most servers. `--mtu` is for VayDNS and DNSTT, all others are only for VayDNS:
 
