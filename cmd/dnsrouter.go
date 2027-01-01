@@ -1,11 +1,13 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/dnsrouter"
@@ -70,33 +72,78 @@ func runDNSRouterServe(cmd *cobra.Command, args []string) error {
 	if addr == "" {
 		addr = config.DefaultListenAddress
 	}
-	listenAddr := network.ResolveListenAddress(addr)
-
-	// Create forwarder using factory
-	forwarder, err := dnsrouter.NewForwarder(
-		dnsrouter.ForwarderTypeNative,
-		dnsrouter.ForwarderConfig{
-			ListenAddr:     listenAddr,
-			Routes:         dnsRoutes(cfg),
-			DefaultBackend: defaultBackend,
-		},
-	)
-	if err != nil {
-		return fmt.Errorf("failed to create forwarder: %w", err)
-	}
-
-	// Start forwarder
-	if err := forwarder.Start(); err != nil {
-		return fmt.Errorf("failed to start forwarder: %w", err)
-	}
 
 	// Wait for signal
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
-	log.Printf("DNS router running")
-	<-sigCh
+	for {
+		listenAddr := resolveListen(addr)
 
-	log.Printf("Shutting down...")
-	return forwarder.Stop()
+		// Create forwarder using factory
+		forwarder, err := dnsrouter.NewForwarder(
+			dnsrouter.ForwarderTypeNative,
+			dnsrouter.ForwarderConfig{
+				ListenAddr:     listenAddr,
+				Routes:         dnsRoutes(cfg),
+				DefaultBackend: defaultBackend,
+			},
+		)
+		if err != nil {
+			return fmt.Errorf("failed to create forwarder: %w", err)
+		}
+
+		// Start forwarder
+		if err := forwarder.Start(); err != nil {
+			return fmt.Errorf("failed to start forwarder: %w", err)
+		}
+
+		log.Printf("DNS router running")
+		moved := make(chan string, 1)
+		go func() {
+			if now := laterAddress(context.Background(), addr, listenAddr); now != "" {
+				moved <- now
+			}
+		}()
+		select {
+		case <-sigCh:
+			log.Printf("Shutting down...")
+			return forwarder.Stop()
+		case now := <-moved:
+			log.Printf("The server now has the address %s, moving there", now)
+			if err := forwarder.Stop(); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// Replaced in tests.
+var (
+	isUplink      = network.ExternalIPIsUplink
+	resolveListen = network.ResolveListenAddress
+	addressCheck  = 5 * time.Second
+)
+
+// laterAddress waits for the server's own address, if the router has started
+// before the server had it, and listens on another one, such as that of Docker's
+// bridge, where no resolver reaches it. It returns "" if the router can stay.
+func laterAddress(ctx context.Context, configured, used string) string {
+	if configured == used { // set by the admin
+		return ""
+	}
+	for first := true; !isUplink(); first = false {
+		if first {
+			log.Printf("The address %s may not be the server's own; the router looks for a better one every %v", used, addressCheck)
+		}
+		select {
+		case <-ctx.Done():
+			return ""
+		case <-time.After(addressCheck):
+		}
+	}
+	if now := resolveListen(configured); now != used { // also one that came while the router started
+		return now
+	}
+	return ""
 }
