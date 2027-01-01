@@ -65,6 +65,9 @@ func (r *Router) preflight() error {
 		if r.GetTunnel(active) == nil {
 			return fmt.Errorf("active tunnel '%s' not found", active)
 		}
+		if err := RestoreUnit(r.config, active); err != nil {
+			return fmt.Errorf("failed to start tunnel %s: %w", active, err)
+		}
 	}
 	return nil
 }
@@ -93,7 +96,6 @@ func (r *Router) startSingleMode() error {
 		notice.Warnf("%v", err)
 	}
 
-	// Start the tunnel
 	if err := tunnel.Start(); err != nil {
 		return fmt.Errorf("failed to start tunnel %s: %w", active, err)
 	}
@@ -122,7 +124,11 @@ func (r *Router) startTunnelsAndDNSRouter() error {
 			if !tunnel.Config.IsEnabled() || (b != nil && b.BlocksPrivate()) != needProxy {
 				continue
 			}
-			if err := tunnel.Start(); err != nil {
+			err := RestoreUnit(r.config, tunnel.Tag)
+			if err == nil {
+				err = tunnel.Start()
+			}
+			if err != nil {
 				errs = append(errs, fmt.Errorf("failed to start tunnel %s: %w", tunnel.Tag, err))
 			}
 		}

@@ -81,7 +81,7 @@ The status of a tunnel is one of these:
 | Running | It runs |
 | Stopped | It does not run |
 | Failing | It crashes again and again, or systemd gave up on it. Look at its log |
-| Not installed | Its systemd service is missing. [Export the configuration and load it again](CONFIGURATION.md#change-a-setting) |
+| Not installed | Its systemd service is missing. Start the tunnel, and DNSTM creates it again |
 
 After `add`, `start` and `restart`, DNSTM checks for a few seconds that the tunnel keeps running. If it does not, you get an error that says which log to read, or which other program uses port 53. systemd goes on trying to start the tunnel until you fix or stop it.
 
@@ -187,6 +187,7 @@ sudo dnstm router switch -t TUNNEL     # Single mode: choose the active tunnel
 - **`router start`** starts the active tunnel in single mode. In multi mode, it starts the DNS router and all tunnels except those that you stopped with `tunnel stop`. If one fails, the others still start, and you get an error with the names of those that do not run.
 - **`router stop`** stops them. They stay off, also after a reboot, until you start them again, or load a configuration. On a server that is the way out of a reverse tunnel, that one goes on: stop it with `reverse stop`.
 - **After a reboot,** everything that ran starts again by itself. A service that crashes starts again after 5 seconds.
+- **If the systemd service of a tunnel is missing,** `router start` and `tunnel start` create it again.
 - **The SOCKS proxy** starts with them if a tunnel needs it, also with `tunnel start`, `tunnel restart` and `tunnel add`. If you run a proxy of your own on its port, tunnels with the `socks` backend use that one.
 
 ### Single mode and multi mode

@@ -17,7 +17,7 @@ import (
 // lock, the user of this test in place of dnstm's, and a script in place of the
 // programs that dnstm calls. It answers as systemctl does while the services in
 // active run, and fails to start or stop those in broken. Services in the environment variable DNSTM_TEST_ENABLED are
-// enabled. calls returns what it was asked to change.
+// enabled, and DNSTM_TEST_FRAGMENT is the file of every unit that it is asked for. calls returns what it was asked to change.
 func FakeServer(t *testing.T, active, broken []string) (calls func() []string) {
 	t.Helper()
 	bin, log := t.TempDir(), filepath.Join(t.TempDir(), "calls")
@@ -26,7 +26,7 @@ echo "$*" >> '` + log + `'
 case "$1" in
 is-active) case " ` + strings.Join(active, " ") + ` " in *" $2 "*) echo active;; *) echo inactive;; esac;;
 is-enabled) case " $DNSTM_TEST_ENABLED " in *" $2 "*) echo enabled;; *) echo disabled;; esac;;
-show) for name in ` + strings.Join(active, " ") + `; do printf 'Names=%s.service\nActiveState=active\n\n' "$name"; done;;
+show) [ "$3" != FragmentPath ] || { echo "$DNSTM_TEST_FRAGMENT"; exit; }; for name in ` + strings.Join(active, " ") + `; do printf 'Names=%s.service\nActiveState=active\n\n' "$name"; done;;
 start|restart|stop) case " ` + strings.Join(broken, " ") + ` " in *" $2 "*) echo broken; exit 1;; esac;;
 esac
 `
