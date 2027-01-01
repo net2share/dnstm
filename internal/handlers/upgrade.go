@@ -244,6 +244,9 @@ func RunPendingUpgrades(out UpgradeOutput) error {
 	if os.Geteuid() != 0 || !config.ConfigExists() {
 		return nil
 	}
+	if err := undoCutOffUpdate(out); err != nil {
+		out.Warning("Failed to put back the programs of an update that was cut off: " + err.Error())
+	}
 	// Checked before the lock, so commands run while the menu changes
 	// something do not wait for it.
 	applied, err := upgradesApplied()

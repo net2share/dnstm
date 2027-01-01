@@ -59,8 +59,21 @@ func TestUpdateSummaryNamesRestarts(t *testing.T) {
 	if got := formatUpdateSummary(report); got != "one: v1 → v2" {
 		t.Errorf("without a restart: %q", got)
 	}
+	report.BinaryUpdates[0].Undone = true
+	out := &updateOutput{}
+	displayUpdateReport(&actions.Context{Output: out}, report)
+	for _, got := range []string{formatUpdateSummary(report), strings.Join(out.lines, "\n")} {
+		if !strings.Contains(got, "tried before: a tunnel did not work with v2") {
+			t.Errorf("tried in vain: %q", got)
+		}
+	}
 	report.DnstmUpdate = &updater.VersionInfo{Current: "v1", Latest: "v2"}
 	if got := formatUpdateSummary(report); !strings.Contains(got, "Clients of any tunnel") {
 		t.Errorf("an update of dnstm: %q", got)
 	}
 }
+
+type updateOutput struct{ installOutput }
+
+func (o *updateOutput) Info(msg string) { o.lines = append(o.lines, "info: "+msg) }
+func (*updateOutput) Println(...any)    {}

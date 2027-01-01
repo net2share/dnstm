@@ -159,7 +159,7 @@ Every download is checked against a SHA-256. For net2share's own programs it com
 }
 ```
 
-`dnstm install`, `tunnel add` and `reverse join` record the pinned version of each program they download. A program that was already there keeps its entry. `dnstm update` installs the pinned version of a program that is missing or has no entry.
+`dnstm install`, `tunnel add` and `reverse join` record the pinned version of each program they download. A program that was already there keeps its entry. `dnstm update` installs the pinned version of a program that is missing or has no entry. An entry such as `"vaydns-server (did not work)": "v0.4.1"` is a version that `update` could not keep, see [Updating the programs](ARCHITECTURE.md#updating-the-programs).
 
 `vaydns-client` is only for a server that is the way out of a reverse tunnel. `reverse join` installs it. `dnstm update` leaves it alone if DNSTM did not install it and the config has no `exits`.
 

@@ -1,6 +1,8 @@
 package updater
 
 import (
+	"slices"
+
 	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/reversesvc"
@@ -16,25 +18,24 @@ var (
 
 // GetActiveServicesForBinary returns active services that use the specified binary.
 func GetActiveServicesForBinary(binType binary.BinaryType) []string {
+	return slices.DeleteFunc(ServicesForBinary(binType), func(name string) bool { return !isServiceActive(name) })
+}
+
+// ServicesForBinary returns the services that use the specified binary.
+func ServicesForBinary(binType binary.BinaryType) []string {
 	var services []string
 
 	switch binType {
 	case binary.BinarySlipstreamServer, binary.BinarySSServer, binary.BinaryDNSTTServer, binary.BinaryVayDNSServer:
 		// Check tunnel services
-		cfg, err := config.Load()
+		cfg, err := loadConfig()
 		if err != nil || cfg == nil {
 			return services
 		}
 
 		for _, tunnelCfg := range cfg.Tunnels {
-			tunnel := router.NewTunnel(&tunnelCfg)
-			if !tunnel.IsActive() {
-				continue
-			}
-
-			// Check if this tunnel uses the binary
 			if tunnelUsesBinary(&tunnelCfg, binType) {
-				services = append(services, tunnel.ServiceName)
+				services = append(services, router.GetServiceName(tunnelCfg.Tag))
 			}
 		}
 
@@ -44,9 +45,7 @@ func GetActiveServicesForBinary(binType binary.BinaryType) []string {
 			return services
 		}
 		for _, e := range cfg.Exits {
-			if name := reversesvc.ServiceName(e.Tag); isServiceActive(name) {
-				services = append(services, name)
-			}
+			services = append(services, reversesvc.ServiceName(e.Tag))
 		}
 	}
 
@@ -61,7 +60,7 @@ func tunnelUsesBinary(tunnelCfg *config.TunnelConfig, binType binary.BinaryType)
 
 	case binary.BinarySSServer:
 		// ssserver is used when backend is shadowsocks
-		cfg, err := config.Load()
+		cfg, err := loadConfig()
 		if err != nil || cfg == nil {
 			return false
 		}

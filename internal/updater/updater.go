@@ -45,6 +45,7 @@ type BinaryUpdate struct {
 	CurrentVersion   string
 	LatestVersion    string
 	AffectedServices []string
+	Undone           bool // the last update could not keep this version
 }
 
 // HasUpdates returns true if there are any available updates.
@@ -131,6 +132,7 @@ func checkBinaryUpdates(manifest *VersionManifest) []BinaryUpdate {
 				CurrentVersion:   currentVersion,
 				LatestVersion:    def.PinnedVersion,
 				AffectedServices: affectedServices,
+				Undone:           manifest.GetVersion(undoneKey(binType)) == def.PinnedVersion,
 			})
 		}
 	}
@@ -175,45 +177,6 @@ func DnstmServices() []string {
 		}
 	}
 	return append([]string{dnsrouter.ServiceName, proxy.ServiceName}, reverse...)
-}
-
-// InstallBinaryUpdates installs every update, recording each in the
-// manifest as soon as it is in place, and returns the services that use an
-// updated binary, each once; they keep the old binary until restarted.
-// Services keep running meanwhile: a binary is replaced (atomically) only
-// once it has downloaded and verified, so a failure leaves it as it was.
-// Every update is attempted; the error lists all that failed.
-func InstallBinaryUpdates(updates []BinaryUpdate, statusFn StatusFunc) (affected []string, err error) {
-	manifest, _ := LoadManifest()
-	if manifest == nil {
-		manifest = NewManifest()
-	}
-	mgr := binary.NewDefaultManager()
-
-	var errs []error
-	var saveErr error
-	for _, update := range updates {
-		status(statusFn, "Updating %s to %s...", update.Binary, update.LatestVersion)
-		if err := mgr.DownloadVersion(update.Binary, update.LatestVersion); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", update.Binary, err))
-			continue
-		}
-		manifest.SetVersion(string(update.Binary), update.LatestVersion)
-		if err := manifest.Save(); err != nil && saveErr == nil {
-			saveErr = fmt.Errorf("failed to save the version manifest: %w", err)
-		}
-		if update.Binary == binary.BinarySSHTunUser {
-			if err := RefreshSSHTunUser(statusFn); err != nil {
-				errs = append(errs, err)
-			}
-		}
-		for _, name := range update.AffectedServices {
-			if !slices.Contains(affected, name) {
-				affected = append(affected, name)
-			}
-		}
-	}
-	return affected, errors.Join(append(errs, saveErr)...)
 }
 
 // RefreshSSHTunUser has the sshtun-user dnstm just installed bring the sshd
@@ -269,12 +232,20 @@ func RestartRunning(names []string, statusFn StatusFunc) (restarted []string, er
 		if !service.IsServiceRunning(name) {
 			continue
 		}
-		status(statusFn, "Restarting %s...", name)
-		if err := service.RestartService(name); err != nil {
-			errs = append(errs, fmt.Errorf("restarting %s failed: %w", name, err))
+		if err := Restart(name, statusFn); err != nil {
+			errs = append(errs, err)
 			continue
 		}
 		restarted = append(restarted, name)
 	}
 	return restarted, errors.Join(errs...)
+}
+
+// Restart restarts a service, or starts it.
+func Restart(name string, statusFn StatusFunc) error {
+	status(statusFn, "Restarting %s...", name)
+	if err := service.RestartService(name); err != nil {
+		return fmt.Errorf("restarting %s failed: %w", name, err)
+	}
+	return nil
 }

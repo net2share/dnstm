@@ -155,6 +155,22 @@ The key folders of removed tunnels stay, in case the file was the wrong one. `un
 
 `config validate` does only the checks of the file itself, not those of key files and addresses.
 
+### Updating the programs
+
+All tunnels of a transport share one program, and the admin may be connected through one of them. So `update` goes back if a tunnel does not work with a new program. It works in the folder `/usr/local/bin/.dnstm-update`, which exists only during an update:
+
+1. **Download.** The new programs go into `new`. Nothing that runs has changed yet. `sshtun-user` is the exception: no service runs it, so it is replaced at once.
+2. **Check.** The new `vaydns-server` gets the options of each VayDNS tunnel that runs, as systemd has them, together with `-check`. Then it only checks them, and opens no port. If it refuses one, or does not run at all, the old program stays. A tunnel is not checked if its command was changed with `systemctl edit` or has a variable, as systemd does not tell the exact options then. The other programs have no such check.
+3. **Replace.** The old program gets a second name in `old`, which needs no space, and the new one takes its place with one rename. Then everything that uses it restarts.
+4. **Watch.** As after other changes, the services must run 3 seconds later, and one that systemd had to start again also 8 seconds after that. If one does not that ran before the update, its programs come back from `old`, and everything that uses them restarts. For a Shadowsocks tunnel, these are `ssserver` and `slipstream-server`. On the way out of a reverse tunnel, `vaydns-client` must run too.
+5. **Clean up.** The folder is deleted, and `versions.json` gets the new versions. For a program that stayed or came back, it keeps the old version and also gets an entry such as `"vaydns-server (did not work)": "v0.4.1"`. With it, the next `update` says that this version was tried before.
+
+A tunnel that was stopped or kept crashing before the update does not count in steps 2 and 4.
+
+If the folder is still there and no update runs, one was cut off, as by a power cut. Any command of `dnstm` that runs as root, except `uninstall`, then puts back what is in `old`. Until then, the tunnels use the new programs.
+
+DNSTM itself does not go back, because its [upgrade steps](#upgrades) change the server. They run before the other programs are replaced, so what they write must work with the old ones too.
+
 ## Upgrades
 
 Servers are upgraded in place. When a new DNSTM has to change what an older one has set up, it does so in **upgrade steps.** Each runs once, in order, and `/etc/dnstm/upgrade.json` records how many have run.

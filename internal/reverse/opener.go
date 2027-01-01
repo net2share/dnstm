@@ -29,6 +29,10 @@ var (
 	errRefused  = errors.New("the other server refuses this one: the secret is wrong")
 )
 
+// ClientEnded begins the problem for Changed if vaydns-client does not stay
+// running.
+const ClientEnded = "vaydns-client has ended"
+
 const (
 	// retryMin and retryMax are the pauses after streams that did not work.
 	retryMin = time.Second
@@ -105,7 +109,7 @@ func (o *Opener) try(stop context.Context) error {
 	ended := make(chan struct{})
 	go func() {
 		cmd.Wait()
-		cancel(fmt.Errorf("vaydns-client has ended (%v), see its messages in the log", cmd.ProcessState))
+		cancel(fmt.Errorf(ClientEnded+" (%v), see its messages in the log", cmd.ProcessState))
 		close(ended)
 	}()
 	defer func() { cancel(nil); <-ended }()
