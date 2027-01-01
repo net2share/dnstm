@@ -335,13 +335,13 @@ func TestServeOutside(t *testing.T) {
 		args, hint, log string
 	}{
 		{"0.4.1", []string{"9.9.9.9", "tls://8.8.8.8"}, "-udp 9.9.9.9:53 -dot 8.8.8.8:853 -rps-per-resolver 700", "", through + "9.9.9.9, tls://8.8.8.8\n"},
-		{"0.4.0", []string{"9.9.9.9", "tls://8.8.8.8"}, "-udp 9.9.9.9:53", isOld, through + "9.9.9.9\nDATE [reverse] " + isOld + "\n"},
-		{"0.4.0", []string{"9.9.9.9"}, "-udp 9.9.9.9:53", "", through + "9.9.9.9\n"},
+		{"0.4.0", []string{"9.9.9.9", "tls://8.8.8.8"}, "-udp 9.9.9.9:53 -rps 700", isOld, through + "9.9.9.9\nDATE [reverse] " + isOld + "\n"},
+		{"0.4.0", []string{"9.9.9.9"}, "-udp 9.9.9.9:53 -rps 700", "", through + "9.9.9.9\n"},
 		{"0.4.1", nil, "-udp 8.8.8.8:53 -udp 1.1.1.1:53 -rps-per-resolver 700", "", through + "8.8.8.8, 1.1.1.1\n"},
 		// The rest of a URL may identify the user, so it is not in the log.
-		{"0.4.1", []string{bad, "https://me:pw@dns.example/me"}, "-doh https://me:pw@dns.example/me", skipped, through + "https://dns.example\nDATE [reverse] " + skipped + "\n"},
-		{"0.4.0", []string{bad, "9.9.9.9"}, "-udp 9.9.9.9:53", skipped, through + "9.9.9.9\nDATE [reverse] " + skipped + "\n"},
-		{"0.4.0", []string{bad, "9.9.9.9", "1.1.1.1"}, "-udp 9.9.9.9:53", skipped + "; " + isOld, through + "9.9.9.9\nDATE [reverse] " + skipped + "; " + isOld + "\n"},
+		{"0.4.1", []string{bad, "https://me:pw@dns.example/me"}, "-doh https://me:pw@dns.example/me -rps 700", skipped, through + "https://dns.example\nDATE [reverse] " + skipped + "\n"},
+		{"0.4.0", []string{bad, "9.9.9.9"}, "-udp 9.9.9.9:53 -rps 700", skipped, through + "9.9.9.9\nDATE [reverse] " + skipped + "\n"},
+		{"0.4.0", []string{bad, "9.9.9.9", "1.1.1.1"}, "-udp 9.9.9.9:53 -rps 700", skipped + "; " + isOld, through + "9.9.9.9\nDATE [reverse] " + skipped + "; " + isOld + "\n"},
 	} {
 		logged.b.Reset()
 		file := filepath.Join(t.TempDir(), "args")
