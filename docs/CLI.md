@@ -81,6 +81,7 @@ The status of a tunnel is one of these:
 | Running | It runs |
 | Stopped | It does not run |
 | Failing | It crashes again and again, or systemd gave up on it. Look at its log |
+| Not installed | Its systemd service is missing. [Export the configuration and load it again](CONFIGURATION.md#change-a-setting) |
 
 After `add`, `start` and `restart`, DNSTM checks for a few seconds that the tunnel keeps running. If it does not, you get an error that says which log to read, or which other program uses port 53. systemd goes on trying to start the tunnel until you fix or stop it.
 
@@ -121,7 +122,7 @@ The rest is optional, and the defaults are right for most servers. `--mtu` is fo
 | `--queue-overflow` | `drop` | What happens when the queue is full: `drop` packets, or `block` the senders |
 | `--fallback` | none | UDP address, such as `127.0.0.1:8888`, that gets packets that are not DNS. Only in single mode: in multi mode, the DNS router drops them |
 | `--log-level` | `info` | `debug`, `info`, `warning` or `error` |
-| `--clientid-size` | none | [Deprecated](CONFIGURATION.md#deprecated-vaydns-settings). Leave it out: clients then find the right size by themselves. Only if hundreds of people use the tunnel, some with a `vaydns-client` before v0.3.0, `4` can help, see [Servers with many users](https://github.com/net2share/vaydns/blob/main/docs/upgrading.md#servers-with-many-users) of VayDNS |
+| `--clientid-size` | none | [Deprecated](CONFIGURATION.md#deprecated-vaydns-settings). Leave it out: clients then find the right size by themselves. Only if hundreds of people use the tunnel, some with a `vaydns-client` before v0.3.0, `4` can help, see [Servers with many users](https://net2share.com/vaydns/upgrading/#servers-with-many-users) of VayDNS |
 | `--dnstt-compat` | off | [Deprecated](CONFIGURATION.md#deprecated-vaydns-settings). For clients with `dnstt-client`, use `--transport dnstt` |
 
 For example, a tunnel with an idle timeout of its own, and with CNAME records:
@@ -185,6 +186,7 @@ sudo dnstm router switch -t TUNNEL     # Single mode: choose the active tunnel
 
 - **`router start`** starts the active tunnel in single mode. In multi mode, it starts the DNS router and all tunnels except those that you stopped with `tunnel stop`. If one fails, the others still start, and you get an error with the names of those that do not run.
 - **`router stop`** stops them. They stay off, also after a reboot, until you start them again, or load a configuration. On a server that is the way out of a reverse tunnel, that one goes on: stop it with `reverse stop`.
+- **After a reboot,** everything that ran starts again by itself. A service that crashes starts again after 5 seconds.
 - **The SOCKS proxy** starts with them if a tunnel needs it, also with `tunnel start`, `tunnel restart` and `tunnel add`. If you run a proxy of your own on its port, tunnels with the `socks` backend use that one.
 
 ### Single mode and multi mode
@@ -375,7 +377,7 @@ sudo dnstm ssh-users
 
 It opens a menu of its own. In the menu of DNSTM, it is the entry SSH Tunnel Users. The program behind it is [sshtun-user](https://github.com/net2share/sshtun-user#readme), which DNSTM installs. It needs OpenSSH 8.2 or newer.
 
-1. The first time, choose "Configure sshd hardening". **This changes the settings for all SSH logins of the server, also yours.** For example, agent and X11 forwarding no longer work, and a connection has only 3 tries to log in. Keep your session open until a new login works. It can also set up fail2ban, which blocks addresses for an hour or longer after 5 failed logins in 10 minutes.
+1. The first time, choose "Configure sshd hardening". **This changes the settings for all SSH logins of the server, also yours.** For example, agent and X11 forwarding no longer work, SSH programs that know only old encryption cannot log in any more, and a connection has only 3 tries to log in. Keep your session open until a new login works. It can also set up fail2ban, which blocks addresses for an hour or longer after 5 failed logins in 10 minutes.
 2. Choose "Create tunnel user". You can also change, list and delete users here, and remove the whole setup.
 
 Use SSH keys or strong passwords. All tunnel users seem to come from the server itself, so somebody who guesses passwords through a tunnel is not blocked.
@@ -388,6 +390,12 @@ sudo sshtun-user create USER --pubkey "ssh-ed25519 AAAA..."
 sudo sshtun-user list
 sudo sshtun-user delete USER
 ```
+
+### Several people on one server
+
+- **The SOCKS proxy has one login for everybody.** To shut out one person, [change it](#login-of-the-socks-proxy), and give everybody else a new link.
+- **With the SSH backend, everybody can have a tunnel user of their own,** and a link of their own with `tunnel share --user`. To shut out one person, delete their tunnel user. This also ends their open connections.
+- **DNSTM does not count users or traffic, and cannot limit the speed.** With tunnel users, [the log of sshd](https://github.com/net2share/sshtun-user#log-of-tunnel-users) shows who logged in, and when.
 
 ## Update command
 
@@ -405,6 +413,7 @@ sudo dnstm update --force    # Install them
 
 In the menu, choose Update. If DNSTM has updated itself, the menu closes. Start it again.
 
+- **DNSTM never updates by itself.** The menu looks for updates when you open it, and tells you.
 - **What it updates:** DNSTM, and then the programs that it uses, to the versions that the new DNSTM needs. It also puts back programs that are missing.
 - **Tunnels keep running during the download.** After it, only what has changed restarts, which disconnects clients for a moment.
 - **Each download is checked** against its SHA-256 checksum. If a download fails, the old program stays and goes on running.
@@ -436,7 +445,7 @@ sudo rm /usr/local/bin/dnstm
 
 ## Short names
 
-Some networks let only names of about 60 characters through. There, VayDNS can work if both sides fit:
+Some networks let only names of up to about 60 characters through. There, VayDNS can work if both sides fit:
 
 - **The domain of the tunnel** has at most 14 characters and 4 labels, the parts between the dots. `t.example.com` has 13 characters and 3 labels.
 - **Clients** use `vaydns-client` with `-max-qname-len 61`.
@@ -445,7 +454,7 @@ Downloads work, but uploads are very slow.
 
 If the tunnel has a client ID size of 4, as all that were added with v0.8.1 and v0.8.2, the domain can have at most 11 characters. `tunnel status` shows the size. With `--dnstt-compat`, it does not work at all.
 
-See [Resolvers that take only short names](https://github.com/net2share/vaydns/blob/main/docs/resolvers.md#resolvers-that-take-only-short-names) of VayDNS for more.
+See [Resolvers that take only short names](https://net2share.com/vaydns/resolvers/#resolvers-that-take-only-short-names) of VayDNS for more.
 
 ## For scripts
 
@@ -454,6 +463,7 @@ See [Resolvers that take only short names](https://github.com/net2share/vaydns/b
 - The exit code is `0` if all went well, and `1` after every error. Error messages go to standard error.
 - A command that does not know a word or flag, or misses one that is required, does nothing and ends with an error.
 - `update` also ends with `0` if it has only listed updates. It ends with an error if it could not check for a new version of DNSTM, unless it found other updates.
+- `status` and `list` also end with `0` if a tunnel is Stopped or Failing. To watch a tunnel, use `systemctl is-active dnstm-my-tunnel`. In multi mode, also watch `dnstm-dnsrouter`, with the `socks` backend `dnstm-socks`, and with a reverse backend `dnstm-reverse@my-tunnel`.
 - `--force` and other flags without a value also take `true` or `false`, such as `--force=false`.
 - Uppercase and lowercase letters in `-t` do not matter: `-t My-Tunnel` finds `my-tunnel`.
 

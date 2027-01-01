@@ -127,7 +127,7 @@ sudo dnstm reverse status -t my-reverse
 - **To change the login or the port,** change `user`, `password` and `proxy` of the [reverse backend](CONFIGURATION.md#reverse-backend), as in [Change a setting](CONFIGURATION.md#change-a-setting). The link stays the same.
 - **Do not turn the login off** by emptying `user` and `password`. Everybody who can connect to `127.0.0.1` on this server could then use the way out, for example people with an SSH tunnel account.
 
-These settings also work with a direct tunnel to a SOCKS backend, which is better for large downloads. Use the port of `vaydns-client` then, `7000` in our examples, and the login from the link of that tunnel.
+The settings below also work with a direct tunnel to a SOCKS backend, which is better for large downloads. Use the port of `vaydns-client` then, `7000` in our examples, and the login from the link of that tunnel.
 
 **curl, and programs that read these variables:**
 
@@ -242,8 +242,8 @@ To change them later, remove the reverse tunnel on the way out, and join again w
 
 - **Kinds:** an address alone means plain DNS over UDP. Put `tcp://` before it for TCP, or `tls://` for DNS over TLS. For DNS over HTTPS, give the `https://` URL.
 - **Take at least two, from different providers.** After heavy use, a resolver can stop answering for some minutes, for all tunnels with names below the same domain and for all servers that are a way out. The tunnel then goes on through the others. A limit can also count for all addresses of one provider together.
-- **The order does not matter.** `vaydns-client` measures them all the time, and the good ones get the queries, see [Several resolvers](https://github.com/net2share/vaydns/blob/main/docs/resolvers.md#several-resolvers) of VayDNS. `sudo dnstm reverse logs -t my-reverse` says which ones work.
-- **Google** can stop answering for some minutes if it gets very many queries. So with Google's resolver in the list, each resolver gets at most 700 queries per second. With more than one of Google's, all resolvers together get 700, so take only one.
+- **The order does not matter.** `vaydns-client` measures them all the time, and the good ones get the queries, see [Several resolvers](https://net2share.com/vaydns/resolvers/#several-resolvers) of VayDNS. `sudo dnstm reverse logs -t my-reverse` says which ones work.
+- **Google** can stop answering for some minutes if it gets very many queries. So with Google's resolver in the list, each resolver gets at most 700 queries per second. With more than one of Google's, all resolvers together get at most 700, so take only one.
 - **Long names:** all your resolvers should take DNS names of up to 253 characters, as the ones above do. If one does not, set `max_qname_len` of the [exit](CONFIGURATION.md#exits) to 101 or less.
 - **Who sees the domain:** each resolver sees the domain of the tunnel. With a plain address or `tcp://` in the list, everybody on the way sees it too.
 
