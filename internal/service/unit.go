@@ -2,7 +2,9 @@ package service
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -93,6 +95,20 @@ func ExecLine(argv []string) (string, error) {
 		quoted[i] = QuoteExecArg(a)
 	}
 	return strings.Join(quoted, " "), nil
+}
+
+// programLine finds the program in a unit, as QuoteExecArg or an admin writes it.
+var programLine = regexp.MustCompile(`(?m)^ExecStart=(?:"(/(?:[^"\\]|\\.)+)"|(/\S+))`)
+
+var unquoteExecArg = strings.NewReplacer(`\\`, `\`, `\"`, `"`, "%%", "%", "$$", "$")
+
+// Program returns the path of the program that the unit of a service names, or "".
+func Program(serviceName string) string {
+	unit, _ := os.ReadFile(GetServicePath(serviceName))
+	if m := programLine.FindSubmatch(unit); m != nil {
+		return unquoteExecArg.Replace(string(m[1]) + string(m[2]))
+	}
+	return ""
 }
 
 // CheckUnitPath reports whether a path can be written to a path-list setting
@@ -187,6 +203,11 @@ func RenderUnit(cfg *ServiceConfig) (string, error) {
 		}
 	}
 
+	separate, err := separation(cfg)
+	if err != nil {
+		return "", fmt.Errorf("service %s: %w", cfg.Name, err)
+	}
+
 	var caps string
 	if cfg.BindToPrivileged {
 		caps = "AmbientCapabilities=CAP_NET_BIND_SERVICE\nCapabilityBoundingSet=CAP_NET_BIND_SERVICE\n"
@@ -245,7 +266,7 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-%[6]s%[7]sProtectKernelTunables=yes
+%[13]s%[6]s%[7]sProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictRealtime=yes
@@ -255,5 +276,5 @@ LockPersonality=yes
 
 [Install]
 WantedBy=multi-user.target
-`, escapeSpecifiers(cfg.Description), wants, cfg.User, cfg.Group, execStart, paths.String(), caps, unitExtra, startCheck, int(RestartDelay.Seconds()), env.String(), serviceExtra), nil
+`, escapeSpecifiers(cfg.Description), wants, cfg.User, cfg.Group, execStart, paths.String(), caps, unitExtra, startCheck, int(RestartDelay.Seconds()), env.String(), serviceExtra, separate), nil
 }

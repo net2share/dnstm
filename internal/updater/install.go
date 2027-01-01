@@ -134,11 +134,6 @@ func (u BinaryUpdate) CheckSettings(name string) error {
 // Install puts the downloaded program in the place of the old one, which it
 // keeps. At every moment, one of the two is there.
 func (u BinaryUpdate) Install() error {
-	if fi, err := os.Lstat(u.path()); err == nil && fi.Mode().IsRegular() {
-		if err := os.Chmod(u.newPath(), fi.Mode().Perm()); err != nil {
-			return err
-		}
-	}
 	if err := os.MkdirAll(workDir("old"), 0750); err != nil {
 		return err
 	}
@@ -189,6 +184,22 @@ func FinishBinaryUpdates(installed, undone []BinaryUpdate) error {
 			m.SetVersion(undoneKey(u.Binary), u.LatestVersion)
 		}
 	})
+}
+
+// MakeRunOnly gives the mode binary.RunOnly to the tunnel programs that dnstm has
+// installed.
+func MakeRunOnly() error {
+	manifest, err := LoadManifest()
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, def := range binary.ManagedBinaries() {
+		if def.Type != binary.BinarySSHTunUser && manifest.GetVersion(string(def.Type)) != "" {
+			errs = append(errs, binary.MakeRunOnly(filepath.Join(BinDir, string(def.Type))))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func record(change func(*VersionManifest)) error {

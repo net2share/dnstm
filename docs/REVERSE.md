@@ -58,7 +58,7 @@ Do it as in the [Quick start](../README.md#2-install-dnstm-on-the-server).
 
 ```sh
 cd /usr/local/bin
-scp dnstm dnstt-server slipstream-server ssserver vaydns-server sshtun-user root@SERVER:/usr/local/bin/
+sudo scp dnstm dnstt-server slipstream-server ssserver vaydns-server sshtun-user root@SERVER:/usr/local/bin/
 ```
 
 On 386 and armv7, leave out `dnstt-server`, `slipstream-server` and `ssserver`, which do not exist for them. Then run this on the restricted server:

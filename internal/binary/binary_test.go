@@ -2,6 +2,7 @@ package binary
 
 import (
 	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -32,6 +33,41 @@ func TestGetPath_EnvVarOverride(t *testing.T) {
 
 	if path != tmpFile {
 		t.Errorf("Expected %s, got %s", tmpFile, path)
+	}
+}
+
+func TestMakeRunOnly(t *testing.T) {
+	dir := t.TempDir()
+	path := func(name string) string { return filepath.Join(dir, name) }
+	for name, content := range map[string]string{"program": "\x7fELF...", "linked": "\x7fELF...", "script": "#!/bin/sh\n", "empty": ""} {
+		if err := os.WriteFile(path(name), []byte(content), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("linked", path("link")); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]os.FileMode{"program": RunOnly, "link": 0755, "script": 0755, "empty": 0755} {
+		for range 2 {
+			if err := MakeRunOnly(path(name)); err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+		if fi, err := os.Stat(path(name)); err != nil || fi.Mode().Perm() != want {
+			t.Errorf("%s: %v, %v; want %o", name, fi.Mode(), err, want)
+		}
+	}
+	if err := MakeRunOnly(path("missing")); err != nil {
+		t.Errorf("missing: %v", err)
+	}
+
+	defer func(old func() bool) { CanRunOnly = old }(CanRunOnly)
+	CanRunOnly = func() bool { return false } // such as with an emulator
+	if err := MakeRunOnly(path("linked")); err != nil {
+		t.Error(err)
+	}
+	if fi, err := os.Stat(path("linked")); err != nil || fi.Mode().Perm() != 0755 || programMode(BinaryVayDNSServer) != 0755 {
+		t.Errorf("where such programs do not run: %v, %v", fi.Mode(), err)
 	}
 }
 

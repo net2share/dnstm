@@ -84,6 +84,9 @@ func HandleInstall(ctx *actions.Context) error {
 	if err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to install dnstm binary: %w", err))
 	}
+	if err := binary.MakeRunOnly(installPath); err != nil {
+		ctx.Output.Warning(err.Error())
+	}
 
 	// Step 1: Create dnstm user
 	ctx.Output.Info("Creating dnstm user...")

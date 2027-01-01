@@ -47,6 +47,98 @@ var upgradeSteps = []upgradeStep{
 	// Nothing to do: older versions, which would drop the config of reverse
 	// tunnels, notice the step.
 	{"add reverse tunnels to the config", func(UpgradeOutput) error { return nil }},
+	{"show each tunnel only its own files", separateTunnels},
+}
+
+// separateTunnels gives the tunnel programs the mode binary.RunOnly and the
+// units of older versions the settings of service.Separate, and restarts the
+// tunnels. One that does not run with the settings, such as with a drop-in that
+// needs another file in /etc/dnstm, gets its old unit back. If this was cut
+// off, nobody knows which units the tunnels run with and which ran before. So
+// all restart again, and all that fail get their old unit back.
+func separateTunnels(out UpgradeOutput) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	// If the step cannot be recorded, it must not restart them each time.
+	applied, err := upgradesApplied()
+	if err == nil {
+		err = saveUpgradesApplied(applied)
+	}
+	if err != nil {
+		return err
+	}
+	if err := updater.MakeRunOnly(); err != nil {
+		out.Info("Not every tunnel program could get its new mode: " + err.Error())
+	}
+	if len(cfg.Tunnels) == 0 {
+		return nil
+	}
+	can := service.CanSeparate()
+	if !can {
+		out.Info("This server does not allow systemd to hide files from a service, so the tunnels still see all files in " + config.ConfigDir)
+	}
+	var names []string
+	for i := range cfg.Tunnels {
+		t := &cfg.Tunnels[i]
+		name := router.GetServiceName(t.Tag)
+		if program := service.Program(name); program != "" {
+			if _, err := os.Stat(program); err != nil { // it may run, but cannot start again
+				out.Warning(fmt.Sprintf("%s still sees all files in %s: %v", name, config.ConfigDir, err))
+				continue
+			}
+		}
+		names = append(names, name)
+		if !can {
+			continue
+		}
+		if err := service.Separate(&service.ServiceConfig{Name: name, HiddenDir: config.ConfigDir, VisiblePaths: []string{t.Dir()}, ReadOnlyPaths: configuredKeyPaths(t)}); err != nil {
+			out.Warning(fmt.Sprintf("%s still sees all files in %s: %v", name, config.ConfigDir, err))
+		}
+	}
+	if err := service.DaemonReload(); err != nil {
+		return err
+	}
+	states := serviceStates(names)
+	run := slices.DeleteFunc(names, func(name string) bool { return !states[name].Failing && !service.IsServiceRunning(name) })
+	if can && len(run) > 0 {
+		out.Status("The tunnels restart, so that each sees only its own files in " + config.ConfigDir)
+	}
+	if _, err := updater.RestartRunning(run, out.Status); err != nil {
+		out.Info(err.Error())
+	}
+
+	var failed, undone []string
+	var errs []error
+	for down := notRunning(run); len(down) > 0; down = notRunning(run) {
+		failed = append(failed, down...)
+		run = slices.DeleteFunc(run, func(name string) bool { return slices.Contains(down, name) })
+		down = slices.DeleteFunc(down, func(name string) bool {
+			had, err := service.UndoSeparate(name, config.ConfigDir)
+			errs = append(errs, err)
+			return !had
+		})
+		if len(down) == 0 {
+			continue
+		}
+		if err := service.DaemonReload(); err != nil {
+			return errors.Join(append(errs, err)...)
+		}
+		for _, name := range down { // also if systemd gave up on it
+			if err := updater.Restart(name, out.Status); err != nil {
+				out.Info(err.Error())
+			}
+		}
+		undone = append(undone, down...)
+	}
+	if len(undone) > 0 {
+		out.Warning(fmt.Sprintf("These run only if they see all files in %s: %s. If they use a file there that you added with 'systemctl edit', move it to another place", config.ConfigDir, strings.Join(undone, ", ")))
+	}
+	if err := checkRunning(failed); err != nil {
+		out.Info(err.Error())
+	}
+	return errors.Join(errs...)
 }
 
 // clientIDSize2 is the option as units have it since v0.8.0, and before that
@@ -142,6 +234,10 @@ func rewriteShadowsocksUnits(out UpgradeOutput) error {
 			err = writeTunnelUnit(t, b, bind)
 		} else { // no usable config file: it cannot run as it is
 			err = createTunnelService(cfg, t, b, tunnelServiceMode(cfg, t))
+		}
+		// A later step hides files from it, and can undo that.
+		if hidden, e := service.UndoSeparate(unit, config.ConfigDir); hidden || e != nil {
+			err = errors.Join(err, e, service.DaemonReload())
 		}
 		if err != nil { // the others still get theirs
 			errs = append(errs, fmt.Errorf("tunnel %s: %w", t.Tag, err))
@@ -258,6 +354,9 @@ func RunPendingUpgrades(out UpgradeOutput) error {
 	if !isInstalledBinary() {
 		return nil
 	}
+	// An update or the admin may have put it there. This fails only for a file
+	// that cannot be changed, and the services run with any mode.
+	_ = binary.MakeRunOnly(binary.DnstmPath)
 	if err != nil || applied >= len(upgradeSteps) {
 		return err
 	}

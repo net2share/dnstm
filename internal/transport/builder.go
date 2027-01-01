@@ -87,6 +87,8 @@ func (r *TunnelBuildResult) unit(serviceName string) *service.ServiceConfig {
 		Command:          r.Command,
 		Environment:      r.env,
 		ReadOnlyPaths:    r.ReadPaths,
+		HiddenDir:        config.ConfigDir,
+		VisiblePaths:     []string{r.ConfigDir},
 		BindToPrivileged: r.BindToPort53,
 	}
 	if r.proxyAddr != "" {

@@ -27,7 +27,11 @@ type ServiceConfig struct {
 	ReadWritePaths []string // Paths that should be read-write
 	// InaccessiblePaths are hidden from the service; missing ones are ignored.
 	InaccessiblePaths []string
-	BindToPrivileged  bool // Whether service needs CAP_NET_BIND_SERVICE
+	// HiddenDir, if set, is hidden from the service, except for VisiblePaths
+	// and ReadOnlyPaths in it.
+	HiddenDir        string
+	VisiblePaths     []string
+	BindToPrivileged bool // Whether service needs CAP_NET_BIND_SERVICE
 	// PartOf lists dnstm services this one needs: they are started before
 	// it, and it is stopped and restarted with them. That includes systemd's
 	// own restart of one that crashed.
@@ -112,6 +116,12 @@ func runSystemctl(action, serviceName string) error {
 
 // CreateGenericService writes the unit file for cfg and reloads systemd.
 func CreateGenericService(cfg *ServiceConfig) error {
+	if cfg.HiddenDir != "" {
+		cfg = withLinkTargets(*cfg)
+		if !CanSeparate() {
+			cfg.HiddenDir = ""
+		}
+	}
 	content, err := RenderUnit(cfg)
 	if err != nil {
 		return err

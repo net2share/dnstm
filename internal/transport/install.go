@@ -11,6 +11,7 @@ import (
 
 	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/go-corelib/binman"
 )
 
@@ -137,11 +138,6 @@ func Redownload(binType binary.BinaryType, statusFn StatusFunc) (downloaded bool
 	if err := mgr.DownloadVersion(binType, binary.DefaultBinaries[binType].PinnedVersion); err != nil {
 		return false, fmt.Errorf("failed to download %s: %w", binType, err)
 	}
-	// The download keeps the mode of the file it replaces, which may be what
-	// is broken.
-	if err := os.Chmod(mgr.InstalledPath(binType), 0755); err != nil {
-		return false, err
-	}
 	statusFn(fmt.Sprintf("%s downloaded again", binType))
 	return true, nil
 }
@@ -173,9 +169,11 @@ var (
 // TellsResolversApart returns a function that reports whether the VayDNS that a
 // tunnel's unit runs at the moment gains from being asked from an address of its
 // own for each network of resolvers: v0.4.0 and older do not, and a few resolvers
-// get slower. It asks the running program for its version, as its file may be a
-// newer one already. That is not known while none runs, and one that does not say
-// its version counts as old.
+// get slower. It asks the program that the unit names for its version, each time
+// a new process runs: the process is closed to the DNS router (see binary.RunOnly),
+// and an update restarts the tunnels as soon as it has replaced their program.
+// That is not known while none runs, and one that does not say its version counts
+// as old.
 func TellsResolversApart(unit string) func() (yes, known bool) {
 	var asked string
 	var yes bool
@@ -186,12 +184,11 @@ func TellsResolversApart(unit string) func() (yes, known bool) {
 			pids, _ = os.ReadFile(filepath.Join(cgroups, "systemd", procs)) // cgroup v1
 		}
 		pid, _, _ := strings.Cut(string(pids), "\n")
-		program := filepath.Join("/proc", pid, "exe")
-		file, err := os.Readlink(program)
-		if err != nil {
+		program := service.Program(unit)
+		if pid == "" || program == "" {
 			return false, false
 		}
-		if file += " " + pid; file != asked {
+		if pid != asked {
 			ctx, cancel := context.WithTimeout(context.Background(), versionTimeout)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, program, "-v")
@@ -199,7 +196,7 @@ func TellsResolversApart(unit string) func() (yes, known bool) {
 			out, err := cmd.Output()
 			yes = err == nil && binman.CompareVersions(strings.TrimSpace(string(out)), "v0.4.1") >= 0
 			if cmd.ProcessState != nil && ctx.Err() == nil { // else ask again at the next check
-				asked = file
+				asked = pid
 			}
 		}
 		return yes, true
