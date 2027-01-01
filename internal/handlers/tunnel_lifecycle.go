@@ -243,6 +243,9 @@ func followAddress(ctx *actions.Context, cfg *config.Config) {
 // its unit. A tunnel that needs the SOCKS proxy does not start without it:
 // checkTunnels says so, and stops systemd's retries.
 func startTunnel(cfg *config.Config, tunnel *router.Tunnel) error {
+	if err := router.RestoreUnit(cfg, tunnel.Tag); err != nil {
+		return err
+	}
 	start := tunnel.Start
 	if tunnel.IsRunning() {
 		start = tunnel.Restart

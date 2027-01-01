@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/netip"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/network"
 	"github.com/net2share/dnstm/internal/notice"
+	"github.com/net2share/dnstm/internal/reversesvc"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/transport"
 )
@@ -52,6 +54,68 @@ func FollowAddress(cfg *config.Config) error {
 		notice.Warnf("the address %s is no longer on this server; tunnel '%s' now uses %s", old, tag, now)
 	}
 	return nil
+}
+
+// RestoreUnit creates the tunnel's unit if it is missing, as after a 'config
+// load' that failed halfway, and the one of its reverse service. One that
+// exists is left as it is, also if the admin has masked it or keeps it elsewhere.
+func RestoreUnit(cfg *config.Config, tag string) error {
+	name := GetServiceName(tag)
+	t := cfg.GetTunnelByTag(tag)
+	restored, address := false, ""
+	if UnitMissing(name) {
+		mode := ServiceModeMulti
+		if cfg.IsSingleMode() && cfg.Route.Active == tag {
+			mode = ServiceModeSingle
+			// As in FollowAddress: it would stay on the address of a bridge.
+			if onlyOtherAddress() {
+				return fmt.Errorf("its service is missing, and this server has no address that is public or on the default route. To create it anyway, run 'dnstm router switch -t %s'", tag)
+			}
+		}
+		r, err := New(cfg)
+		if err != nil {
+			return err
+		}
+		unit, err := r.prepareUnit(tag, mode)
+		if err == nil {
+			err = unit.plan.UpdateService(name)
+		}
+		if err != nil {
+			return fmt.Errorf("its service is missing, and cannot be created: %w", err)
+		}
+		restored = true
+		if addr, ok := boundAddress(tag); ok && mode == ServiceModeSingle {
+			address = ", and listens on " + addr.String()
+		}
+	}
+	if t != nil && cfg.IsReverse(t) && UnitMissing(reversesvc.ServiceName(tag)) {
+		if err := reversesvc.CreateService(tag, name); err != nil {
+			return fmt.Errorf("its service is missing, and cannot be created: %w", err)
+		}
+		restored = true
+	}
+	if restored {
+		notice.Warnf("the service of tunnel '%s' was missing; it was created again%s", tag, address)
+	}
+	return nil
+}
+
+// onlyOtherAddress reports whether the server has an address, but none that is
+// public or on the default route. It is replaced in tests.
+var onlyOtherAddress = func() bool {
+	_, err := network.GetExternalIP()
+	return err == nil && !network.ExternalIPIsUplink()
+}
+
+// UnitMissing reports whether systemd has no unit of this name, or only one
+// whose file was deleted.
+func UnitMissing(name string) bool {
+	path := service.GetServicePath(name)
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	loaded, err := service.Property(name, "FragmentPath")
+	return err == nil && (loaded == "" || loaded == path)
 }
 
 // ListensOutside reports whether the tunnel's service listens on an address that

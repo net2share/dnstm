@@ -47,11 +47,15 @@ func (t *Tunnel) Start() error {
 
 // Stop stops and disables the tunnel service.
 func (t *Tunnel) Stop() error {
-	if !service.IsServiceInstalled(t.ServiceName) {
+	// One whose unit file was deleted may still run.
+	if !service.IsServiceInstalled(t.ServiceName) && !t.IsRunning() {
 		return nil
 	}
 	if err := service.StopService(t.ServiceName); err != nil {
 		return err
+	}
+	if UnitMissing(t.ServiceName) {
+		return nil
 	}
 	if err := service.DisableService(t.ServiceName); err != nil {
 		notice.Warnf("failed to disable service %s: %v", t.ServiceName, err)

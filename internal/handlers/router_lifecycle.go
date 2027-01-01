@@ -3,8 +3,10 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/net2share/dnstm/internal/actions"
+	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/router"
 )
 
@@ -51,7 +53,12 @@ func HandleRouterStart(ctx *actions.Context) error {
 	names, proxyErr := startNeededProxy(ctx, cfg, servicesToRun(cfg))
 	// Restart keeps going past individual failures, so whatever can run
 	// does; then report everything that is not running.
-	err = errors.Join(proxyErr, r.Restart(), checkTunnels(cfg, names))
+	err = r.Restart()
+	// It says why a service could not be created, so that one is not checked.
+	names = slices.DeleteFunc(names, func(name string) bool {
+		return name != proxy.ServiceName && router.UnitMissing(name)
+	})
+	err = errors.Join(proxyErr, err, checkTunnels(cfg, names))
 	release()
 	if err != nil {
 		return failProgress(ctx, fmt.Errorf("failed to start: %w", err))

@@ -193,7 +193,7 @@ func (r *Router) SwitchActiveTunnel(tag string) error {
 		return notApplied(fmt.Errorf("tunnel '%s' does not exist", tag))
 	}
 	current := r.config.Route.Active
-	if current == tag && newTunnel.IsActive() {
+	if current == tag && newTunnel.IsActive() && !UnitMissing(newTunnel.ServiceName) {
 		return nil
 	}
 
