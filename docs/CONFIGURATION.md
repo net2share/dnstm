@@ -280,7 +280,7 @@ The domain can have at most 101 characters: with a longer one, `dnstt-client` do
 
 ### VayDNS
 
-Our own fork of DNSTT, suggested for new tunnels. It uses Curve25519 keys.
+Our own DNS tunnel, suggested for new tunnels. It uses Curve25519 keys.
 
 ```json
 {

@@ -10,7 +10,7 @@ dnstm manages DNS tunnel services on Linux servers. It supports three transport 
 | ------------ | ---------------------------------------------------------- |
 | `slipstream` | DNS tunnel with TLS encryption                             |
 | `dnstt`      | Classic DNS tunnel with Curve25519 encryption              |
-| `vaydns`     | Our own fork of DNSTT, suggested for new tunnels           |
+| `vaydns`     | Our own DNS tunnel, suggested for new tunnels              |
 
 Transports forward traffic to backends:
 
