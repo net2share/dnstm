@@ -67,12 +67,21 @@ func TestCheckUsableFallback(t *testing.T) {
 // domain returns one of n characters.
 func domain(n int) string { return strings.Repeat("abcdefghi.", 30)[:n-1] + "x" }
 
-// The limit is where dnstt-client v1.20260501.0 stops working.
-func TestCheckDNSTTDomain(t *testing.T) {
-	for d, ok := range map[string]bool{domain(101): true, domain(101) + ".": true, domain(102): false} {
-		tun := TunnelConfig{Tag: "t", Transport: TransportDNSTT, Domain: d}
-		if err := tun.CheckDNSTTDomain(); (err == nil) != ok {
-			t.Errorf("%d characters: %v", len(d), err)
+// The limits are where dnstt-client v1.20260501.0 and slipstream-client
+// v2026.12.24.1 stop working.
+func TestCheckClientDomain(t *testing.T) {
+	for _, tt := range []struct {
+		transport TransportType
+		domain    string
+		ok        bool
+	}{
+		{TransportDNSTT, domain(101), true}, {TransportDNSTT, domain(101) + ".", true}, {TransportDNSTT, domain(102), false},
+		{TransportSlipstream, domain(33), true}, {TransportSlipstream, domain(33) + ".", true}, {TransportSlipstream, domain(34), false},
+		{TransportVayDNS, domain(102), true},
+	} {
+		tun := TunnelConfig{Tag: "t", Transport: tt.transport, Domain: tt.domain}
+		if err := tun.CheckClientDomain(); (err == nil) != tt.ok {
+			t.Errorf("%s with %d characters: %v", tt.transport, len(tt.domain), err)
 		}
 	}
 	// A server that has such a tunnel already can still be changed, and its

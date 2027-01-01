@@ -194,20 +194,28 @@ func TestMenuModeSwitchCancelsAdd(t *testing.T) {
 	}
 }
 
-// Only few clients can use such a tunnel, so the command warns.
-func TestAddWarnsOfLongDNSTTDomain(t *testing.T) {
-	for length, want := range map[int]string{101: "", 102: "too long for dnstt-client"} {
+// Few or no clients can use such a tunnel, so the command warns.
+func TestAddWarnsOfLongDomain(t *testing.T) {
+	for _, tt := range []struct {
+		transport config.TransportType
+		domain    string
+		want      string
+	}{
+		{config.TransportDNSTT, strings.Repeat("a", 49) + "." + strings.Repeat("a", 47) + ".com", ""},
+		{config.TransportDNSTT, strings.Repeat("a", 50) + "." + strings.Repeat("a", 47) + ".com", "too long for dnstt-client"},
+		{config.TransportSlipstream, strings.Repeat("a", 29) + ".com", ""},
+		{config.TransportSlipstream, strings.Repeat("a", 30) + ".com", "too long for slipstream-client"},
+	} {
 		cfg := menuConfig()
 		cfg.Route.Mode = "single"
 		uitest.Answer(t, cancel("Switch to multi mode?"))
 		out := &warnings{}
-		tunnel := &config.TunnelConfig{Tag: "new", Transport: config.TransportDNSTT, Backend: "socks", Port: 5400, DNSTT: &config.DNSTTConfig{},
-			Domain: strings.Repeat("a", length-52) + "." + strings.Repeat("a", 47) + ".com"}
+		tunnel := &config.TunnelConfig{Tag: "new", Transport: tt.transport, Backend: "socks", Port: 5400, DNSTT: &config.DNSTTConfig{}, Domain: tt.domain}
 		if err := createTunnel(&actions.Context{IsInteractive: true, Output: out}, tunnel, cfg); err != nil {
 			t.Error(err)
 		}
-		if out.text == "" != (want == "") || !strings.Contains(out.text, want) {
-			t.Errorf("%d characters: warned %q", len(tunnel.Domain), out.text)
+		if out.text == "" != (tt.want == "") || !strings.Contains(out.text, tt.want) {
+			t.Errorf("%s with %d characters: warned %q", tt.transport, len(tt.domain), out.text)
 		}
 	}
 }
@@ -272,6 +280,19 @@ func TestMenuRefusesLongDNSTTDomains(t *testing.T) {
 	longest := label + strings.Repeat("a", 47) + ".com" // 101 characters
 	uitest.Answer(t, choose("Transport Type", "DNSTT"), choose("Backend", "socks"), enter("Tunnel Tag", "new"),
 		enter("Domain", "a"+longest), enter("Domain", longest).Shows("too long for dnstt-client", "at most 101 characters"), accept("MTU"))
+	got, err := askTunnel(&actions.Context{Values: map[string]any{}}, menuConfig())
+	if err != nil || got == nil || got.Domain != longest {
+		t.Errorf("got %+v, %v", got, err)
+	}
+}
+
+func TestMenuRefusesLongSlipstreamDomains(t *testing.T) {
+	if err := transport.Available(config.TransportSlipstream); err != nil {
+		t.Skip(err)
+	}
+	longest := strings.Repeat("a", 29) + ".com"
+	uitest.Answer(t, choose("Transport Type", "Slipstream"), choose("Backend", "socks"), enter("Tunnel Tag", "new"),
+		enter("Domain", "a"+longest).Shows("at most 33 characters"), enter("Domain", longest).Shows("too long for slipstream-client"))
 	got, err := askTunnel(&actions.Context{Values: map[string]any{}}, menuConfig())
 	if err != nil || got == nil || got.Domain != longest {
 		t.Errorf("got %+v, %v", got, err)

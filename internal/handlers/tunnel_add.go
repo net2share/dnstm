@@ -504,7 +504,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	if err := cfg.CheckTunnelUsable(tunnelCfg); err != nil {
 		return fmt.Errorf("invalid tunnel: %w", err)
 	}
-	if err := tunnelCfg.CheckDNSTTDomain(); err != nil { // the menu has refused it
+	if err := tunnelCfg.CheckClientDomain(); err != nil { // the menu has refused it
 		ctx.Output.Warning(err.Error())
 	}
 	for _, d := range tunnelCfg.VayDNS.Deprecated() {
@@ -831,11 +831,14 @@ func promptUntilValid(title, description, def string, check func(string) error) 
 }
 
 // aboutDomain says which domain a tunnel needs. Only the names of VayDNS can be
-// made shorter.
+// made shorter, and only Slipstream needs a domain that is shorter than many are.
 func aboutDomain(transport config.TransportType) string {
 	about := "The one whose NS record points to this server, such as t1.example.com"
-	if transport == config.TransportVayDNS {
+	switch transport {
+	case config.TransportVayDNS:
 		about += ". With at most 14 characters, it can also work in networks that let only short names through"
+	case config.TransportSlipstream:
+		about += ". It can have at most 33 characters"
 	}
 	return about
 }
@@ -844,7 +847,7 @@ func aboutDomain(transport config.TransportType) string {
 // settings.
 func usableDomain(transport config.TransportType, domain string, v config.VayDNSConfig) error {
 	t := config.TunnelConfig{Transport: transport, Domain: domain, VayDNS: &v}
-	return errors.Join(t.CheckDNSTTDomain(), t.CheckUsable())
+	return errors.Join(t.CheckClientDomain(), t.CheckUsable())
 }
 
 // vaydnsAdvanced holds the VayDNS settings the menu asks for only on

@@ -93,12 +93,17 @@ func (t *TunnelConfig) CheckUsable() error {
 // wants room for 80 bytes of data in a DNS name.
 const maxDomainDNSTT = 101
 
-// CheckDNSTTDomain refuses a domain with which dnstt-client does not start. It
-// is not in CheckUsable, as vaydns-client can use such a tunnel, with
-// -dnstt-compat and a longer -max-qname-len.
-func (t *TunnelConfig) CheckDNSTTDomain() error {
-	if t.Transport == TransportDNSTT && len(strings.TrimSuffix(t.Domain, ".")) > maxDomainDNSTT {
-		return fmt.Errorf("the domain %s is too long for dnstt-client: it can have at most %d characters", t.Domain, maxDomainDNSTT)
+// maxDomainSlipstream is the longest domain with which slipstream-client gets
+// any data through. With a longer one it starts, and connections stand still.
+const maxDomainSlipstream = 33
+
+// CheckClientDomain refuses a domain that is too long for the client of the
+// transport. It is not in CheckUsable, as vaydns-client can use such a DNSTT
+// tunnel, with -dnstt-compat and a longer -max-qname-len.
+func (t *TunnelConfig) CheckClientDomain() error {
+	most := map[TransportType]int{TransportDNSTT: maxDomainDNSTT, TransportSlipstream: maxDomainSlipstream}[t.Transport]
+	if most > 0 && len(strings.TrimSuffix(t.Domain, ".")) > most {
+		return fmt.Errorf("the domain %s is too long for %s-client: it can have at most %d characters", t.Domain, t.Transport, most)
 	}
 	return nil
 }
