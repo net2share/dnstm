@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"slices"
 	"sync"
@@ -178,13 +179,19 @@ func (p *Pool) welcome(c net.Conn) {
 		c.Close()
 		return
 	}
+	number := binary.BigEndian.Uint64(hello[2+SecretSize:])
+	var old []*pooled
+	if kind == helloFirst {
+		// Before the answer: with that, the server opens new ones.
+		old = p.streamsOf(number)
+	}
 	if _, err := c.Write([]byte{version}); err != nil {
 		c.Close()
 		return
 	}
 	c.SetDeadline(time.Time{})
 
-	s := p.add(c, binary.BigEndian.Uint64(hello[2+SecretSize:]), kind == helloFirst)
+	s := p.add(c, number, old)
 	if s == nil {
 		c.Close()
 		return
@@ -215,9 +222,21 @@ func (p *Pool) welcome(c net.Conn) {
 	close(s.reply)
 }
 
-// add keeps a new stream for a use. It returns nil if the server has ended
-// while the stream was on its way, or if there are too many.
-func (p *Pool) add(c net.Conn, number uint64, first bool) *pooled {
+func (p *Pool) streamsOf(number uint64) []*pooled {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, srv := range p.servers {
+		if srv.number == number {
+			return slices.Collect(maps.Keys(srv.streams))
+		}
+	}
+	return nil
+}
+
+// add keeps a new stream for a use, and closes the old ones of its server. It
+// returns nil if the server has ended while the stream was on its way, or if
+// there are too many.
+func (p *Pool) add(c net.Conn, number uint64, old []*pooled) *pooled {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if number == p.left {
@@ -227,11 +246,8 @@ func (p *Pool) add(c net.Conn, number uint64, first bool) *pooled {
 	if i := slices.IndexFunc(p.servers, func(s *server) bool { return s.number == number }); i >= 0 {
 		srv = p.servers[i]
 	}
-	if first && srv != nil {
-		// The tunnel server may notice much later that they are dead.
-		for old := range srv.streams {
-			old.Close()
-		}
+	for _, s := range old {
+		s.Close() // the tunnel server may notice much later that it is dead
 	}
 	isNew := srv == nil
 	if isNew && len(p.servers) >= maxServers {
