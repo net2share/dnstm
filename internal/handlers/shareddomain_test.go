@@ -152,7 +152,7 @@ func TestMenuAdvisesAnotherDomain(t *testing.T) {
 		"anyway":         {[]uitest.Step{choose(advice, "Use this one anyway")}, "n.example.net"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			rest := []uitest.Step{accept("MTU"), accept("Idle Timeout"), accept("Keepalive Interval"), accept("Queue Size"), accept("DNS Record Type"), accept("Advanced options?")}
+			rest := []uitest.Step{accept("MTU"), accept("Idle Timeout"), accept("Keepalive Interval"), accept("DNS Record Type"), accept("Advanced options?")}
 			uitest.Answer(t, slices.Concat(first, tt.steps, rest)...)
 			got, err := askTunnel(&actions.Context{Values: map[string]any{}}, menuConfig())
 			if err != nil || got == nil || got.Domain != tt.want {

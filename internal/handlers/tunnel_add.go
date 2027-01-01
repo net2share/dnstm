@@ -151,7 +151,6 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 		mtu, _ = strconv.Atoi(mtuStr)
 	}
 
-	var vaydnsQueueSize int
 	var vaydnsIdleTimeout, vaydnsKeepAlive, vaydnsRecordType string
 	var vaydnsAdv vaydnsAdvanced
 	if config.TransportType(transportType) == config.TransportVayDNS {
@@ -175,13 +174,6 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 		if err != nil || !ok {
 			return nil, err
 		}
-
-		// queue-size
-		qsStr, ok, err := promptUntilValid("Queue Size", "Packet queue size for transport (32-65535). Below 256, fast downloads get much slower", "512", intBetween("Queue size", 32, 65535))
-		if err != nil || !ok {
-			return nil, err
-		}
-		vaydnsQueueSize, _ = strconv.Atoi(qsStr)
 
 		// record-type
 		rtOptions := []tui.MenuOption{
@@ -218,7 +210,7 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 			mtu, _ = strconv.Atoi(mtuStr)
 		}
 
-		vaydnsAdv, ok, err = promptVayDNSAdvanced(vaydnsQueueSize)
+		vaydnsAdv, ok, err = promptVayDNSAdvanced()
 		if err != nil || !ok {
 			return nil, err
 		}
@@ -238,15 +230,12 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 	}
 	if tunnelCfg.Transport == config.TransportVayDNS {
 		tunnelCfg.VayDNS = &config.VayDNSConfig{
-			MTU:           mtu,
-			IdleTimeout:   vaydnsIdleTimeout,
-			KeepAlive:     vaydnsKeepAlive,
-			QueueSize:     vaydnsQueueSize,
-			RecordType:    vaydnsRecordType,
-			Fallback:      vaydnsAdv.fallback,
-			KCPWindowSize: vaydnsAdv.kcpWindowSize,
-			QueueOverflow: vaydnsAdv.queueOverflow,
-			LogLevel:      vaydnsAdv.logLevel,
+			MTU:         mtu,
+			IdleTimeout: vaydnsIdleTimeout,
+			KeepAlive:   vaydnsKeepAlive,
+			RecordType:  vaydnsRecordType,
+			Fallback:    vaydnsAdv.fallback,
+			LogLevel:    vaydnsAdv.logLevel,
 		}
 	}
 
@@ -726,7 +715,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 			rt = "txt"
 		}
 		ctx.Output.Status(fmt.Sprintf("Record Type: %s", rt))
-		if w := v.SmallWindow(); w != "" {
+		if w := v.QueueAdvice(); w != "" {
 			ctx.Output.Println()
 			ctx.Output.Warning(w)
 		}
@@ -859,21 +848,19 @@ func usableDomain(transport config.TransportType, domain string, v config.VayDNS
 }
 
 // vaydnsAdvanced holds the VayDNS settings the menu asks for only on
-// request. Empty or zero means vaydns-server's default.
+// request. Empty means vaydns-server's default.
 type vaydnsAdvanced struct {
-	fallback      string
-	kcpWindowSize int
-	queueOverflow string
-	logLevel      string
+	fallback string
+	logLevel string
 }
 
 // promptVayDNSAdvanced asks whether to set VayDNS's advanced options, the
 // ones most servers leave at their defaults, and if so asks for each. ok is
 // false if the user cancelled.
-func promptVayDNSAdvanced(queueSize int) (adv vaydnsAdvanced, ok bool, err error) {
+func promptVayDNSAdvanced() (adv vaydnsAdvanced, ok bool, err error) {
 	yes, ok, err := ui.ConfirmOrCancel(tui.ConfirmConfig{
 		Title:       "Advanced options?",
-		Description: "Fallback address, KCP window size, queue overflow mode and log level. The defaults suit most servers.",
+		Description: "Fallback address and log level. The defaults suit most servers.",
 	})
 	if err != nil || !ok || !yes {
 		return adv, ok, err
@@ -892,36 +879,7 @@ func promptVayDNSAdvanced(queueSize int) (adv vaydnsAdvanced, ok bool, err error
 	}
 	adv.fallback = strings.TrimSpace(adv.fallback)
 
-	window, ok, err := promptUntilValid("KCP Window Size",
-		fmt.Sprintf("Send and receive window in packets (1-%d); leave empty for half the queue size. Below 128, fast downloads get much slower", queueSize), "",
-		func(v string) error {
-			if v == "" {
-				return nil
-			}
-			return intBetween("KCP window size", 1, queueSize)(v)
-		})
-	if err != nil || !ok {
-		return adv, false, err
-	}
-	if window != "" {
-		adv.kcpWindowSize, _ = strconv.Atoi(window)
-	}
-
-	// The first option of each is vaydns-server's default, saved as empty.
-	overflow, err := ui.RunMenu(tui.MenuConfig{
-		Title: "Queue Overflow",
-		Options: []tui.MenuOption{
-			{Label: "Drop packets when the queue is full (default)", Value: "default"},
-			{Label: "Block senders until there is room", Value: "block"},
-		},
-	})
-	if err != nil || overflow == "" {
-		return adv, false, err
-	}
-	if overflow != "default" {
-		adv.queueOverflow = overflow
-	}
-
+	// The first option is vaydns-server's default, saved as empty.
 	level, err := ui.RunMenu(tui.MenuConfig{
 		Title: "Log Level",
 		Options: []tui.MenuOption{

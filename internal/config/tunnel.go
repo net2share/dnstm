@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"path/filepath"
+	"strings"
 )
 
 // TransportType defines the type of transport.
@@ -134,7 +135,7 @@ func (v *VayDNSConfig) Deprecated() []string {
 	case 4: // set by v0.8.1 and v0.8.2 for every new tunnel
 		out = append(out, "The client ID size (clientid_size) is deprecated. With vaydns-server v0.3.0 or later, you can remove it: the clients keep working, and those with 2 bytes can connect too.")
 	default:
-		out = append(out, "The client ID size (clientid_size) is deprecated, and VayDNS 0.5 will ignore it. Keep it as long as clients set it.")
+		out = append(out, "The client ID size (clientid_size) is deprecated and goes away with VayDNS 0.5. Keep it as long as clients set it.")
 	}
 	return out
 }
@@ -143,24 +144,32 @@ func (v *VayDNSConfig) Deprecated() []string {
 // and later keep fast downloads fast.
 const minGoodKCPWindow = 128
 
-// SmallWindow returns a warning if the KCP window is so small that it slows
-// downloads down, or "". VayDNS v0.4.0 recommended 64 packets.
-func (v *VayDNSConfig) SmallWindow() string {
+// QueueAdvice tells to remove the settings of the queue that are not the
+// default, or returns "". They go away with VayDNS 0.5, and a small window slows
+// downloads down already: VayDNS v0.4.0 recommended 64 packets.
+func (v *VayDNSConfig) QueueAdvice() string {
 	if v == nil {
 		return ""
 	}
-	fromQueue := cmp.Or(v.QueueSize, DefaultVayDNSQueueSize) / 2 // vaydns-server's default
-	window := cmp.Or(v.KCPWindowSize, fromQueue)
-	if window >= minGoodKCPWindow {
+	var set []string
+	queue := cmp.Or(v.QueueSize, DefaultVayDNSQueueSize)
+	if queue != DefaultVayDNSQueueSize { // dnstm itself writes the default
+		set = append(set, "queue_size")
+	}
+	if v.KCPWindowSize != 0 {
+		set = append(set, "kcp_window_size")
+	}
+	if v.QueueOverflow != "" && v.QueueOverflow != "drop" {
+		set = append(set, "queue_overflow")
+	}
+	if len(set) == 0 {
 		return ""
 	}
-	settings := "kcp_window_size"
-	if v.KCPWindowSize == 0 {
-		settings = "queue_size"
-	} else if fromQueue < minGoodKCPWindow {
-		settings = "queue_size and kcp_window_size"
+	remove := fmt.Sprintf("Remove %s from the config (config export, config load)", strings.Join(set, " and "))
+	if window := cmp.Or(v.KCPWindowSize, queue/2); window < minGoodKCPWindow { // half the queue is vaydns-server's default
+		return fmt.Sprintf("The KCP window of %d packets makes fast downloads much slower with vaydns-server v0.4.1 or later. %s", window, remove)
 	}
-	return fmt.Sprintf("The KCP window of %d packets makes fast downloads much slower with vaydns-server v0.4.1 or later. Remove %s from the config (config export, config load)", window, settings)
+	return fmt.Sprintf("The settings of the packet queue are deprecated and go away with VayDNS 0.5. %s: the defaults are best", remove)
 }
 
 // IsEnabled returns true if the tunnel is enabled.

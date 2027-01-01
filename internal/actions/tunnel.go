@@ -368,7 +368,7 @@ func init() {
 				Name:        "clientid-size",
 				Label:       "VayDNS client ID size (bytes)",
 				Type:        InputTypeNumber,
-				Description: "VayDNS: deprecated, VayDNS 0.5 will ignore it: client ID size in bytes that every client must use (default: 2 or 4, as the client likes; the same with 2). Cannot be used with --dnstt-compat",
+				Description: "VayDNS: deprecated, goes away with VayDNS 0.5: client ID size in bytes that every client must use (default: 2 or 4, as the client likes; the same with 2). Cannot be used with --dnstt-compat",
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.IsInteractive && config.TransportType(ctx.GetString("transport")) == config.TransportVayDNS
 				},
@@ -404,7 +404,7 @@ func init() {
 				Name:        "queue-size",
 				Label:       "VayDNS queue size",
 				Type:        InputTypeNumber,
-				Description: "VayDNS: packet queue size (default 512). Must be at least 32; below 256, fast downloads get much slower; above 131071, set --kcp-window-size too",
+				Description: "VayDNS: deprecated, goes away with VayDNS 0.5, leave it out: packet queue size (default 512). Must be at least 32; below 256, fast downloads get much slower; above 131071, set --kcp-window-size too",
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.IsInteractive && config.TransportType(ctx.GetString("transport")) == config.TransportVayDNS
 				},
@@ -413,7 +413,7 @@ func init() {
 				Name:        "kcp-window-size",
 				Label:       "VayDNS KCP window size",
 				Type:        InputTypeNumber,
-				Description: "VayDNS: KCP send/receive window in packets (default: queue-size/2). Must be <= queue-size and at most 65535. Below 128, fast downloads get much slower",
+				Description: "VayDNS: deprecated, goes away with VayDNS 0.5, leave it out: KCP send/receive window in packets (default: queue-size/2). Must be <= queue-size and at most 65535. Below 128, fast downloads get much slower",
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.IsInteractive && config.TransportType(ctx.GetString("transport")) == config.TransportVayDNS
 				},
@@ -422,7 +422,7 @@ func init() {
 				Name:        "queue-overflow",
 				Label:       "VayDNS queue overflow mode (drop, block)",
 				Type:        InputTypeText,
-				Description: "VayDNS: queue overflow mode (drop, block). Default: drop",
+				Description: "VayDNS: deprecated, goes away with VayDNS 0.5, leave it out: queue overflow mode (drop, block). Default: drop",
 				ShowIf: func(ctx *Context) bool {
 					return !ctx.IsInteractive && config.TransportType(ctx.GetString("transport")) == config.TransportVayDNS
 				},

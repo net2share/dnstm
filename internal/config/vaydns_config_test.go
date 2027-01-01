@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -90,25 +91,28 @@ func TestVayDNSConfigDeprecated(t *testing.T) {
 	}
 }
 
-// A small window can come from its own setting or from the queue. The settings
-// to remove are named: without them, the window is the default again.
-func TestVayDNSConfigSmallWindow(t *testing.T) {
+// Settings of the queue are named if they are not the default, which older
+// versions of dnstm saved. A small window can come from its own setting or from
+// the queue.
+func TestVayDNSConfigQueueAdvice(t *testing.T) {
+	const gone, slow = "deprecated.* Remove %s from .*best$", "^The KCP window of %d packets .* Remove %s from"
 	for name, tt := range map[string]struct {
 		v    *VayDNSConfig
 		want string
 	}{
 		"nil":                      {nil, ""},
-		"default":                  {&VayDNSConfig{}, ""},
-		"default queue":            {&VayDNSConfig{QueueSize: 512}, ""},
-		"128":                      {&VayDNSConfig{QueueSize: 512, KCPWindowSize: 128}, ""},
-		"127":                      {&VayDNSConfig{QueueSize: 512, KCPWindowSize: 127}, "127 packets makes.* Remove kcp_window_size from"},
-		"64":                       {&VayDNSConfig{KCPWindowSize: 64}, "64 packets makes.* Remove kcp_window_size from"},
-		"queue 256":                {&VayDNSConfig{QueueSize: 256}, ""},
-		"queue 100":                {&VayDNSConfig{QueueSize: 100}, "50 packets makes.* Remove queue_size from"},
-		"small queue, good window": {&VayDNSConfig{QueueSize: 200, KCPWindowSize: 200}, ""},
-		"both small":               {&VayDNSConfig{QueueSize: 100, KCPWindowSize: 64}, "64 packets makes.* Remove queue_size and kcp_window_size from"},
+		"none":                     {&VayDNSConfig{}, ""},
+		"defaults":                 {&VayDNSConfig{QueueSize: 512, QueueOverflow: "drop"}, ""},
+		"large queue":              {&VayDNSConfig{QueueSize: 1024}, fmt.Sprintf(gone, "queue_size")},
+		"queue 256":                {&VayDNSConfig{QueueSize: 256}, fmt.Sprintf(gone, "queue_size")},
+		"block":                    {&VayDNSConfig{QueueOverflow: "block"}, fmt.Sprintf(gone, "queue_overflow")},
+		"128":                      {&VayDNSConfig{QueueSize: 512, KCPWindowSize: 128}, fmt.Sprintf(gone, "kcp_window_size")},
+		"small queue, good window": {&VayDNSConfig{QueueSize: 200, KCPWindowSize: 200}, fmt.Sprintf(gone, "queue_size and kcp_window_size")},
+		"127":                      {&VayDNSConfig{QueueSize: 512, KCPWindowSize: 127}, fmt.Sprintf(slow, 127, "kcp_window_size")},
+		"queue 100":                {&VayDNSConfig{QueueSize: 100}, fmt.Sprintf(slow, 50, "queue_size")},
+		"all":                      {&VayDNSConfig{QueueSize: 1024, KCPWindowSize: 64, QueueOverflow: "block"}, fmt.Sprintf(slow, 64, "queue_size and kcp_window_size and queue_overflow")},
 	} {
-		if got := tt.v.SmallWindow(); tt.want == "" && got != "" || !regexp.MustCompile(tt.want).MatchString(got) {
+		if got := tt.v.QueueAdvice(); tt.want == "" && got != "" || !regexp.MustCompile(tt.want).MatchString(got) {
 			t.Errorf("%s: %q", name, got)
 		}
 	}
