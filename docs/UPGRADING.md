@@ -4,6 +4,7 @@ How to update a server, and what else you have to do. It depends on the version 
 
 | You have | Read |
 | --- | --- |
+| v0.9.3 | [How to update](#how-to-update), nothing else |
 | v0.9.0, v0.9.1 or v0.9.2 | [From v0.9.x](#from-v09x) |
 | v0.8.0, v0.8.1 or v0.8.2 | [From v0.8.x](#from-v08x), and then [From v0.9.x](#from-v09x) |
 | v0.7.1 | [From v0.7.1](#from-v071) first: back up, and update twice |
@@ -19,6 +20,7 @@ Or choose Update in the menu.
 
 - DNSTM updates itself first, and then the tunnel programs. What has changed restarts, which disconnects clients for a moment. They come back by themselves.
 - Your settings, keys and links stay valid.
+- **If you use [SSH Tunnel Users](CLI.md#ssh-tunnel-users):** Unix socket, agent and X11 forwarding and `ssh -w` are off for tunnel users after the update, even if the server allows them for other users. If your tunnel users need one of them, add its setting at the end of `99-tunnel-password.conf` (users with a password) or `99-tunnel-key.conf` (users with a key) in `/etc/ssh/sshd_config.d`, and run `sudo sshtun-user configure --refresh`.
 - Do not use `--self` for an upgrade. It leaves the old tunnel programs in place, and the new DNSTM needs the new ones for some things.
 - It never installs a new major version, such as 1.0 from 0.x.
 
