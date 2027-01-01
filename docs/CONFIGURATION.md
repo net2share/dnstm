@@ -425,6 +425,7 @@ By default, DNSTM answers on one address, the **external address** of the server
 
 - **Several public addresses:** to use another one than the first, use multi mode, and set `listen.address`, for example to `203.0.113.7:53`. Single mode always uses the first one.
 - **The address has changed:** run `sudo dnstm router restart`.
+- **The address comes late,** as after a boot with a slow network: in multi mode, the DNS router may first listen on another address, such as that of Docker's bridge. It looks again every 5 seconds, and moves when the server has its own.
 - **No public address on the server,** as at cloud providers that translate addresses (NAT): DNSTM takes the first private one. The A record needs the public address that your provider shows. If a server also has an address from `100.64.0.0/10`, as with Tailscale, it takes the one of the network card with the default route.
 - **IPv6:** use multi mode, and set `listen.address` to `[::]:53`. Then the DNS router listens on all addresses, IPv4 too, and you can add an AAAA record next to the A record.
   - This fails while another program, such as systemd-resolved, has port 53 on any address. Then give one address, such as `[2001:db8::1]:53`. The server answers only there.

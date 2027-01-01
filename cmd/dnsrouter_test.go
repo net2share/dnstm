@@ -1,8 +1,10 @@
 package cmd
 
 import (
+	"context"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/dnsrouter"
@@ -31,5 +33,47 @@ func TestDNSRoutes(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// The router moves only from an address that is not the server's own, and only
+// once there is another one.
+func TestLaterAddress(t *testing.T) {
+	uplink, resolve, wait := isUplink, resolveListen, addressCheck
+	t.Cleanup(func() { isUplink, resolveListen, addressCheck = uplink, resolve, wait })
+	addressCheck = time.Millisecond
+	const bridge, own = "172.17.0.1:53", "203.0.113.7:53"
+	// steps are the addresses that the server has, one after the other.
+	type state struct {
+		addr   string
+		uplink bool
+	}
+	for name, tt := range map[string]struct {
+		configured, used string
+		steps            []state
+		want             string
+	}{
+		"own address from the start":  {"0.0.0.0:53", own, []state{{own, true}}, ""},
+		"comes late":                  {"0.0.0.0:53", bridge, []state{{bridge, false}, {bridge, false}, {own, true}}, own},
+		"comes before the first look": {"0.0.0.0:53", bridge, []state{{own, true}}, own},
+		"never comes":                 {"0.0.0.0:53", bridge, []state{{bridge, false}}, ""},
+		"another bridge":              {"0.0.0.0:53", bridge, []state{{bridge, false}, {"172.18.0.1:53", false}}, ""},
+		"only the route comes late":   {"0.0.0.0:53", own, []state{{own, false}, {own, true}}, ""},
+		"set by the admin":            {bridge, bridge, []state{{bridge, false}, {own, true}}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			step := 0
+			isUplink = func() bool {
+				now := tt.steps[min(step, len(tt.steps)-1)]
+				step++
+				return now.uplink
+			}
+			resolveListen = func(string) string { return tt.steps[min(step-1, len(tt.steps)-1)].addr }
+			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+			defer cancel()
+			if got := laterAddress(ctx, tt.configured, tt.used); got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
