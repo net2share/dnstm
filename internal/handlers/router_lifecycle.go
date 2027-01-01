@@ -8,6 +8,7 @@ import (
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/router"
+	"github.com/net2share/dnstm/internal/service"
 )
 
 func init() {
@@ -56,7 +57,7 @@ func HandleRouterStart(ctx *actions.Context) error {
 	err = r.Restart()
 	// It says why a service could not be created, so that one is not checked.
 	names = slices.DeleteFunc(names, func(name string) bool {
-		return name != proxy.ServiceName && router.UnitMissing(name)
+		return name != proxy.ServiceName && service.UnitMissing(name)
 	})
 	err = errors.Join(proxyErr, err, checkTunnels(cfg, names))
 	release()

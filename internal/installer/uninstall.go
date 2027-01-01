@@ -184,6 +184,7 @@ func removeTunnelUnits() error {
 	if err != nil {
 		return err
 	}
+	reverse = append(reverse, service.RunningWithoutUnit(reversesvc.ServicePrefix)...)
 	var errs []error
 	// These first: a tunnel would stop its own without waiting for it.
 	for _, name := range append(reverse, names...) {

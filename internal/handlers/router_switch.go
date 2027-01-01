@@ -50,7 +50,7 @@ func HandleRouterSwitch(ctx *actions.Context) error {
 
 	// Already active and running: nothing to do. If it is not running,
 	// switching to it again restarts it.
-	if name := router.GetServiceName(tunnelTag); cfg.Route.Active == tunnelTag && service.IsServiceActive(name) && !router.UnitMissing(name) {
+	if name := router.GetServiceName(tunnelTag); cfg.Route.Active == tunnelTag && service.IsServiceActive(name) && !service.UnitMissing(name) {
 		reportNoChange(ctx, fmt.Sprintf("'%s' is already the active tunnel", tunnelTag))
 		return nil
 	}

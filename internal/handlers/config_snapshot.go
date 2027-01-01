@@ -14,6 +14,9 @@ import (
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/dnsrouter"
 	"github.com/net2share/dnstm/internal/fsutil"
+	"github.com/net2share/dnstm/internal/notice"
+	"github.com/net2share/dnstm/internal/proxy"
+	"github.com/net2share/dnstm/internal/reversesvc"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/transport"
@@ -85,6 +88,39 @@ func managedUnits() ([]string, error) {
 	return names, nil
 }
 
+// createMissingUnits creates the units of services that still run although
+// their unit file was deleted. Without it, a snapshot could not start them again.
+func createMissingUnits() {
+	lost := service.RunningWithoutUnit(router.ServicePrefix)
+	if len(lost) == 0 {
+		return
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		cfg = &config.Config{}
+	}
+	for _, name := range lost {
+		tag, reverse := strings.CutPrefix(name, reversesvc.ServicePrefix)
+		if !reverse {
+			tag = strings.TrimPrefix(name, router.ServicePrefix)
+		}
+		var err error
+		switch {
+		case name == proxy.ServiceName:
+			err = proxy.CreateService()
+		case name == dnsrouter.ServiceName:
+			err = dnsrouter.NewService().CreateService()
+		case reverse && cfg.GetExitByTag(tag) != nil:
+			err = reversesvc.CreateService(tag, "")
+		case cfg.GetTunnelByTag(tag) != nil:
+			err = router.RestoreUnit(cfg, tag)
+		}
+		if err != nil {
+			notice.Warnf("%s: %v", name, err)
+		}
+	}
+}
+
 // readFileState reads a regular file, or a link itself. It never follows a
 // link, which may have replaced the file since it was listed.
 func readFileState(path string) (fileState, error) {
@@ -112,6 +148,7 @@ func readFileState(path string) (fileState, error) {
 }
 
 func takeSnapshot() (*systemSnapshot, error) {
+	createMissingUnits()
 	s := &systemSnapshot{
 		units:     make(map[string]unitState),
 		generated: make(map[string]fileState),

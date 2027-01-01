@@ -73,6 +73,34 @@ func InstalledServices(prefix string) ([]string, error) {
 	return names, nil
 }
 
+// RunningWithoutUnit returns the names of the services starting with prefix
+// that still run although their unit file was deleted.
+func RunningWithoutUnit(prefix string) (names []string) {
+	out, _ := syscmd.Command("systemctl", "list-units", "--plain", "--no-legend", "--full", "--state=active,activating,reloading", prefix+"*.service").Output()
+	for line := range strings.Lines(string(out)) {
+		for _, field := range strings.Fields(line) { // some versions put a dot before it
+			if name, ok := strings.CutSuffix(field, ".service"); ok {
+				if UnitMissing(name) {
+					names = append(names, name)
+				}
+				break
+			}
+		}
+	}
+	return names
+}
+
+// UnitMissing reports whether systemd has no unit of this name, or only one
+// whose file was deleted.
+func UnitMissing(name string) bool {
+	path := GetServicePath(name)
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	loaded, err := Property(name, "FragmentPath")
+	return err == nil && (loaded == "" || loaded == path)
+}
+
 // runSystemctl executes a systemctl command and returns a formatted error on failure.
 func runSystemctl(action, serviceName string) error {
 	cmd := syscmd.Command("systemctl", action, serviceName)

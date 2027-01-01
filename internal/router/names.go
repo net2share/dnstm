@@ -81,12 +81,14 @@ func NormalizeTag(tag string) string {
 const ServicePrefix = "dnstm-"
 
 // InstalledTunnelUnits returns the installed tunnel units: every dnstm unit
-// but the DNS router, the SOCKS proxy and the services of reverse tunnels.
+// but the DNS router, the SOCKS proxy and the services of reverse tunnels. Those
+// that still run although their file was deleted are among them.
 func InstalledTunnelUnits() ([]string, error) {
 	names, err := service.InstalledServices(ServicePrefix)
 	if err != nil {
 		return nil, err
 	}
+	names = append(names, service.RunningWithoutUnit(ServicePrefix)...)
 	return slices.DeleteFunc(names, func(n string) bool { return !isTunnelUnit(n) }), nil
 }
 

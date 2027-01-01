@@ -66,9 +66,10 @@ func TestBinariesOf(t *testing.T) {
 }
 
 // Uninstall leaves no unit of a tunnel, also of those that are not in the
-// config any more. The router and the proxy have their own steps.
+// config any more, and stops those that run although it was deleted. The router
+// and the proxy have their own steps.
 func TestRemoveTunnelUnits(t *testing.T) {
-	calls := testutil.FakeServer(t, []string{"dnstm-reverse@a", "dnstm-a"}, nil)
+	calls := testutil.FakeServer(t, []string{"dnstm-reverse@a", "dnstm-a", "dnstm-lost", "dnstm-reverse@lost"}, nil)
 	for _, name := range []string{"dnstm-a", "dnstm-reverse@a", "dnstm-reverse@old", "dnstm-dnsrouter", "dnstm-socks"} {
 		if err := os.WriteFile(service.GetServicePath(name), nil, 0600); err != nil {
 			t.Fatal(err)
@@ -83,5 +84,7 @@ func TestRemoveTunnelUnits(t *testing.T) {
 	}
 	if got := calls(); slices.Index(got, "stop dnstm-reverse@a") < 0 || slices.Index(got, "stop dnstm-reverse@a") > slices.Index(got, "stop dnstm-a") {
 		t.Errorf("%q", got)
+	} else if !slices.Contains(got, "stop dnstm-lost") || !slices.Contains(got, "stop dnstm-reverse@lost") {
+		t.Errorf("without a unit, still running: %q", got)
 	}
 }

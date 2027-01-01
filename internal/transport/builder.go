@@ -426,13 +426,21 @@ func (r *TunnelBuildResult) ReplaceService(serviceName string) error {
 // UpdateService is ReplaceService without removing the old unit first. If the
 // new one cannot be written, the old one stays, and stays enabled and running.
 func (r *TunnelBuildResult) UpdateService(serviceName string) error {
+	if err := r.WriteService(serviceName); err != nil {
+		return err
+	}
+	return stopIfRunning(serviceName)
+}
+
+// WriteService is UpdateService for a service that may go on running as it is.
+func (r *TunnelBuildResult) WriteService(serviceName string) error {
 	if err := r.apply(); err != nil {
 		return fmt.Errorf("failed to build service: %w", err)
 	}
 	if err := r.CreateService(serviceName); err != nil {
 		return fmt.Errorf("failed to create service: %w", err)
 	}
-	return stopIfRunning(serviceName)
+	return nil
 }
 
 func (r *TunnelBuildResult) applyStopped(serviceName string) error {
