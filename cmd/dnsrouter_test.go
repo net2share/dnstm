@@ -1,7 +1,7 @@
 package cmd
 
 import (
-	"slices"
+	"reflect"
 	"testing"
 
 	"github.com/net2share/dnstm/internal/config"
@@ -22,7 +22,14 @@ func TestDNSRoutes(t *testing.T) {
 		{Domain: "d.example.com", Backend: "127.0.0.1:5311"},
 		{Domain: "s.example.com", Backend: "127.0.0.1:5312"},
 	}
-	if got := dnsRoutes(cfg); !slices.Equal(got, want) {
+	got := dnsRoutes(cfg)
+	for i := range got {
+		if (got[i].TellsApart != nil) != got[i].TCP {
+			t.Errorf("%s: only VayDNS can tell resolvers apart", got[i].Domain)
+		}
+		got[i].TellsApart = nil
+	}
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }

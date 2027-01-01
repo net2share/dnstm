@@ -31,8 +31,9 @@ const (
 // parseName reads the name at offset, following compression pointers. It
 // returns the name and the offset just past it in the packet.
 func parseName(packet []byte, offset int) (string, int, error) {
-	var labels []string
-	end := -1 // offset after the name, once a pointer was followed
+	var buf [maxNameLength]byte
+	name := buf[:0] // in one piece: every query and answer comes through here
+	end := -1       // offset after the name, once a pointer was followed
 	length := 1
 	for pointers := 0; ; {
 		if offset >= len(packet) {
@@ -44,7 +45,7 @@ func parseName(packet []byte, offset int) (string, int, error) {
 			if end < 0 {
 				end = offset + 1
 			}
-			return strings.Join(labels, "."), end, nil
+			return string(name), end, nil
 		case n&0xC0 == 0xC0:
 			if offset+1 >= len(packet) {
 				return "", 0, ErrPacketTooShort
@@ -66,7 +67,10 @@ func parseName(packet []byte, offset int) (string, int, error) {
 			if offset+n > len(packet) {
 				return "", 0, ErrPacketTooShort
 			}
-			labels = append(labels, string(packet[offset:offset+n]))
+			if len(name) > 0 {
+				name = append(name, '.')
+			}
+			name = append(name, packet[offset:offset+n]...)
 			offset += n
 		}
 	}

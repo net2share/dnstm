@@ -130,16 +130,16 @@ func (r *Router) answerUDP(query []byte, own ownAnswer, client *net.UDPAddr) {
 	}
 }
 
-// refuseReturned refuses the queries that came back from a tunnel, as nothing
-// listens on its port. No tunnel has seen them, so one that runs is never
+// refuseReturned refuses the queries that came back from a tunnel to conn, as
+// nothing listens on its port. No tunnel has seen them, so one that runs is never
 // refused, also if it ignores a query.
-func (r *Router) refuseReturned(b *backend) {
+func (r *Router) refuseReturned(b *backend, conn *net.UDPConn) {
 	b.returnedMu.Lock()
 	defer b.returnedMu.Unlock()
 	if b.returned == nil {
 		b.returned = make([]byte, 1024) // at most 520 bytes of a query come back
 	}
-	forReturned(b.conn, b.returned, func(query []byte) {
+	forReturned(conn, b.returned, func(query []byte) {
 		if len(query) < dnsHeaderSize {
 			return
 		}

@@ -113,13 +113,19 @@ func TestTunnelDown(t *testing.T) {
 	for _, tt := range []struct {
 		name string
 		tcp  bool
-	}{{"UDP only", false}, {"TCP too", true}} {
+		own  bool // asked from an address of its own
+	}{{"UDP only", false, false}, {"TCP too", true, false}, {"VayDNS", true, true}} {
 		t.Run(tt.name, func(t *testing.T) {
 			b, other := startBackend(t, "x", false), startBackend(t, "other", false)
-			r := startRouter(t, []Route{
-				{Domain: "t.example.com", Backend: b.addr(), TCP: tt.tcp},
-				{Domain: "o.example.com", Backend: other.addr()},
-			})
+			route := Route{Domain: "t.example.com", Backend: b.addr(), TCP: tt.tcp}
+			if tt.own {
+				needSources(t)
+				route.TellsApart = always
+			}
+			r := startRouter(t, []Route{route, {Domain: "o.example.com", Backend: other.addr()}})
+			if tt.own {
+				r.backends[b.addr()].sources.work.Store(true)
+			}
 			udp, tcp := client(t, r), tcpClient(t, r)
 			ask(t, udp, 1, "a.t.example.com")
 			b.conn.Close()
