@@ -46,6 +46,12 @@ If something is wrong with the file, nothing changes. If a tunnel does not stay 
 | the `ssh` backend | `127.0.0.1:22`, also if your SSH server has another port |
 | the `socks` backend | the one that the server has, with its login. This is the only exception |
 
+### Another domain
+
+Set the [DNS records](../README.md#1-set-the-dns-records) of the new domain, and then change the `domain` of the tunnel in the file, as above. The key stays, but clients need the new domain, so [share](CLI.md#share-a-tunnel) the tunnel again.
+
+To use the old and the new domain at the same time, add a second tunnel in multi mode. If it should have the same key, [put a copy of the key](#your-own-key-or-certificate) into its folder first.
+
 ### Set up a server from a file
 
 On a new server, this is a quick way to get several tunnels. The file can be short. Install DNSTM first, and then load, for example, this one, with two VayDNS tunnels in multi mode:
@@ -123,8 +129,8 @@ This is the file after the installation and one `tunnel add`:
 | `route.mode` | `single` | `single`: only the active tunnel runs. `multi`: all enabled tunnels run. `sudo dnstm router mode` changes it without a file |
 | `route.active` | first enabled tunnel | The active tunnel in single mode. `sudo dnstm router switch` changes it without a file |
 | `route.default` | first enabled tunnel | In multi mode, lists mark this tunnel as the default. It has no other effect |
-| `listen.address` | `0.0.0.0:53` | Where the DNS router listens in multi mode, see [The address of the server](#the-address-of-the-server) |
-| `proxy.port` | none | The port of the built-in SOCKS proxy. Keep it the same as in the `socks` backend. If the file has no `socks` backend, DNSTM makes one with this port |
+| `listen.address` | `0.0.0.0:53` | Where the DNS router listens in multi mode. The default means the external address of the server, see [The address of the server](#the-address-of-the-server) |
+| `proxy.port` | the port of the `socks` backend | The port of the built-in SOCKS proxy. Keep both the same. If the file has no `socks` backend, the server keeps the one that it has, but with this port |
 
 ### Tags
 
@@ -165,9 +171,9 @@ All settings are optional, and the defaults suit most servers.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `mtu` | `1232` | The largest DNS answer in bytes, 512 to 1400. Try a smaller one if clients connect, but downloads stop, see [Payload sizes](https://github.com/net2share/vaydns/blob/main/docs/tuning.md#payload-sizes) of VayDNS |
+| `mtu` | `1232` | The largest DNS answer in bytes, 512 to 1400. Try a smaller one if clients connect, but downloads stop, see [Payload sizes](https://net2share.com/vaydns/tuning/#payload-sizes) of VayDNS |
 | `record_type` | `txt` | The DNS record type that links give to clients: `txt`, `cname`, `a`, `aaaa`, `mx`, `ns` or `srv`. With `a`, the server answers only this type, and `mtu` must be at least 730. With the others, each client can use its own type. With `cname`, `mx`, `ns` and `srv`, the domain can have at most 118 characters |
-| `idle_timeout` | `10s` | How long a session can be idle. Clients need the same value in `-idle-timeout` |
+| `idle_timeout` | `10s` | A session without any packet ends after some time, which depends on this value. Clients need the same value in `-idle-timeout` |
 | `keep_alive` | `2s` | How often an idle session sends a sign of life. It must be less than `idle_timeout`, and clients need the same value in `-keepalive`. With a [reverse backend](#reverse-backend), at least `500ms` |
 | `private_key` | `server.key` in the [folder of the tunnel](#files-on-disk) | The file with the private key. DNSTM makes it if it is missing at the default place. A file in another place must exist |
 | `log_level` | `info` | `debug`, `info`, `warning` or `error` |
@@ -182,7 +188,7 @@ All settings are optional, and the defaults suit most servers.
 
 `kcp_window_size` limits how many packets of a download can wait at the server in front of new data. **Keep the default,** which is 256.
 
-If you have set 64 or 128 because websites loaded slowly beside a download, remove it: it no longer helps if there are few queries per second. On a fast path, 64 halves the speed of downloads, and 128 makes them 9 to 16 % slower. See [Websites load slowly beside a download](https://github.com/net2share/vaydns/blob/main/docs/tuning.md#websites-load-slowly-beside-a-download) of VayDNS.
+If you have set 64 or 128 because websites loaded slowly beside a download, remove it: it no longer helps if there are few queries per second. On a fast path, 64 halves the speed of downloads, and 128 makes them 9 to 16 % slower. See [Websites load slowly beside a download](https://net2share.com/vaydns/tuning/#websites-load-slowly-beside-a-download) of VayDNS.
 
 `tunnel add`, `config load` and `config validate` warn about tunnels with a window below 128, and so does `dnstm update` when it installs a new `vaydns-server`. To change one, remove `kcp_window_size` from its `vaydns` part, and also a `queue_size` below 256, as in [Change a setting](#change-a-setting). Clients need no change.
 
@@ -197,7 +203,7 @@ These two still work, but `tunnel add`, `config load` and `config validate` warn
 
 **`clientid_size`** will be ignored by VayDNS 0.5.
 
-- **If it is 4,** as in tunnels that DNSTM v0.8.1 or v0.8.2 made, you can remove it. The clients keep working, and those with 2 bytes can connect too. This needs `vaydns-server` v0.3.0 or later, which `sudo dnstm update --force` installs. Keep the 4 if hundreds of people use the tunnel, some with a `vaydns-client` before v0.3.0, see [Servers with many users](https://github.com/net2share/vaydns/blob/main/docs/upgrading.md#servers-with-many-users) of VayDNS.
+- **If it is 4,** as in tunnels that DNSTM v0.8.1 or v0.8.2 made, you can remove it. The clients keep working, and those with 2 bytes can connect too. This needs `vaydns-server` v0.3.0 or later, which `sudo dnstm update --force` installs. Keep the 4 if hundreds of people use the tunnel, some with a `vaydns-client` before v0.3.0, see [Servers with many users](https://net2share.com/vaydns/upgrading/#servers-with-many-users) of VayDNS.
 - **Another size:** keep it as long as clients set it.
 
 The log of a tunnel can also call the option `-record-type` deprecated. You need not do anything about that.
@@ -286,7 +292,7 @@ The built-in proxy is part of DNSTM, and runs as the service `dnstm-socks`. The 
   ```
 
 - **Without a login** (no `socks` part, or `backend auth -t socks --disable`), everybody who can use a tunnel to the proxy gets to the internet through your server. With a Slipstream tunnel, knowing its domain is enough for that.
-- **Limits:** it carries only TCP. It refuses addresses on the server itself, in private networks and in other special ranges, such as the metadata service of a cloud. A connection without any data for 10 minutes is closed.
+- **Limits:** it carries only TCP. It refuses addresses on the server itself, in private networks and in other special ranges, such as the metadata service of a cloud. A connection without any data for 10 minutes is closed. At the same time, it takes one connection for each 256 KiB of the server's memory, but at least 512 and at most 8,192.
 
 ### SSH backend
 
@@ -497,6 +503,10 @@ Files can also stay in another place, such as `/etc/ssl/dnstm`. Then write their
 
 Only port 53 has to be reachable from the internet.
 
+- **Another program has port 53:** `sudo ss -lntup 'sport = :53'` shows which one. A resolver on `127.0.0.53`, such as systemd-resolved, can stay. A DNS server that listens on all addresses, such as BIND or dnsmasq, cannot: turn it off, or let it listen only on `127.0.0.1`. Then run `sudo dnstm router start`.
+- **Another port than 53:** resolvers always ask on port 53. Another port in `listen.address` helps only if something in front of the server forwards port 53 to it.
+- **A server behind a router of your own:** forward port 53 to it there, for UDP and TCP.
+
 ## Firewall rules
 
 DNSTM opens port 53 for UDP and TCP in ufw, firewalld or iptables. It does so when you install it, start the router or switch the mode. In these places, you also have to open port 53 yourself:
@@ -506,7 +516,7 @@ DNSTM opens port 53 for UDP and TCP in ufw, firewalld or iptables. It does so wh
 
 If you filter traffic on the loopback interface, let all of `127.0.0.0/8` reach the ports of VayDNS tunnels, over UDP and TCP.
 
-DNSTM adds only the rules below, no NAT rules, and it does not reload the firewall. If a rule already opens the port for everybody, it stays as it is. DNSTM warns about a `limit` rule of ufw, because it slows tunnels down. `dnstm uninstall` removes the rules that DNSTM has added, and prints the commands for others that open port 53.
+DNSTM adds only the rules below, no NAT rules, and it does not reload the firewall. If a rule already opens the port for everybody, it stays as it is. DNSTM warns about a `limit` rule of ufw, because it slows tunnels down. `dnstm uninstall` removes the rules that DNSTM has added, and prints the commands that remove others which open port 53.
 
 **ufw.** If ufw is installed but off, it gets these rules too, so that port 53 stays open when you turn it on:
 

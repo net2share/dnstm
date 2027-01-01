@@ -57,7 +57,7 @@ If you have missed one, the update names it if it was running. A stopped one fai
 **Good to know:**
 
 - **Deprecated settings:** `dnstt_compat` and `clientid_size` still work, but DNSTM warns about them. See [what to do](CONFIGURATION.md#deprecated-vaydns-settings).
-- **Record types:** if a network blocks a type, you can now choose another one on the client alone. Tunnels with `txt` answer all types at once. Those with `cname`, `aaaa`, `mx`, `ns` or `srv` do so after the next `config load`, `router switch` or change of the mode. Tunnels with `a` and those with `dnstt_compat` answer only their own type.
+- **Record types:** if a network blocks a type, you can now choose another one on the client alone. Tunnels with `txt` answer all types right after the update. Those with `cname`, `aaaa`, `mx`, `ns` or `srv` do so after the next `config load`, `router switch` or change of the mode. Tunnels with `a` and those with `dnstt_compat` answer only their own type.
 - **TCP port 53:** from v0.8.0 and v0.8.1, the update opens it in the firewall of the server, also if you had closed it.
 - **DNS router:** in multi mode, the server now answers "refused" for unknown domains and for tunnels that do not run. Before, it did not answer. So somebody who scans for DNS servers can find yours more easily.
 

@@ -1,6 +1,6 @@
 # Client setup
 
-How to use a tunnel from your computer. You need the link that `dnstm tunnel share` prints on the server, and a client program. For a browser, the tunnel should have the SSH backend, see [below](#a-tunnel-for-browsers).
+How to use a tunnel from your computer. You need the link that `dnstm tunnel share` prints on the server, and a client program. For a browser, the tunnel should have the SSH backend, see [below](#a-tunnel-for-browsers). DNSTM and VayDNS have no app for phones.
 
 **What others can see:** with plain DNS (`-udp`, `-tcp`, and always with Slipstream), your network can see the domain of the tunnel. `-doh` and `-dot` hide the domain, but not the amount of traffic. A tunnel does not make you anonymous: whoever runs the server can see which sites you connect to.
 
@@ -66,7 +66,7 @@ A link with `/vaydns/reverse` is not for clients. It is for [the other server of
 | DNSTT | [dnstt-client](https://github.com/net2share/dnstt/releases) | Linux, macOS, Windows |
 | Slipstream | [slipstream-client](https://github.com/net2share/slipstream-rust-build/releases) | Linux on amd64 and arm64 |
 
-The end of the file name says for which system it is. `darwin` is macOS, and `amd64` is right for most PCs. [This table](https://github.com/net2share/vaydns/blob/main/docs/getting-started.md#1-get-the-programs) explains the others.
+The end of the file name says for which system it is. `darwin` is macOS, and `amd64` is right for most PCs. [This table](https://net2share.com/vaydns/getting-started/#1-get-the-programs) explains the others. For VayDNS, you can also [check the download](https://net2share.com/vaydns/getting-started/#check-the-download).
 
 - **Linux and macOS:** rename the file to the name of the program, such as `vaydns-client`, and make it executable with `chmod +x vaydns-client`. Open a terminal in its folder.
 - **Windows:** rename the file to `vaydns-client.exe`. Open its folder, type `cmd` into the address bar, and press Enter. Write the commands below without `./`.
@@ -81,7 +81,7 @@ Use the domain and the public key from your link. The client keeps running, so l
 ./vaydns-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY -domain t.example.com -listen 127.0.0.1:7000
 ```
 
-When it is connected, it says `session … ready`. If not, its log says what is wrong, see [Troubleshooting](https://github.com/net2share/vaydns/blob/main/docs/troubleshooting.md) of VayDNS.
+When it is connected, it says `session … ready`. If not, its log says what is wrong, see [Troubleshooting](https://net2share.com/vaydns/troubleshooting/) of VayDNS.
 
 Add these values of the link to the command. You can leave out `record-type=txt`, `idle-timeout=10s` and `keepalive=2s`, because the client has the same defaults:
 
@@ -118,7 +118,9 @@ Without `--tcp-listen-host 127.0.0.1`, everybody in your network could use your 
 
 ## 4. Use the tunnel
 
-It depends on the backend, the second word in the link.
+It depends on the backend, the second word after the domain in the link.
+
+**Only TCP goes through the tunnel.** Most voice and video calls and many games need UDP, and do not work with the SOCKS and SSH backends. DNSTM has no UDP gateway (UDPGW).
 
 ### SOCKS
 
@@ -173,6 +175,8 @@ We describe Firefox, because it has a proxy setting of its own:
 
 The first website can take some seconds. To browse without the tunnel again, choose "No proxy".
 
+Other programs that have a setting for a SOCKS5 proxy take the same address and port. Programs without such a setting do not use the tunnel.
+
 ## Resolvers
 
 The address after `-udp` (or `-r`) is a DNS resolver. Any public one can work, for example `8.8.8.8` (Google), `9.9.9.9` (Quad9) or `1.1.1.1` (Cloudflare). If one does not work or is slow, try another one.
@@ -181,13 +185,17 @@ The address after `-udp` (or `-r`) is a DNS resolver. Any public one can work, f
 - **VayDNS can also use TCP:** `-tcp 8.8.8.8:53`.
 - **VayDNS can use several resolvers at once,** such as `-udp 8.8.8.8:53 -udp 1.1.1.1:53`. If one fails, the others go on.
 
-A resolver can stop answering for some minutes after many queries. Then take another one. More about limits, short names and networks that filter is in [Resolvers](https://github.com/net2share/vaydns/blob/main/docs/resolvers.md) of VayDNS.
+A resolver can stop answering for some minutes after many queries. Then take another one. More about limits, short names and networks that filter is in [Resolvers](https://net2share.com/vaydns/resolvers/) of VayDNS.
 
 ## If it does not work
 
-1. **Does the tunnel run?** On the server, `sudo dnstm router status` shows it, and `sudo dnstm tunnel logs -t my-tunnel` shows its log.
+1. **Does the tunnel run?** On the server, `sudo dnstm router status` shows it, and `sudo dnstm tunnel logs -t my-tunnel` shows its log. If the address of the server has changed, run `sudo dnstm router restart`, and change the A record.
 2. **Are the domain and the key right?** `sudo dnstm tunnel status -t my-tunnel` shows both. With Slipstream, copy `cert.pem` again.
-3. **Do the DNS records lead to the server?** See [DNS records](../README.md#1-set-the-dns-records). Changes can take some hours until all resolvers know them.
-4. **Try another resolver,** and with VayDNS or DNSTT also `-doh` or `-dot`.
-5. **The client is connected, but no site opens.** With SSH: does `ssh` accept the password, and is the client in the first terminal still running? With the `socks` backend: is the login right? `sudo dnstm backend status -t socks` shows it, and `sudo journalctl -u dnstm-socks` shows the log of the proxy.
-6. **With VayDNS,** the log of the client names the reason. [Troubleshooting](https://github.com/net2share/vaydns/blob/main/docs/troubleshooting.md) of VayDNS says what to do, also if the tunnel is slow.
+3. **Do queries reach the server?** Ask it directly, from your own computer and not on the server, and in a network that does not filter DNS: `dig @203.0.113.2 t.example.com TXT`, with the address of your server and the domain of the tunnel. On Linux, `dig` is often in the package `dnsutils` or `bind-utils`.
+   - An answer with `status: NXDOMAIN` is good: the tunnel has got the query.
+   - `REFUSED` in multi mode: no tunnel that runs has this domain.
+   - `timed out` or `no servers could be reached`: the tunnel does not run, the address is wrong, or a firewall stops the queries, often that of your server provider. If the provider does not open port 53, only a [reverse tunnel](REVERSE.md) is possible, with this server as the way out.
+4. **Do the DNS records lead to the server?** See [DNS records](../README.md#1-set-the-dns-records). Changes can take some hours until all resolvers know them.
+5. **Try another resolver,** and with VayDNS or DNSTT also `-doh` or `-dot`.
+6. **The client is connected, but no site opens.** With SSH: does `ssh` accept the password, and is the client in the first terminal still running? With the `socks` backend: is the login right? `sudo dnstm backend status -t socks` shows it, and `sudo journalctl -u dnstm-socks` shows the log of the proxy.
+7. **With VayDNS,** the log of the client names the reason. [Troubleshooting](https://net2share.com/vaydns/troubleshooting/) of VayDNS says what to do, also if the tunnel is slow.

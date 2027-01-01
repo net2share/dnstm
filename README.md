@@ -1,8 +1,10 @@
 # DNSTM
 
+[فارسی](docs/fa/README.md)
+
 DNSTM (DNS Tunnel Manager) sets up and runs DNS tunnel servers on Linux. A DNS tunnel carries connections inside DNS messages, for networks where little else gets through.
 
-DNSTM does everything on the server: it installs the tunnel programs, makes the keys, sets up a proxy, the firewall rules and the systemd services, and keeps them up to date. You use it with a menu or with commands.
+DNSTM does everything on the server: it installs the tunnel programs, makes the keys, sets up a proxy, the firewall rules and the systemd services. It also updates all of this with one command. You use it with a menu or with commands.
 
 ## Quick start
 
@@ -17,7 +19,7 @@ At the provider of your domain, add these two records, with the address of your 
 | A | `ns.example.com` | `203.0.113.2` |
 | NS | `t.example.com` | `ns.example.com` |
 
-`t.example.com` is then the domain of the tunnel. Choose a short, neutral name like `t`: some networks block names that hint at a tunnel or a VPN, and others let [only short names](docs/CLI.md#short-names) through. Add no AAAA record for `ns`, because DNSTM answers over IPv4 only, unless you change that. More about these records is in [DNS zone](https://github.com/net2share/vaydns/blob/main/docs/dns-setup.md#dns-zone) of VayDNS.
+`t.example.com` is then the domain of the tunnel. Choose a short, neutral name like `t`: some networks block names that hint at a tunnel or a VPN, and others let [only short names](https://net2share.com/dnstm/commands/#short-names) through. If your provider offers to proxy the A record, as Cloudflare does, turn that off for `ns`. Add no AAAA record for `ns`, because DNSTM answers over IPv4 only, unless you change that. More about these records is in [DNS zone](https://net2share.com/vaydns/dns-setup/#dns-zone) of VayDNS.
 
 If your hosting provider has a firewall of its own, open port 53 there for UDP and TCP.
 
@@ -28,6 +30,8 @@ It asks once whether to go on. Answer with `y`.
 ```sh
 curl -sSL https://raw.githubusercontent.com/net2share/dnstm/main/install.sh | sudo bash
 ```
+
+If a download fails, run the command again. If it then says that DNSTM is already installed, run `sudo dnstm install`, which finishes the installation. A server that cannot reach GitHub can [get the programs from another one](https://net2share.com/dnstm/reverse/#2-install-dnstm-on-both-servers).
 
 ### 3. Add a tunnel
 
@@ -51,7 +55,7 @@ The link has everything that a client needs: the public key after `pubkey=`, and
 
 ### 5. Connect from your computer
 
-Download `vaydns-client` for your system from the [releases page of VayDNS](https://github.com/net2share/vaydns/releases), for example `vaydns-client-linux-amd64`. Rename the file to `vaydns-client`, and make it executable with `chmod +x vaydns-client`. For Windows, see [Client setup](docs/CLIENT.md#2-download-the-client). Start it with the public key from the link, and leave the terminal open:
+Download `vaydns-client` for your system from the [releases page of VayDNS](https://github.com/net2share/vaydns/releases), for example `vaydns-client-linux-amd64`. Rename the file to `vaydns-client`, and make it executable with `chmod +x vaydns-client`. For Windows, see [Client setup](https://net2share.com/dnstm/client/#2-download-the-client). Start it with the public key from the link, and leave the terminal open:
 
 ```sh
 ./vaydns-client -udp 8.8.8.8:53 -pubkey PUBLIC_KEY -domain t.example.com -listen 127.0.0.1:7000
@@ -65,7 +69,7 @@ curl --proxy socks5h://USER:PASSWORD@127.0.0.1:7000/ https://wtfismyip.com/text
 
 It prints the address of your server.
 
-**For a browser,** the tunnel needs the SSH backend, because browsers cannot log in to this proxy: see [A tunnel for browsers](docs/CLIENT.md#a-tunnel-for-browsers). [Client setup](docs/CLIENT.md) also has other tunnels, other resolvers, and what to do if it does not work.
+**For a browser,** the tunnel needs the SSH backend, because browsers cannot log in to this proxy: see [A tunnel for browsers](https://net2share.com/dnstm/client/#a-tunnel-for-browsers). [Client setup](https://net2share.com/dnstm/client/) also has other tunnels, other resolvers, and what to do if it does not work.
 
 ## What DNSTM can run
 
@@ -80,7 +84,7 @@ A tunnel is a **transport**, a **backend** and a domain. The transport carries t
 | Backend | What it is | Transports |
 | --- | --- | --- |
 | **SOCKS** | The built-in SOCKS5 proxy, with a generated password. It refuses addresses on the server and in private networks | all |
-| **SSH** | The SSH server of this machine, for [users who can only open tunnels](docs/CLI.md#ssh-tunnel-users). Best for browsers | all |
+| **SSH** | The SSH server of this machine, for [users who can only open tunnels](https://net2share.com/dnstm/commands/#ssh-tunnel-users). Best for browsers | all |
 | **Shadowsocks** | An encrypted proxy | Slipstream |
 | **Custom** | Any other TCP address, for example a proxy of your own | all |
 
@@ -111,7 +115,7 @@ sudo dnstm router switch -t TUNNEL    # Single mode: choose the active tunnel
 Such a server can use the free internet of another server in two ways:
 
 - **Direct tunnel,** for most cases: set up DNSTM on the server with free internet access, and run the client on the restricted one. Downloads are fast, uploads slow.
-- **[Reverse tunnel](docs/REVERSE.md),** for fast uploads. It might also help if the restricted server cannot reach any DNS resolver itself, because it only has to answer queries.
+- **[Reverse tunnel](https://net2share.com/dnstm/reverse/),** for fast uploads. It might also help if the restricted server cannot reach any DNS resolver itself, because it only has to answer queries.
 
 ## Everyday commands
 
@@ -129,15 +133,17 @@ sudo dnstm uninstall --force              # Remove all tunnels, keys and service
 
 ## Documentation
 
+The website has the docs of the latest release. Those of this branch are in [docs/](docs).
+
 | Page | What is in it |
 | --- | --- |
-| [Client setup](docs/CLIENT.md) | Connect from your computer, with each kind of tunnel, and use it in a browser |
-| [Commands](docs/CLI.md) | All commands and flags, and the menu |
-| [Configuration](docs/CONFIGURATION.md) | Change settings, the configuration file, certificates and keys, ports, firewall |
-| [Reverse tunnels](docs/REVERSE.md) | Fast uploads from a server on a restricted network |
-| [Upgrading](docs/UPGRADING.md) | What to do when you update |
+| [Client setup](https://net2share.com/dnstm/client/) | Connect from your computer, with each kind of tunnel, and use it in a browser |
+| [Commands](https://net2share.com/dnstm/commands/) | All commands and flags, and the menu |
+| [Configuration](https://net2share.com/dnstm/configuration/) | Change settings, the configuration file, certificates and keys, ports, firewall |
+| [Reverse tunnels](https://net2share.com/dnstm/reverse/) | Fast uploads from a server on a restricted network |
+| [Upgrading](https://net2share.com/dnstm/upgrading/) | What to do when you update |
 
-For developers: [Architecture](docs/ARCHITECTURE.md), [Development](docs/DEVELOPMENT.md), [Testing](docs/TESTING.md).
+For developers: [Architecture](https://net2share.com/dnstm/architecture/), [Development](https://net2share.com/dnstm/development/), [Testing](https://net2share.com/dnstm/testing/).
 
 ## Requirements
 
@@ -146,7 +152,7 @@ For developers: [Architecture](docs/ARCHITECTURE.md), [Development](docs/DEVELOP
 - amd64 or arm64. On 386 and armv7 (with VFPv3), only VayDNS is offered, because there are no server programs for the others
 - For Slipstream: glibc 2.28 or later, as in Debian 10, Ubuntu 20.04 and RHEL 8
 - A domain of which you can change the DNS records
-- Port 53 free on the server, for UDP and TCP
+- Port 53 free on the server, for UDP and TCP. [Ports](https://net2share.com/dnstm/configuration/#ports) says what to do if another program has it
 - For tunnels with the SSH backend: OpenSSH 8.2 or later
 
 ## Build from source
