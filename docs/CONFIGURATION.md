@@ -8,7 +8,7 @@ Do not edit `/etc/dnstm/config.json` itself: many settings are also in the syste
 
 > **Warning:** `config load` replaces the whole setup, and does not ask first.
 >
-> - Every tunnel, backend and reverse tunnel that is not in the file is removed. **The keys of removed tunnels are deleted.** So make a new export each time: an old one does not have the tunnels that you have added since.
+> - Every tunnel, backend and reverse tunnel that is not in the file is removed, and its clients can no longer connect. So make a new export each time: an old one does not have the tunnels that you have added since. If you have loaded the wrong file, load one that has the missing tunnels: their keys are still there, and the links work again.
 > - All tunnels restart, and their clients are disconnected for a moment. Tunnels that you had stopped with `router stop` start again, and in single mode also an active tunnel that you had stopped with `tunnel stop`.
 
 1. Write the configuration to a file:
@@ -433,7 +433,7 @@ By default, DNSTM answers on one address, the **external address** of the server
 | Path | What it is |
 | --- | --- |
 | `/etc/dnstm/config.json` | The configuration. Only root and the services of DNSTM can read it, because it contains passwords |
-| `/etc/dnstm/tunnels/TAG/` | The folder of a tunnel, with its key |
+| `/etc/dnstm/tunnels/TAG/` | The folder of a tunnel, with its key. `tunnel remove` deletes it, `config load` does not |
 | in this folder: `server.key`, `server.pub` | VayDNS and DNSTT: the private and the public key |
 | in this folder: `cert.pem`, `key.pem` | Slipstream: the certificate and its private key |
 | in this folder: `config.json` | Slipstream with Shadowsocks: the settings for `ssserver`. DNSTM writes this file |
@@ -472,7 +472,7 @@ This shows the public key, or the SHA-256 fingerprint of the certificate:
 sudo dnstm tunnel status -t my-tunnel
 ```
 
-To get a new key, remove the tunnel and add it again. All clients then need the new one.
+To get a new key, remove the tunnel with `tunnel remove`, and add it again. All clients then need the new one.
 
 ### Your own key or certificate
 

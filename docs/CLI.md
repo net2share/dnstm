@@ -331,7 +331,7 @@ sudo dnstm config load backup.json         # Replace the whole setup with this f
 
 **Before you load a file:**
 
-- **It replaces everything.** Tunnels and reverse tunnels that are not in the file are removed, and their keys are deleted. Their clients can then no longer connect.
+- **It replaces everything.** Tunnels and reverse tunnels that are not in the file are removed, and their clients can no longer connect. Their keys stay in `/etc/dnstm/tunnels`, so if you load a file that has these tunnels, the links work again. To get rid of the keys, delete the folder with the name of the tunnel.
 - **All tunnels restart,** also those that did not change, so their clients are disconnected for a moment. Tunnels that you had stopped with `router stop` start again. If you are connected through one of the tunnels, your connection breaks, but the command finishes.
 - If something fails, DNSTM goes back to the setup that ran before.
 

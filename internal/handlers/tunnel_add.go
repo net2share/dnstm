@@ -581,6 +581,10 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	ctx.Output.Step(currentStep, totalSteps, "Generating cryptographic material...")
 	var fingerprint string
 	var publicKey string
+	// One of the admin's own, or of a tunnel that 'config load' has removed.
+	if hasKeys(tunnelCfg.Transport, tunnelDir) {
+		ctx.Output.Info("Using the key that is already in " + tunnelDir)
+	}
 	if tunnelCfg.Transport == config.TransportSlipstream {
 		certInfo, err := certs.GetOrCreateInDir(tunnelDir, tunnelCfg.Domain)
 		if err != nil {
