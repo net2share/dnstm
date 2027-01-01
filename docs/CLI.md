@@ -375,7 +375,7 @@ This is for tunnels with the `ssh` backend. Tunnel users can only open tunnels, 
 sudo dnstm ssh-users
 ```
 
-It opens a menu of its own. In the menu of DNSTM, it is the entry SSH Tunnel Users. The program behind it is [sshtun-user](https://github.com/net2share/sshtun-user#readme), which DNSTM installs. It needs OpenSSH 8.2 or newer.
+It opens a menu of its own. In the menu of DNSTM, it is the entry SSH Tunnel Users. The program behind it is [sshtun-user](https://net2share.com/sshtun-user/), which DNSTM installs. It needs OpenSSH 8.2 or newer.
 
 1. The first time, choose "Configure sshd hardening". **This changes the settings for all SSH logins of the server, also yours.** For example, agent and X11 forwarding no longer work, SSH programs that know only old encryption cannot log in any more, and a connection has only 3 tries to log in. Keep your session open until a new login works. It can also set up fail2ban, which blocks addresses for an hour or longer after 5 failed logins in 10 minutes.
 2. Choose "Create tunnel user". You can also change, list and delete users here, and remove the whole setup.
@@ -395,7 +395,7 @@ sudo sshtun-user delete USER
 
 - **The SOCKS proxy has one login for everybody.** To shut out one person, [change it](#login-of-the-socks-proxy), and give everybody else a new link.
 - **With the SSH backend, everybody can have a tunnel user of their own,** and a link of their own with `tunnel share --user`. To shut out one person, delete their tunnel user. This also ends their open connections.
-- **DNSTM does not count users or traffic, and cannot limit the speed.** With tunnel users, [the log of sshd](https://github.com/net2share/sshtun-user#log-of-tunnel-users) shows who logged in, and when.
+- **DNSTM does not count users or traffic, and cannot limit the speed.** With tunnel users, [the log of sshd](https://net2share.com/sshtun-user/#log-of-tunnel-users) shows who logged in, and when.
 
 ## Update command
 
@@ -418,7 +418,7 @@ In the menu, choose Update. If DNSTM has updated itself, the menu closes. Start 
 - **Tunnels keep running during the download.** After it, only what has changed restarts, which disconnects clients for a moment.
 - **Each download is checked** against its SHA-256 checksum. If a download fails, the old program stays and goes on running.
 - **A new major version,** such as 1.0 after 0.9, is never installed by this command. It only says that there is one.
-- **SSH Tunnel Users:** if you have configured sshd with [SSH Tunnel Users](#ssh-tunnel-users), an update of sshtun-user also updates [its settings for sshd and fail2ban](https://github.com/net2share/sshtun-user#what-gets-configured). If this fails, you get an error. Fix the cause, and then run `sudo sshtun-user configure --refresh`, because the next update does not try again.
+- **SSH Tunnel Users:** if you have configured sshd with [SSH Tunnel Users](#ssh-tunnel-users), an update of sshtun-user also updates [its settings for sshd and fail2ban](https://net2share.com/sshtun-user/#what-gets-configured). If this fails, you get an error. Fix the cause, and then run `sudo sshtun-user configure --refresh`, because the next update does not try again.
 
 [Upgrading](UPGRADING.md) says what else you have to do for some versions.
 

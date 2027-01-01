@@ -153,7 +153,7 @@ Every download is checked against a SHA-256. For net2share's own programs it com
     "slipstream-server": "v2026.12.24.1",
     "vaydns-server": "v0.4.1",
     "ssserver": "v1.25.0",
-    "sshtun-user": "v0.3.16"
+    "sshtun-user": "v0.3.17"
   },
   "updated_at": "2026-12-21T10:00:00Z"
 }
