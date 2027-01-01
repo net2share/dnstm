@@ -268,7 +268,7 @@ func init() {
 		Parent:            ActionTunnel,
 		Use:               "add",
 		Short:             "Add a new tunnel",
-		Long:              "Add a new DNS tunnel interactively or via flags",
+		Long:              "Add a new DNS tunnel. --transport, --backend and --domain are required; the menu asks for them",
 		MenuLabel:         "Add",
 		RequiresRoot:      true,
 		RequiresInstalled: true,
