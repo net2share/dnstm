@@ -1,181 +1,175 @@
 # Architecture
 
+How DNSTM works inside, for developers and for people who want to know. To change settings, see [Configuration](CONFIGURATION.md). Where the code is: [Code layout](DEVELOPMENT.md#code-layout).
+
 ## Overview
 
-dnstm manages DNS tunnel services on Linux servers. It supports three transport protocols (Slipstream, DNSTT, and VayDNS) and five backend types.
+DNSTM is one program, `dnstm`. It does not run all the time. A command, or an action in the menu, changes `/etc/dnstm/config.json`, writes systemd units from it, and starts or stops them. Then it ends. Everything that runs all the time is a systemd service.
 
-## Transport Types
+A **tunnel** is a transport (VayDNS, DNSTT or Slipstream), a backend and a domain. The transport is a server program of its own, such as `vaydns-server`. It takes the DNS queries of the clients, and passes their connections on to the backend.
 
-| Transport    | Description                                                |
-| ------------ | ---------------------------------------------------------- |
-| `slipstream` | DNS tunnel with TLS encryption                             |
-| `dnstt`      | Classic DNS tunnel with Curve25519 encryption              |
-| `vaydns`     | Our own DNS tunnel, suggested for new tunnels              |
+## Services
 
-Transports forward traffic to backends:
+| Service | What it runs | When |
+| --- | --- | --- |
+| `dnstm-<tag>` | The server program of a tunnel. With a Shadowsocks backend: `ssserver`, which starts `slipstream-server` as its plugin (SIP003) | Single mode: only the active tunnel. Multi mode: all enabled tunnels |
+| `dnstm-dnsrouter` | `dnstm dnsrouter serve`, the [DNS router](#dns-router) | Only in multi mode |
+| `dnstm-socks` | `dnstm socks serve`, the [SOCKS proxy](#socks-proxy) | Both modes |
+| `dnstm-reverse@<tag>` | `dnstm reverse serve <tag>`, for a [reverse tunnel](#reverse-tunnels) | On the restricted server, together with the tunnel. On the way out always, in both modes |
 
-| Backend Type  | Description                        | Transport Support |
-| ------------- | ---------------------------------- | ----------------- |
-| `socks`       | Built-in SOCKS5 proxy (`dnstm socks serve`) | All               |
-| `ssh`         | Built-in SSH server                | All               |
-| `shadowsocks` | Shadowsocks server (SIP003 plugin) | Slipstream only   |
-| `custom`      | Custom target address              | All               |
-| `reverse`     | Way out through another server (`dnstm reverse serve`) | VayDNS only       |
+- **At boot:** a service that runs is also enabled, so it comes back after a reboot. One that is stopped is disabled.
+- **After a crash,** systemd starts a service again after 5 seconds (`Restart=always`).
+- **Units of your own:** if you replace the unit of a tunnel with a link to another file, stopping and starting the tunnel keeps the link. `config load`, a change of the mode and `router switch` write DNSTM's own unit in its place. Your file stays as it is. Changes made with `systemctl edit` stay too.
 
-## Operating Modes
+All services run as the user `dnstm`, and systemd limits what they can do:
 
-### Single-Tunnel Mode
+- They cannot write to the system, and do not see `/home`, `/root` and the `/tmp` of others (`ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`).
+- They cannot get more rights (`NoNewPrivileges`, `RestrictSUIDSGID`), change the kernel's settings, modules or cgroups (`ProtectKernelTunables`, `ProtectKernelModules`, `ProtectControlGroups`), or use realtime scheduling, memory that is both writable and executable, and other execution domains (`RestrictRealtime`, `MemoryDenyWriteExecute`, `LockPersonality`).
+- The DNS router, and the active tunnel in single mode, have one extra right: to listen on port 53 (`CAP_NET_BIND_SERVICE`).
+- The SOCKS proxy and the services of reverse tunnels do not see `/etc/dnstm/tunnels`, where the keys are.
+
+## Operating modes
+
+### Single mode
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/single-mode-dark.svg">
   <img src="images/single-mode-light.svg" alt="Single mode: DNS resolvers send the queries to port 53 of your server, where the active tunnel listens. It hands the traffic to its backend, which connects to the internet.">
 </picture>
 
-- One transport handles DNS queries at a time
-- Active transport binds directly to port 53 on the external IP
-- Lower overhead (no router process)
-- Switch tunnels with `dnstm router switch -t <tag>`
+Single mode is the default. The active tunnel listens on port 53 of the server's [external address](CONFIGURATION.md#the-address-of-the-server) itself, so there is no other program on the way. All other tunnels are stopped. A second tunnel that you add on the command line is not started; the menu asks whether to switch to multi mode.
 
-### Multi-Tunnel Mode
+Whether DNS over TCP is answered depends on the tunnel: VayDNS does, DNSTT and Slipstream do not.
 
-Each query goes through the router first.
+### Multi mode
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/multi-mode-dark.svg">
   <img src="images/multi-mode-light.svg" alt="Multi mode: DNS resolvers send the queries to port 53 of your server, where the DNS router listens. It passes each query on to the tunnel of that domain. The tunnels listen on 127.0.0.1, from port 5310 on, and hand the traffic to their backends, which connect to the internet.">
 </picture>
 
-- All transports run simultaneously
-- DNS router on port 53 routes queries by domain
-- Each transport runs on its own port (5310+)
-- Domain-based routing
+All enabled tunnels run at once. Each listens on `127.0.0.1`, on a port of its own. The DNS router has port 53, and passes each query on to the tunnel of that domain.
 
-## Components
+The address of a tunnel is part of its unit. So a change of the mode writes all units that run afterwards, and `router switch` writes those of the old and the new active tunnel.
 
-### Router (`/etc/dnstm/config.json`)
+## DNS router
 
-Central configuration managing:
+Adding or starting a tunnel in multi mode starts the router if it is down. `dnstm install --mode multi` alone does not start it. The router reads the tunnels from the configuration when it starts, so a command that adds, starts, stops or removes one restarts it.
 
-- Operating mode (single/multi)
-- Tunnels and backends
-- Routing rules
+### Which tunnel gets a query
 
-### DNS Router Service (`dnstm-dnsrouter`)
+The one with the longest domain that matches, so `t.example.com` also works next to `example.com`. Tunnels that are not enabled do not count. If the domain of a stopped tunnel is below that of another one, its queries go to the other one.
 
-Runs in multi-mode only. Listens on port 53 and routes each DNS query to the tunnel with the longest matching domain, so `t.example.com` is not shadowed by `example.com`. Queries for other domains, and for those of stopped tunnels, are answered with `REFUSED`, as other DNS servers do (over UDP at most 1,000 per second). So are those for a tunnel that has been down for more than 2 seconds; a shorter restart goes unnoticed, as resolvers ask again. But if the domain of a stopped tunnel is below that of another one, its queries go to the other one. For a name above a tunnel's domain, the answer is that it has no records, which resolvers may remember for 5 minutes. It is enabled while multi mode runs, so it comes back at boot, and disabled when it stops or the mode switches to single. Adding or starting a tunnel in multi mode starts it if it is down; `dnstm install --mode multi` alone does not start it.
+The router passes on only standard queries, with names of at most 255 bytes. It drops everything else, also packets that are not DNS.
 
-It forwards standard queries only, with names of at most 255 bytes. It keeps one socket per tunnel, or two for VayDNS, and rewrites each query's transaction ID to one it tracks for that tunnel, so it holds no goroutine or socket per query. At most 65,536 queries per tunnel wait for an answer, each for 5 to 6 seconds; only when that many are waiting is the oldest dropped to make room. A freed ID is reused last, and an answer that carries a question must match its query's. Per-query problems are logged at most once a minute per kind.
+### What the router answers itself
 
-`vaydns-server` remembers what each network of resolvers can do, such as large answers or TCP. With `vaydns-server` v0.4.1 or later, the router lets it tell them apart: over UDP and TCP, it asks the tunnel from a loopback address of its own for each network (an IPv4 /24 or IPv6 /48). These are `127.A.B.1`, with A from 1 to 254. Up to 4,096 networks per tunnel have one. A new one then gets the address of a network that has not asked for 10 minutes; if there is none, it shares 127.0.0.1. The addresses differ after each start of the router.
+| Query | Answer |
+| --- | --- |
+| For another domain, or for a stopped tunnel | `REFUSED`, as other DNS servers do. Without an answer, some resolvers stop asking for minutes |
+| For a tunnel that has been down for more than 2 seconds | `REFUSED`. A shorter restart goes unnoticed, because resolvers ask again |
+| For a name above the domain of a tunnel, such as `example.com` | The name has no records. Resolvers may remember that for 5 minutes |
 
-All other tunnels are asked from 127.0.0.1 alone, and so is VayDNS up to v0.4.0 or of an unknown version, on Linux before 5.7, and if a firewall on the server lets only 127.0.0.1 through to the tunnel. The router checks this for each VayDNS tunnel every 5 seconds, with queries from 127.255.0.1, and logs changes. It asks the program that runs for its version, so a newer `vaydns-server` counts once the tunnel has been restarted.
+Over UDP, it sends at most 1,000 refusals and 10,000 of the other answers per second.
 
-It also answers over TCP. Resolvers ask there when an answer over UDP is late, and some, such as Knot Resolver, stop using a server for an hour or more after a short interruption if it does not answer over TCP either. A VayDNS tunnel whose `vaydns-server` accepts TCP gets such queries over TCP. The other tunnels get them over UDP. At most 512 connections are open at once, each for up to 30 seconds after its last query; at the limit, the resolver with the most loses the one idle the longest. A resolver's connection stays open when a tunnel restarts. If another program holds the TCP port, the router logs it and answers over UDP alone.
+### Many queries at once
 
-In single mode, the active tunnel binds the port itself, so it is up to that tunnel whether TCP is answered. VayDNS does; DNSTT and Slipstream do not.
+The router has one UDP socket for each tunnel, or two for VayDNS, and needs no goroutine or socket for a query. It gives each query an ID of its own on the way to the tunnel, and puts the old one back into the answer.
 
-### Tunnel Services (`dnstm-<tag>`)
+- At most 65,536 queries for each tunnel wait for an answer, each for 5 to 6 seconds. Only when that many wait does a new one push out the oldest.
+- A free ID is used again as late as possible. If an answer has a question in it, it must be the one of the query.
+- Problems with single queries are logged at most once a minute for each kind.
 
-Individual systemd services for each configured tunnel. In multi mode each listens on 127.0.0.1 at its own port (assigned from 5310 up); in single mode only the active tunnel runs, on port 53 of the external address. A running tunnel is enabled, so it comes back at boot; a stopped one is disabled. If you replace a unit with a link to a file of your own, stopping and starting the tunnel keeps the link. `config load`, a change of the mode and `router switch` write dnstm's own unit in its place; your file stays as it is.
+### Source addresses for VayDNS
 
-### SOCKS Proxy (`dnstm-socks`)
+`vaydns-server` remembers what each network of resolvers can do, such as large answers or TCP. If all queries came from `127.0.0.1`, it would take all resolvers for one. So the router asks it from a loopback address of its own for each network, over UDP and TCP. A network is an IPv4 /24 or an IPv6 /48.
 
-Serves the built-in `socks` backend in both modes. It is dnstm itself (`dnstm socks serve`), run as the `dnstm` user on a loopback port. It reads its address and credentials from `config.json`; `/etc/dnstm/tunnels` is hidden from it.
+- The addresses are `127.A.B.1`, with A from 1 to 254. They are other ones after each start of the router.
+- Up to 4,096 networks for each tunnel have one. A new one then gets the address of a network that has not asked for 10 minutes. If there is none, it shares `127.0.0.1`.
 
-It supports CONNECT only, and refuses destinations on the server and in private and special-purpose ranges, checked on the address it connects to. Tunnels of Shadowsocks backends with `block_private` connect out through it too. Its log does not name destinations: `journalctl -u dnstm-socks`. See [SOCKS5 Backend](CONFIGURATION.md#socks5-backend).
+The router uses only `127.0.0.1` for DNSTT and Slipstream, and for VayDNS in these cases:
 
-### Reverse Tunnels (`dnstm-reverse@<tag>`)
+- `vaydns-server` is older than v0.4.1, or does not say its version. The router asks the program that runs, so a new version counts once the tunnel has been restarted.
+- The kernel is older than Linux 5.7.
+- A firewall on the server lets only `127.0.0.1` through to the tunnel, see [Firewall rules](CONFIGURATION.md#firewall-rules).
 
-A [reverse tunnel](REVERSE.md) gives a restricted server a way out through another one. Both servers run a service of this name, which is dnstm itself (`dnstm reverse serve <tag>`), as the `dnstm` user. A tag cannot contain an `@`, so no tunnel's unit has such a name.
+It checks this for each VayDNS tunnel every 5 seconds, with queries from `127.255.0.1`, and logs changes.
 
-- **On the restricted server**, the service takes the streams that the tunnel's `vaydns-server` delivers, and serves a SOCKS5 proxy on loopback, with a login, since others than the server's programs may reach loopback too, such as SSH tunnel users. It belongs to the tunnel's own unit `dnstm-<tag>`: that starts it (`Wants=`), and the two stop and restart together (`PartOf=` in both). So only the tunnel's unit is enabled, and whatever acts on tunnels acts on both. Before `vaydns-server` starts, `dnstm socks check` waits until the `dnstm` user listens on the port for the streams: another program there would get the tunnel's secret.
-- **On the way out**, the service runs `vaydns-client` as a child, with all resolvers of the exit, keeps 16 streams open in advance, and connects to the destinations. When it stops, it first says goodbye through the tunnel, so that a server that stands by takes over at once. Therefore the unit has `KillMode=mixed`: systemd would otherwise end `vaydns-client` first.
+### DNS over TCP
 
-`vaydns-client` is installed by `reverse join`, not by `install`, at the version of `vaydns-server`.
+Resolvers ask over TCP when an answer over UDP is late or cut. Some, such as Knot Resolver, stop using a server for an hour or more after a short interruption if it does not answer there.
 
-What `reverse status` shows comes from the service, which writes `/run/dnstm-reverse@<tag>/state.json`. systemd deletes that directory when the service stops, and dnstm reads it only while the service runs. The protocol between the two sides is described in `internal/reverse/stream.go`.
+- A VayDNS tunnel gets such queries over TCP, if its `vaydns-server` accepts that. All other tunnels get them over UDP.
+- At most 512 connections are open at once, each for up to 30 seconds after its last query. At the limit, the resolver with the most connections loses the one that has been idle the longest.
+- The connection of a resolver stays open when a tunnel restarts.
+- If another program has the TCP port, the router logs it and answers only over UDP.
 
-### Crypto Material (per-tunnel)
+## SOCKS proxy
 
-Each tunnel stores its cryptographic material in `/etc/dnstm/tunnels/<tag>/`:
+`dnstm-socks` serves the built-in `socks` backend. It reads its address and its login from `config.json` when it starts. What it allows is in [SOCKS5 backend](CONFIGURATION.md#socks5-backend). It looks up a name itself, and checks the address that it then connects to, so a name that leads to a private address does not get through. Its log (`journalctl -u dnstm-socks`) does not name destinations.
 
-**Slipstream** — TLS certificates:
+### Shadowsocks through the proxy
 
-- `cert.pem`, `key.pem` (ECDSA P-256, 10-year validity, self-signed)
-- SHA256 fingerprints for client verification
+Tunnels to a Shadowsocks backend with `block_private` connect out through the proxy:
 
-**DNSTT** — Curve25519 key pairs:
+- `ssserver` gets the proxy in its setting `outbound_proxy`. Versions before 1.25.0 would ignore that setting and connect directly, so DNSTM checks the version first.
+- The proxy accepts a second login for that. It is derived from the normal one, because `ssserver` cannot take every password.
+- The tunnel must not run while another program has the port of the proxy. So its unit belongs to `dnstm-socks` (`PartOf=`), and before each start, `dnstm socks check` waits until a program of the user `dnstm` listens on that port. If none does, systemd tries again every few seconds.
 
-- `server.key`, `server.pub` (64-character hex strings)
-- Public key for client verification
+## Reverse tunnels
 
-**VayDNS** — Curve25519 key pairs:
+A [reverse tunnel](REVERSE.md) gives a restricted server a way out through another one. Both servers run a service `dnstm-reverse@<tag>`. A tag cannot contain an `@`, so no tunnel has a unit with such a name.
 
-- `server.key`, `server.pub` (same format as DNSTT)
-- Public key for client verification
-- Supports dnstt-compatible wire format for backward compatibility (deprecated, goes away with VayDNS 0.5)
+**On the restricted server,** the service takes the streams that the tunnel's `vaydns-server` delivers, and serves a SOCKS5 proxy on `127.0.0.1` for the programs there.
 
-## Directory Structure
+- It belongs to the tunnel's own unit `dnstm-<tag>`, which starts it (`Wants=`). The two stop and restart together (`PartOf=` in both). So only the tunnel's unit is enabled, and everything that acts on a tunnel acts on both.
+- Before `vaydns-server` starts, `dnstm socks check` waits until the user `dnstm` listens on the port for the streams. Another program there would get the secret of the tunnel.
 
-```
-/etc/dnstm/
-├── config.json           # Configuration (0640 root:dnstm)
-├── versions.json         # Installed binary versions
-├── firewalld-ports       # Ports dnstm opened in firewalld, if any
-├── upgrade.json          # Upgrade steps this server has run
-└── tunnels/
-    └── <tag>/            # cert.pem and key.pem, or server.key and server.pub;
-                          # config.json for a Shadowsocks backend
+**On the way out,** the service runs `vaydns-client` as a child process, with all resolvers of the [exit](CONFIGURATION.md#exits). It keeps 16 streams open in advance, and connects to the destinations.
 
-/usr/local/bin/
-├── dnstm                 # CLI binary
-├── slipstream-server     # Slipstream binary
-├── dnstt-server          # DNSTT binary
-├── vaydns-server         # VayDNS binary
-├── vaydns-client         # Only on the way out of a reverse tunnel
-├── ssserver              # Shadowsocks binary
-└── sshtun-user           # SSH user management tool
-```
+- When it stops, it first says goodbye through the tunnel, so that a server that stands by takes over at once. systemd would otherwise end `vaydns-client` first, so the unit has `KillMode=mixed`.
+- `reverse join` installs `vaydns-client`, in the same version as `vaydns-server`. Other servers do not have it.
+
+**What `reverse status` shows** comes from the service, which writes it into `/run/dnstm-reverse@<tag>/state.json`. systemd deletes that folder when the service stops.
+
+The protocol between the two servers is described in `internal/reverse/stream.go`.
+
+## Changes to the server
+
+Commands that change the server hold a lock on `/run/dnstm.lock` (flock), so two never work on the same configuration at once. A second one fails at once, and only upgrade steps wait. When `update` runs the new version, it passes the lock on with `DNSTM_LOCK_HELD=1`.
+
+While services change, Ctrl-C, SIGTERM and a closed terminal have no effect until the command has finished and reported its result. So an SSH session that goes through one of the tunnels can break without harm.
+
+A change of the mode, `router switch` and `config load` first record the configuration, the units and which services run. If a step fails, or a service does not stay running for a few seconds, they put all of that back.
+
+### Loading a configuration
+
+`config load` works in five steps:
+
+1. **Check.** It reads the file, fills in the defaults, and checks everything: settings, key files of your own, addresses. Up to here, nothing has changed. If the file has `exits`, it then installs `vaydns-client` if that is missing or too old.
+2. **Keys.** It makes the keys and certificates that are missing. Existing ones are used again, never replaced.
+3. **Apply.** It records the current state, stops the tunnels, removes the units of those that are not in the file, and writes the configuration and all units.
+4. **Start and watch.** It starts everything, and looks whether it stays running. If step 3 or 4 fails, the recorded state comes back, and the folders made in step 2 are deleted.
+5. **Clean up.** It deletes the key folders of the removed tunnels. One stays if a tunnel still uses a file in it, and all stay if the previous configuration could not be read.
+
+`config validate` does only the checks of the file itself, not those of key files and addresses.
 
 ## Upgrades
 
-Servers upgrade in place. When a new dnstm needs to change what an older one set up (services, config, files), it does so in upgrade steps: each runs once, in order, and `/etc/dnstm/upgrade.json` records how many have run. `dnstm update` runs the new version's steps right after updating dnstm, and any dnstm command run as root, except `uninstall`, runs those still pending. A new install records them all as run.
+Servers are upgraded in place. When a new DNSTM has to change what an older one has set up, it does so in **upgrade steps.** Each runs once, in order, and `/etc/dnstm/upgrade.json` records how many have run.
 
-Commands that change the server hold an exclusive lock on `/run/dnstm.lock` (flock, released when the process exits), so two never act on the same config at once; a second fails at once. Upgrade steps wait for it. `update` passes it to the new version it runs, through `DNSTM_LOCK_HELD=1`.
+- `dnstm update` runs the steps of the new version right after it has updated DNSTM.
+- Any other command of the installed `dnstm` that runs as root, except `uninstall`, runs the steps that are still missing. A step that fails is tried again by the next command, and those after it wait.
+- A new installation records all steps as done.
 
-For what to do on a server, see [Upgrading](UPGRADING.md).
+What to do on a server is in [Upgrading](UPGRADING.md). The steps so far:
 
-The steps so far:
-
-- **The dnstm user gets its own `dnstm` group.** Servers set up where `USERGROUPS_ENAB` is `no` lacked it, so no service started.
-- **Reserved tags are renamed.** A tunnel whose tag is reserved (`socks`, `dnsrouter`, `router`, `default`, `all` or `none`) becomes `<tag>-tunnel`.
-- **Services are made to match the mode.**
-  - In single mode, tunnels other than the active one, and the DNS router, are stopped and disabled. The active tunnel is restarted if the router held its port.
-  - In multi mode, v0.7.1 never enabled the DNS router, so it was down after a reboot. Now it is enabled, so it starts at boot. If it is down while a tunnel runs or is enabled, it is also started. If every tunnel is down too, it stays down.
-- **microsocks gives way to the built-in SOCKS proxy,** on the same port with the same credentials (or none).
-- **Binaries that older versions installed but did not record** are added to `versions.json`, so uninstall removes them.
-- **Shadowsocks tunnels are rewritten.** Their log no longer names the sites clients fail to reach. Those with `block_private` wait for the SOCKS proxy: v0.8.0 let them run while another program held the proxy's port.
-- **Port 53 is opened for TCP too.** v0.8.1 opened it for UDP alone.
-- **VayDNS tunnels with a client ID size of 2 accept 4 bytes too.** `-clientid-size 2` is taken out of their units; `vaydns-server` then accepts both.
-- **Reverse tunnels are in the config format.** This step changes nothing. It lets older versions notice that they do not know every setting.
-
-## Service Management
-
-All services run under the `dnstm` system user with:
-
-- `PrivateTmp=true`
-- `ProtectSystem=strict`
-- `ProtectHome=true`
-- `NoNewPrivileges=true`
-
-Services that bind port 53 (the DNS router, and the active tunnel in single mode) also get `AmbientCapabilities=CAP_NET_BIND_SERVICE`.
-
-## Firewall Integration
-
-Supports:
-
-- UFW
-- firewalld
-- iptables (direct)
-
-Opens port 53 UDP/TCP for DNS. Transport ports (5310+) listen on 127.0.0.1 and need no rule. If you filter loopback traffic yourself, let `127.0.0.0/8` reach the ports of VayDNS tunnels, over UDP and TCP. See [Firewall Rules](CONFIGURATION.md#firewall-rules).
+1. **The user `dnstm` gets a group of its own.** Without it, no service starts. It was missing on systems with `USERGROUPS_ENAB no`.
+2. **Tunnels with a reserved tag get a new one.** A tunnel named `socks`, `dnsrouter`, `router`, `default`, `all` or `none` becomes `<tag>-tunnel`.
+3. **The services match the mode.** In single mode, all tunnels but the active one are stopped and disabled, and so is the DNS router. In multi mode, the DNS router is enabled, so that it starts at boot. It is also started, unless all tunnels are down too.
+4. **The built-in SOCKS proxy replaces microsocks,** on the same port and with the same login, or none.
+5. **Programs without a record are added to `versions.json`,** so that `uninstall` removes them.
+6. **Shadowsocks tunnels get new units.** Their log no longer names sites, and those with `block_private` run only while the SOCKS proxy does.
+7. **Port 53 is opened for TCP too.**
+8. **VayDNS tunnels with a client ID size of 2 accept 4 bytes too.** The option `-clientid-size 2` is taken out of their units.
+9. **Reverse tunnels are in the configuration.** This step changes nothing. An older DNSTM sees from the number of steps that a newer one was here, and warns that it does not know all settings.
