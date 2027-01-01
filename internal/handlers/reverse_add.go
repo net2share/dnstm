@@ -20,6 +20,7 @@ import (
 	"github.com/net2share/dnstm/internal/reversesvc"
 	"github.com/net2share/dnstm/internal/router"
 	"github.com/net2share/dnstm/internal/transport"
+	"golang.org/x/net/publicsuffix"
 )
 
 func init() {
@@ -174,8 +175,12 @@ var cgnat = netip.MustParsePrefix("100.64.0.0/10")
 // nsName returns the usual name for this server in the DNS records of domain.
 func nsName(domain string) string {
 	_, parent, _ := strings.Cut(domain, ".")
-	if !strings.Contains(parent, ".") { // a whole domain for the tunnel
+	// The ending can have more than one part, such as co.uk.
+	if ending, _ := publicsuffix.PublicSuffix(strings.ToLower(domain)); len(parent) <= len(ending) { // a whole domain for the tunnel
 		parent = domain
+	}
+	if strings.EqualFold("ns."+parent, domain) {
+		return "ns1." + parent
 	}
 	return "ns." + parent
 }
