@@ -10,13 +10,13 @@ Chrome and Firefox cannot log in to a SOCKS5 proxy. The built-in proxy of the `s
 
 1. Run `sudo dnstm ssh-users`. The first time, choose "Configure sshd hardening". It changes SSH for all logins of the server, also yours, so keep your session open until a new login works.
 2. Choose "Create tunnel user", and give it a long random password. Such a user can only open tunnels.
-3. Add a tunnel with the SSH backend:
+3. Let the tunnel lead to SSH:
+   - **If you have a tunnel already,** for example from the [Quick start](../README.md#quick-start), change `"backend": "socks"` to `"backend": "ssh"` as in [Change a setting](CONFIGURATION.md#change-a-setting). Its domain and key stay the same.
+   - **If you have none yet,** add one:
 
-   ```sh
-   sudo dnstm tunnel add -t my-tunnel --transport vaydns --backend ssh --domain t.example.com
-   ```
-
-   If you have a tunnel with the `socks` backend already, you do not need a new one: change `"backend": "socks"` to `"backend": "ssh"` in its [configuration](CONFIGURATION.md). Its domain and key stay the same.
+     ```sh
+     sudo dnstm tunnel add -t my-tunnel --transport vaydns --backend ssh --domain t.example.com
+     ```
 
 There is a simpler way, but it is less safe: turn the login of the proxy off with `sudo dnstm backend auth -t socks --disable`. Everybody who can use a tunnel to this proxy then gets to the internet through your server. With Slipstream, knowing the domain is enough for that.
 
@@ -140,7 +140,7 @@ SSH makes a SOCKS5 proxy without a login, which browsers can use. Keep the tunne
 ssh -N -D 127.0.0.1:1080 -o HostKeyAlias=t.example.com -p 7000 USER@127.0.0.1
 ```
 
-The first time, it asks whether you trust the server: answer with `yes`. After the password, it prints nothing and keeps running. Without `-N` it ends at once, because tunnel users have no shell. With a key instead of a password, add `-i KEYFILE`.
+The first time, it asks whether you trust the server: answer with `yes`. After the password, it prints nothing and keeps running. Without `-N` it ends at once, because tunnel users have no shell. With a key instead of a password, add `-i KEYFILE`. If it says `Too many authentication failures`, your computer has offered its own SSH keys first: add `-o PubkeyAuthentication=no` to log in with the password.
 
 Now [set the browser](#set-the-browser) to port `1080`. To test it in a third terminal:
 

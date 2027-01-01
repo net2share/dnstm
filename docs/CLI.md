@@ -359,7 +359,7 @@ To move to another server:
    sudo dnstm config load backup.json
    ```
 
-   It says `reusing existing keys` or `reusing existing certificate` for each tunnel. If not, the keys are not in the right place.
+   It says `reusing existing keys` or `reusing existing certificate` for each tunnel, or `using provided key material` if you have files of your own. If not, the keys are not in the right place.
 5. Change the A record of your name server, such as `ns.example.com`, to the address of the new server.
 6. Delete the copies on the new server, because they contain passwords and keys.
 
