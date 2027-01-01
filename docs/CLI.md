@@ -112,8 +112,8 @@ dnstm tunnel add -t my-tunnel \
 | `--idle-timeout`    | VayDNS: idle timeout duration (default: 10s, 2m with dnstt-compat) |
 | `--keepalive`       | VayDNS: keepalive interval (default: 2s, 10s with dnstt-compat)    |
 | `--fallback`        | VayDNS: UDP fallback endpoint for non-DNS packets. Only in single mode: in multi mode, the DNS router drops them |
-| `--queue-size`      | VayDNS: packet queue size (min 32, default: 512)                   |
-| `--kcp-window-size` | VayDNS: KCP window size (max 65535, default: queue_size/2)         |
+| `--queue-size`      | VayDNS: packet queue size (min 32, default: 512); below 256, fast downloads get much slower |
+| `--kcp-window-size` | VayDNS: KCP window size (max 65535, default: queue_size/2); below 128, [fast downloads get much slower](CONFIGURATION.md#kcp-window) |
 | `--queue-overflow`  | VayDNS: queue overflow strategy (`drop` or `block`)                |
 | `--log-level`       | VayDNS: server log level (debug, info, warning, error)             |
 | `--record-type`     | VayDNS: DNS record type that share links give to clients (txt, cname, a, aaaa, mx, ns, srv). With `a`, the server answers only this one, otherwise all |

@@ -54,6 +54,7 @@ func HandleConfigValidate(ctx *actions.Context) error {
 
 	ctx.Output.Status("Configuration: Valid")
 	warnDeprecated(ctx, cfg)
+	warnSmallWindows(ctx, cfg)
 
 	ctx.Output.Println()
 	ctx.Output.Success("Configuration file is valid!")
@@ -111,6 +112,15 @@ func warnDeprecated(ctx *actions.Context, cfg *config.Config) {
 	for _, t := range cfg.Tunnels {
 		for _, d := range t.VayDNS.Deprecated() {
 			ctx.Output.Warning(fmt.Sprintf("Tunnel '%s': %s", t.Tag, d))
+		}
+	}
+}
+
+// warnSmallWindows names the tunnels whose KCP window slows downloads down.
+func warnSmallWindows(ctx *actions.Context, cfg *config.Config) {
+	for _, t := range cfg.Tunnels {
+		if w := t.VayDNS.SmallWindow(); w != "" && t.Transport == config.TransportVayDNS { // others can have the settings left
+			ctx.Output.Warning(fmt.Sprintf("Tunnel '%s': %s", t.Tag, w))
 		}
 	}
 }
