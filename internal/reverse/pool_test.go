@@ -677,3 +677,22 @@ func TestFirstStreamReplacesDeadOnes(t *testing.T) {
 		in.check(t, "it is still the main server", "1*", "1* 2", "2")
 	})
 }
+
+// With the answer to its first stream, a server opens more. They are no old
+// ones, also if they are faster than what comes after that answer.
+func TestFirstStreamKeepsNewOnes(t *testing.T) {
+	testInside(t, func(t *testing.T, in *insideTest) {
+		old := in.open(t, 1, helloFirst)
+		a, first := memPipeOf(0) // writes wait for a reader
+		in.ln <- a
+		first.Write(helloOf(1, helloFirst))
+		synctest.Wait()
+		second := in.open(t, 1, helloMore)
+		wantByte(t, first, "answer to the hello", version)
+		nothing(t, "the new ones", first, second)
+		if !closed(old) {
+			t.Error("the old one is still open")
+		}
+		in.check(t, "it stays connected", "1*")
+	})
+}
