@@ -441,6 +441,7 @@ By default, DNSTM answers on one address, the **external address** of the server
 | in this folder: `cert.pem`, `key.pem` | Slipstream: the certificate and its private key |
 | in this folder: `config.json` | Slipstream with Shadowsocks: the settings for `ssserver`. DNSTM writes this file |
 | `/etc/dnstm/versions.json` | The versions of the installed programs |
+| `/usr/local/bin/.dnstm-update/` | Only during an update: the new programs, and the old ones |
 | `/etc/dnstm/upgrade.json` | How many [upgrade steps](ARCHITECTURE.md#upgrades) have run |
 | `/etc/dnstm/upgrade-renames.json` | Only while an upgrade renames tunnels |
 | `/etc/dnstm/firewalld-ports` | The ports that DNSTM has opened in firewalld, if any |

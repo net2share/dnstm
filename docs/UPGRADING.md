@@ -20,6 +20,7 @@ Or choose Update in the menu.
 
 - DNSTM updates itself first, and then the tunnel programs. What has changed restarts, which disconnects clients for a moment. They come back by themselves.
 - Your settings, keys and links stay valid.
+- If a running tunnel does not work with its new program, the old one stays or comes back, and the update ends with an error that names the tunnel. Correct the tunnel, and update again.
 - **If you use [SSH Tunnel Users](CLI.md#ssh-tunnel-users):** Unix socket, agent and X11 forwarding and `ssh -w` are off for tunnel users after the update, even if the server allows them for other users. If your tunnel users need one of them, add its setting at the end of `99-tunnel-password.conf` (users with a password) or `99-tunnel-key.conf` (users with a key) in `/etc/ssh/sshd_config.d`, and run `sudo sshtun-user configure --refresh`.
 - Do not use `--self` for an upgrade. It leaves the old tunnel programs in place, and the new DNSTM needs the new ones for some things.
 - It never installs a new major version, such as 1.0 from 0.x.
@@ -48,7 +49,7 @@ This part is for v0.8.0, v0.8.1 and v0.8.2. Do what it says, and then also what 
 - a tunnel with the record type `a` and an MTU below 730: set `vaydns.mtu` to 730 or more.
 - a tunnel that has its own address as `vaydns.fallback`: remove the fallback, or change it.
 
-If you have missed one, the update names it if it was running. A stopped one fails later, when you start it, switch to it or switch to multi mode.
+If you have missed one that runs, the update names it and keeps the old `vaydns-server`, so all VayDNS tunnels go on running. Change the tunnel, and then run `sudo dnstm update --force` again. A stopped one does not hold the update back. It fails later, when you start it, switch to it or switch to multi mode.
 
 **Clients:**
 
@@ -118,7 +119,7 @@ sudo dnstm update            # Should find nothing more to install
 
 ## Back to an older version
 
-`dnstm update` never installs an older version. If you have to go back, you put the file of the older release in its place yourself. Going back to v0.7.1 is [not supported](#1-back-up).
+`dnstm update` never installs an older version. It only puts back a tunnel program that did not work right after the update, see [Commands](CLI.md#update-command). If you have to go back to an older DNSTM, you put the file of the older release in its place yourself. Going back to v0.7.1 is [not supported](#1-back-up).
 
 **From v0.9.x to v0.8.x,** do this with the newer version, before you replace the file:
 

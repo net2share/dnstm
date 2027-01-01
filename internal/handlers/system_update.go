@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/router"
@@ -145,8 +146,9 @@ func HandleUpdate(ctx *actions.Context) error {
 
 	statusFn := statusTo(ctx.Output)
 
-	// Downloads may be interrupted: what is on disk always matches the
-	// manifest. Each binary takes effect when its services restart.
+	// The admin may be connected through a tunnel, and a slow download may take
+	// longer than that lasts.
+	defer holdSignals(syscall.SIGHUP, syscall.SIGPIPE)()
 	var errs []error
 	var restart []string
 	selfUpdated := false
@@ -161,16 +163,13 @@ func HandleUpdate(ctx *actions.Context) error {
 	// After a self-update the new dnstm installs the binaries, by its own
 	// pins (below).
 	if len(report.BinaryUpdates) > 0 && !selfOnly && !selfUpdated {
-		affected, err := updater.InstallBinaryUpdates(report.BinaryUpdates, statusFn)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("binary update failed: %w", err))
-		}
-		restart = append(restart, affected...)
+		installed, err := updateBinaries(report.BinaryUpdates, statusFn)
+		errs = append(errs, err)
+		warnAfterUpdate(ctx, installed)
 	}
 
 	// A dropped session or Ctrl-C must not stop the upgrade steps or the
-	// restarts halfway. A new binary that cannot start is reported, not
-	// hidden.
+	// restarts halfway.
 	release := holdSignals(heldSignals...)
 	if selfUpdated {
 		err := runNewUpgrades(ctx)
@@ -187,9 +186,6 @@ func HandleUpdate(ctx *actions.Context) error {
 	restarted, err := updater.RestartRunning(restart, statusFn)
 	errs = append(errs, err, checkRestarted(restarted))
 	release()
-	if !selfUpdated && !selfOnly { // otherwise the new version did it
-		warnAfterUpdate(ctx, report.BinaryUpdates)
-	}
 
 	if err := errors.Join(errs...); err != nil {
 		if checkFailed {
@@ -301,6 +297,9 @@ func formatUpdateSummary(report *updater.UpdateReport) string {
 			current = "(unknown)"
 		}
 		lines = append(lines, fmt.Sprintf("%s: %s → %s", u.Binary, current, u.LatestVersion))
+		if u.Undone {
+			lines = append(lines, undoneNote(u))
+		}
 	}
 	var restarts []string
 	for _, u := range report.BinaryUpdates {
@@ -318,6 +317,11 @@ func formatUpdateSummary(report *updater.UpdateReport) string {
 		lines = append(lines, "", newPinsNote+" Clients of any tunnel may be disconnected for a moment.")
 	}
 	return strings.Join(lines, "\n")
+}
+
+// undoneNote says that the update did not work the last time.
+func undoneNote(u updater.BinaryUpdate) string {
+	return fmt.Sprintf("tried before: a tunnel did not work with %s, so the old version stayed", u.LatestVersion)
 }
 
 // displayUpdateReport shows available updates to the user.
@@ -343,6 +347,9 @@ func displayUpdateReport(ctx *actions.Context, report *updater.UpdateReport) {
 
 		if len(update.AffectedServices) > 0 {
 			ctx.Output.Info(fmt.Sprintf("  will restart: %s", strings.Join(update.AffectedServices, ", ")))
+		}
+		if update.Undone {
+			ctx.Output.Info("  " + undoneNote(update))
 		}
 	}
 }

@@ -85,6 +85,9 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 
 	output.Step(5, totalSteps, "Removing transport binaries...")
 	var binErrs []error
+	if err := updater.RemoveWorkDir(); err != nil {
+		binErrs = append(binErrs, err)
+	}
 	for _, bin := range binariesOf(manifest) {
 		if manifest == nil || manifest.GetVersion(filepath.Base(bin)) == "" {
 			if _, err := os.Lstat(bin); err == nil {

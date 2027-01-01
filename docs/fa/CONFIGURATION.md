@@ -1,4 +1,4 @@
-<!-- translated from: 42da69e870c3 -->
+<!-- translated from: 955c926d8942 -->
 # تنظیمات
 
 <div dir="rtl">
@@ -486,6 +486,7 @@ Environment=RUST_LOG=info
 | در این پوشه: `cert.pem` و `key.pem` | برای Slipstream: گواهی و کلید خصوصی آن |
 | در این پوشه: `config.json` | برای Slipstream با Shadowsocks: تنظیمات `ssserver`. این فایل را DNSTM می‌نویسد |
 | ‎`/etc/dnstm/versions.json` | نسخهٔ برنامه‌های نصب‌شده |
+| ‎`/usr/local/bin/.dnstm-update/`‎ | فقط هنگام آپدیت: برنامه‌های جدید و برنامه‌های قبلی |
 | ‎`/etc/dnstm/upgrade.json` | اینکه چند [مرحلهٔ آپدیت](../ARCHITECTURE.md#upgrades) اجرا شده است |
 | ‎`/etc/dnstm/upgrade-renames.json` | فقط وقتی هست که یک آپدیت دارد اسم تونل‌ها را تغییر می‌دهد |
 | ‎`/etc/dnstm/firewalld-ports` | پورت‌هایی که DNSTM در firewalld باز کرده است، اگر پورتی باز کرده باشد |

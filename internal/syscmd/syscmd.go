@@ -3,6 +3,7 @@
 package syscmd
 
 import (
+	"context"
 	"os/exec"
 	"syscall"
 )
@@ -14,7 +15,12 @@ import (
 // commands whose output is captured: a background process group cannot read
 // from the terminal.
 func Command(name string, args ...string) *exec.Cmd {
-	cmd := exec.Command(name, args...)
+	return CommandContext(context.Background(), name, args...)
+}
+
+// CommandContext is Command for one that has to end with ctx.
+func CommandContext(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	return cmd
 }
