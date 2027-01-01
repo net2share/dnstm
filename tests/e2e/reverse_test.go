@@ -57,7 +57,6 @@ func TestReverseTunnel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out.Args = append(out.Args, "-rps-per-resolver", "700") // as with one of Google's
 	works := make(chan struct{}, 1)
 	out.Logf = logf
 	out.Changed = func(problem error) {
