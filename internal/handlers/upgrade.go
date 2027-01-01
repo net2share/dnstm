@@ -640,7 +640,7 @@ func replaceMicrosocks(out UpgradeOutput) error {
 		}
 		out.Status(fmt.Sprintf("Replaced microsocks with the built-in SOCKS proxy on %s (%s)", proxyAddress(cfg), state))
 		if b != nil && !b.HasSocksAuth() {
-			out.Info("SOCKS authentication is off, as before. To require it: dnstm backend auth -t socks --user USER --password PASSWORD")
+			out.Info("SOCKS authentication is off, as before. To require it: dnstm backend auth -t socks --user USER --password-stdin")
 		}
 	}
 	if m, err := updater.LoadManifest(); err == nil && m.GetVersion("microsocks") != "" {

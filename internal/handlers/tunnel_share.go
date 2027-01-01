@@ -73,7 +73,7 @@ func HandleTunnelShare(ctx *actions.Context) error {
 			)
 		}
 		if opts.Password == "" && opts.PrivateKey == "" {
-			hint := "Provide --password, --password-stdin or --key"
+			hint := "Provide --password-stdin or --key"
 			if ctx.IsInteractive {
 				hint = "Provide a password or path to a private key"
 			}

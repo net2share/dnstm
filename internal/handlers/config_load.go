@@ -703,7 +703,7 @@ func printConnectionInfo(ctx *actions.Context, cfg *config.Config) {
 		if b.HasSocksAuth() {
 			ctx.Output.Printf("\n  SOCKS proxy: user %s (password: dnstm backend status -t socks)\n", b.Socks.User)
 		} else {
-			ctx.Output.Printf("\n  SOCKS proxy: no authentication (to turn it on: dnstm backend auth -t socks --user USER --password PASSWORD)\n")
+			ctx.Output.Printf("\n  SOCKS proxy: no authentication (to turn it on: dnstm backend auth -t socks --user USER --password-stdin)\n")
 		}
 	}
 	for i := range cfg.Tunnels {
