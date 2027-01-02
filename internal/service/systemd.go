@@ -220,6 +220,12 @@ func IsServiceRunning(serviceName string) bool {
 	return IsRunningState(ActiveState(serviceName))
 }
 
+// GaveUp reports whether systemd gave up on a service, as it failed too often.
+// One that failed when it was stopped does not count, see State.
+func GaveUp(serviceName string) bool {
+	return ActiveState(serviceName) == "failed" && States([]string{serviceName})[serviceName].Failing
+}
+
 // ActiveState returns the service's state as 'systemctl is-active' gives it.
 func ActiveState(serviceName string) string {
 	output, _ := syscmd.Command("systemctl", "is-active", serviceName).Output()
@@ -235,9 +241,8 @@ type State struct {
 	Restarted bool
 	// Run identifies this run: each start gets a new one.
 	Run string
-	// Failing: it keeps crashing, or systemd gave up on it. A stopped service
-	// is disabled, so one that only ended with an error when it was stopped
-	// does not count.
+	// Failing: it keeps crashing, or systemd gave up on it. One that only ended
+	// with an error when it was stopped does not count.
 	Failing bool
 }
 
@@ -257,7 +262,7 @@ func (s State) Word() string {
 const SettleTime = RestartDelay + 3*time.Second
 
 // stateProperties are what parseStates reads.
-const stateProperties = "Names,ActiveState,SubState,UnitFileState,ActiveEnterTimestampMonotonic,NRestarts,InvocationID"
+const stateProperties = "Names,ActiveState,SubState,UnitFileState,ActiveEnterTimestampMonotonic,NRestarts,InvocationID,Result,InactiveExitTimestampMonotonic,ActiveExitTimestampMonotonic,ExecMainExitTimestampMonotonic"
 
 // States returns the state of each service, by name. One that systemd does
 // not know is not active.
@@ -301,12 +306,23 @@ func parseStates(show string, now time.Duration) map[string]State {
 		for _, name := range strings.Fields(p["Names"]) {
 			name = strings.TrimSuffix(name, ".service")
 			if p["ActiveState"] == "failed" {
-				state.Failing = isEnabled(name, p["UnitFileState"])
+				state.Failing = isEnabled(name, p["UnitFileState"]) && !wasStopped(p)
 			}
 			states[name] = state
 		}
 	}
 	return states
+}
+
+// wasStopped reports whether a service that failed had been told to stop: then
+// systemd calls it active no longer, and its program ends after that. If the
+// program ends by itself, that comes first.
+func wasStopped(p map[string]string) bool {
+	at := func(event string) int64 {
+		n, _ := strconv.ParseInt(p[event+"TimestampMonotonic"], 10, 64)
+		return n
+	}
+	return p["Result"] != "start-limit-hit" && at("InactiveExit") < at("ActiveExit") && at("ActiveExit") < at("ExecMainExit")
 }
 
 // Property returns a unit property as 'systemctl show' gives it.

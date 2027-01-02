@@ -258,7 +258,7 @@ func TestDropClientIDSize2(t *testing.T) {
 // tunnelServer has running tunnels with the units of an older version, and
 // returns the config and a func that reads a unit. A tunnel in bad does not run
 // while its unit has the settings; "late" fails only after a first look, and
-// systemd has given up on "gave-up".
+// systemd has given up on "gave-up"; "broken" never runs.
 func tunnelServer(t *testing.T, bad []string, tags ...string) (cfg *config.Config, calls func() []string, unit func(tag string) string) {
 	t.Helper()
 	cfg = reverseConfig("multi") // with an exit, home, and a reverse tunnel, way-out
@@ -304,6 +304,7 @@ func tunnelServer(t *testing.T, bad []string, tags ...string) (cfg *config.Confi
 			looks++
 			down = down && looks > 1
 		}
+		down = down || name == "dnstm-broken"
 		return service.State{Active: !down && name != "dnstm-stopped", Failing: down}
 	})
 	return cfg, calls, unit
@@ -345,6 +346,15 @@ func TestSeparateTunnels(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "run only if they see all files in "+config.ConfigDir+": dnstm-hook, dnstm-late.") || strings.Contains(out.String(), "did not stay running") {
 		t.Errorf("it says %q", out.String())
+	}
+}
+
+// A tunnel that failed before this fails for another reason.
+func TestSeparateTunnelsFailingBefore(t *testing.T) {
+	_, _, unit := tunnelServer(t, []string{"hook"}, "broken", "hook")
+	var out strings.Builder
+	if err := separateTunnels(&NoteWriter{W: &out}); err != nil || unit("broken") != oldUnit || !strings.Contains(out.String(), config.ConfigDir+": dnstm-hook. If") || !strings.Contains(out.String(), "did not stay running: dnstm-broken ") {
+		t.Errorf("%v, %q\n%s", err, out.String(), unit("broken"))
 	}
 }
 

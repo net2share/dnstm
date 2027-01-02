@@ -215,12 +215,12 @@ func status(statusFn StatusFunc, format string, args ...any) {
 	}
 }
 
-// RestartRunning restarts those of the services that are running (a
-// stopped or missing one is left alone) and returns them.
+// RestartRunning restarts those of the services that are running or that
+// systemd gave up on (a stopped or missing one is left alone) and returns them.
 func RestartRunning(names []string, statusFn StatusFunc) (restarted []string, err error) {
 	var errs []error
 	for _, name := range names {
-		if !service.IsServiceRunning(name) {
+		if !service.IsServiceRunning(name) && !gaveUp(name) {
 			continue
 		}
 		if err := Restart(name, statusFn); err != nil {

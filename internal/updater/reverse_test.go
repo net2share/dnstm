@@ -22,9 +22,10 @@ func TestOnDemandUpdate(t *testing.T) {
 	def := binary.DefaultBinaries[binary.BinaryVayDNSServer]
 	def.OnDemand = true
 	binary.DefaultBinaries[def.Type] = def
-	defer func(load func() (*config.Config, error), active func(string) bool) {
-		loadConfig, isServiceActive = load, active
-	}(loadConfig, isServiceActive)
+	defer func(load func() (*config.Config, error), active, up func(string) bool) {
+		loadConfig, isServiceRunning, gaveUp = load, active, up
+	}(loadConfig, isServiceRunning, gaveUp)
+	gaveUp = func(string) bool { return false }
 	for program, needs := range map[binary.BinaryType]struct {
 		cfg     *config.Config
 		service string
@@ -32,7 +33,7 @@ func TestOnDemandUpdate(t *testing.T) {
 		binary.BinaryVayDNSClient: {&config.Config{Exits: []config.ExitConfig{{Tag: "a"}, {Tag: "b"}}}, "dnstm-reverse@b"},
 		binary.BinaryVayDNSServer: {&config.Config{Tunnels: []config.TunnelConfig{{Tag: "a", Transport: config.TransportVayDNS}, {Tag: "b", Transport: config.TransportVayDNS}, {Tag: "c", Transport: config.TransportDNSTT}}}, "dnstm-b"},
 	} {
-		isServiceActive = func(name string) bool { return name == needs.service }
+		isServiceRunning = func(name string) bool { return name == needs.service }
 		installed := NewManifest()
 		installed.SetVersion(string(program), "v0.1.0")
 		for name, tt := range map[string]struct {
