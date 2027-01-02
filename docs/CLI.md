@@ -117,13 +117,13 @@ The rest is optional, and the defaults are right for most servers. `--mtu` is fo
 | `--record-type` | `txt` | DNS record type in the links for clients: `txt`, `cname`, `a`, `aaaa`, `mx`, `ns` or `srv`. With `a`, the server answers only this type, otherwise all |
 | `--idle-timeout` | `10s` (`2m` with `--dnstt-compat`) | A session without any packet ends after some time, which depends on this value. Clients need the same value, and links contain it |
 | `--keepalive` | `2s` (`10s` with `--dnstt-compat`) | How often an idle session sends a packet. It must be less than `--idle-timeout`. Clients need the same value, and links contain it |
-| `--queue-size` | 512 | Size of the packet queue, at least 32. Below 256, fast downloads get much slower |
-| `--kcp-window-size` | half the queue | [KCP window](CONFIGURATION.md#kcp-window) in packets, at most the size of the queue and at most 65535. Below 128, fast downloads get much slower |
-| `--queue-overflow` | `drop` | What happens when the queue is full: `drop` packets, or `block` the senders |
 | `--fallback` | none | UDP address, such as `127.0.0.1:8888`, that gets packets that are not DNS. Only in single mode: in multi mode, the DNS router drops them |
 | `--log-level` | `info` | `debug`, `info`, `warning` or `error` |
 | `--clientid-size` | none | [Deprecated](CONFIGURATION.md#deprecated-vaydns-settings). Leave it out: clients then find the right size by themselves. Only if hundreds of people use the tunnel, some with a `vaydns-client` before v0.3.0, `4` can help, see [Servers with many users](https://net2share.com/vaydns/upgrading/#servers-with-many-users) of VayDNS |
 | `--dnstt-compat` | off | [Deprecated](CONFIGURATION.md#deprecated-vaydns-settings). For clients with `dnstt-client`, use `--transport dnstt` |
+| `--queue-size` | 512 | [Deprecated](CONFIGURATION.md#deprecated-vaydns-settings), leave it out. Size of the packet queue, at least 32. Below 256, fast downloads get much slower |
+| `--kcp-window-size` | half the queue | [Deprecated](CONFIGURATION.md#deprecated-vaydns-settings), leave it out. [KCP window](CONFIGURATION.md#kcp-window) in packets, at most the size of the queue and at most 65535. Below 128, fast downloads get much slower |
+| `--queue-overflow` | `drop` | [Deprecated](CONFIGURATION.md#deprecated-vaydns-settings), leave it out. What happens when the queue is full: `drop` packets, or `block` the senders |
 
 For example, a tunnel with an idle timeout of its own, and with CNAME records:
 

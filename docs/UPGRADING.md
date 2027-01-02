@@ -4,9 +4,9 @@ How to update a server, and what else you have to do. It depends on the version 
 
 | You have | Read |
 | --- | --- |
-| v0.9.3 | [How to update](#how-to-update), nothing else |
-| v0.9.0, v0.9.1 or v0.9.2 | [From v0.9.x](#from-v09x) |
-| v0.8.0, v0.8.1 or v0.8.2 | [From v0.8.x](#from-v08x), and then [From v0.9.x](#from-v09x) |
+| v0.9.3 | [From v0.9.3](#from-v093) |
+| v0.9.0, v0.9.1 or v0.9.2 | [From v0.9.x](#from-v09x), and then [From v0.9.3](#from-v093). One update is enough for both |
+| v0.8.0, v0.8.1 or v0.8.2 | [From v0.8.x](#from-v08x), and then [From v0.9.x](#from-v09x) and [From v0.9.3](#from-v093) |
 | v0.7.1 | [From v0.7.1](#from-v071) first: back up, and update twice |
 
 ## How to update
@@ -28,6 +28,15 @@ Or choose Update in the menu.
 
 More about the command is in [Commands](CLI.md#update-command). What is new in each version, and what changes for scripts, is in the notes on the [releases page](https://github.com/net2share/dnstm/releases).
 
+## From v0.9.3
+
+The update brings VayDNS v0.4.2. VayDNS tunnels, reverse tunnels, Shadowsocks tunnels with `block_private`, the DNS router and the SOCKS proxy restart.
+
+- **Very slow networks:** the new server alone makes VayDNS better there, also for clients that you do not update. Uploads get through that broke off before, and a download goes on sooner after an outage.
+- **Clients** with v0.4.1 need no update, and nobody needs a new link.
+- **Queue settings:** `queue_size`, `kcp_window_size` and `queue_overflow` work as before, but are deprecated. The update names the tunnels that have them. Remove them when you can: [Deprecated VayDNS settings](CONFIGURATION.md#deprecated-vaydns-settings).
+- **If this server is the way out of a reverse tunnel:** each DNS resolver now gets at most 700 queries a second, whichever it is. With the default resolvers, nothing changes. If your list has two addresses of one provider, such as `8.8.8.8` and `8.8.4.4`, they now get 700 each. That can be too much for the provider, so [take only one of them](REVERSE.md#resolvers).
+
 ## From v0.9.x
 
 This part is for v0.9.0, v0.9.1 and v0.9.2. The update to v0.9.3 brings VayDNS v0.4.1. VayDNS tunnels, reverse tunnels, Shadowsocks tunnels with `block_private`, the DNS router and the SOCKS proxy restart.
@@ -35,7 +44,7 @@ This part is for v0.9.0, v0.9.1 and v0.9.2. The update to v0.9.3 brings VayDNS v
 1. **Open port 53 for TCP too,** not only for UDP, if your hosting provider has a firewall of its own. Some resolvers need it to keep connections open when another resolver fails, and some large ones are much slower without it.
 2. **Update the server.** With a [reverse tunnel](REVERSE.md), update the restricted server first, and then the servers that are a way out.
 3. **Then update `vaydns-client`** to v0.4.1 on your devices. Older clients keep working. But only with v0.4.1 on both sides, open connections survive up to 2 minutes without a network or resolver, if the website or program at the other end waits as well.
-4. **Take out a small KCP window.** If you have set `kcp_window_size` to 64 or 128, or a `queue_size` below 256, remove it. With VayDNS v0.4.1, it makes fast downloads slower. The update names the tunnels with a window of less than 128, but not those with 128. See [KCP Window](CONFIGURATION.md#kcp-window).
+4. **Take out a small KCP window.** If you have set `kcp_window_size` to 64 or 128, or a `queue_size` below 256, remove it. With VayDNS v0.4.1, it makes fast downloads slower. The update names these tunnels. See [KCP Window](CONFIGURATION.md#kcp-window).
 
 **If this server is the way out of a reverse tunnel:** it now uses all its resolvers together, without a new link. So each resolver in its list sees the domain of the tunnel all the time. With a plain address or `tcp://` in the list, everybody on the way sees it too. If you do not want that for one of them, [remove the reverse tunnel and join again](REVERSE.md#resolvers) without it.
 
@@ -43,7 +52,7 @@ If you have updated with `--self` only, the way out still uses only its first re
 
 ## From v0.8.x
 
-This part is for v0.8.0, v0.8.1 and v0.8.2. Do what it says, and then also what [From v0.9.x](#from-v09x) says. One update is enough for both.
+This part is for v0.8.0, v0.8.1 and v0.8.2. Do what it says, and then also what [From v0.9.x](#from-v09x) and [From v0.9.3](#from-v093) say. One update is enough for all.
 
 **Before the update,** look at your VayDNS tunnels. These no longer start with the new version. Change them with `sudo dnstm config export` and `sudo dnstm config load`:
 
@@ -67,7 +76,7 @@ If you have missed one that runs, the update names it and keeps the old `vaydns-
 
 ## From v0.7.1
 
-Everything in [From v0.8.x](#from-v08x) and [From v0.9.x](#from-v09x) is for you too. Read both first.
+Everything in [From v0.8.x](#from-v08x), [From v0.9.x](#from-v09x) and [From v0.9.3](#from-v093) is for you too. Read them first.
 
 ### 1. Back up
 

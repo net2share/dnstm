@@ -72,22 +72,23 @@ func TestWarnAfterUpdate(t *testing.T) {
 	}
 }
 
-// config validate names a small window, but not one that another transport
-// only has left in its file, where it has no effect.
-func TestConfigValidateSmallWindow(t *testing.T) {
+// config validate names the settings of the queue that go away, but not those
+// that another transport only has left in its file, where they have no effect.
+func TestConfigValidateQueueSettings(t *testing.T) {
 	old := config.ConfigDir
 	t.Cleanup(func() { config.ConfigDir = old })
 	config.ConfigDir = t.TempDir()
 	for _, tt := range []struct {
 		transport config.TransportType
 		settings  string
-		want      bool
+		want      string
 	}{
-		{config.TransportVayDNS, `{"kcp_window_size": 64}`, true},
-		{config.TransportVayDNS, `{"dnstt_compat": true, "kcp_window_size": 64}`, true},
-		{config.TransportVayDNS, `{"kcp_window_size": 128}`, false},
-		{config.TransportDNSTT, `{"kcp_window_size": 64}`, false},
-		{config.TransportSlipstream, `{"queue_size": 64}`, false},
+		{config.TransportVayDNS, `{"kcp_window_size": 64}`, "The KCP window"},
+		{config.TransportVayDNS, `{"dnstt_compat": true, "kcp_window_size": 64}`, "The KCP window"},
+		{config.TransportVayDNS, `{"kcp_window_size": 128}`, "The settings of the packet queue are deprecated"},
+		{config.TransportVayDNS, `{"queue_size": 512}`, ""},
+		{config.TransportDNSTT, `{"kcp_window_size": 64}`, ""},
+		{config.TransportSlipstream, `{"queue_size": 64}`, ""},
 	} {
 		if transport.Available(tt.transport) != nil {
 			continue // on this platform
@@ -101,8 +102,30 @@ func TestConfigValidateSmallWindow(t *testing.T) {
 		if err := HandleConfigValidate(&actions.Context{Output: out, Args: []string{path}}); err != nil {
 			t.Fatal(err)
 		}
-		if got := slices.ContainsFunc(out.calls, func(c string) bool { return strings.HasPrefix(c, "warning: Tunnel 'one': The KCP window") }); got != tt.want {
-			t.Errorf("%s %s: named: %v, want %v: %q", tt.transport, tt.settings, got, tt.want, out.calls)
+		named := slices.DeleteFunc(out.calls, func(c string) bool { return !strings.Contains(c, "config export") })
+		if len(named) > 1 || (len(named) == 1) != (tt.want != "") || len(named) == 1 && !strings.HasPrefix(named[0], "warning: Tunnel 'one': "+tt.want) {
+			t.Errorf("%s %s: want %q, got %q", tt.transport, tt.settings, tt.want, named)
+		}
+	}
+}
+
+// A new tunnel and a loaded config with such settings are named too, once.
+func TestQueueSettingsNamed(t *testing.T) {
+	sharingServer(t, "multi", "first")
+	ctx, out := reverseCommand("new")
+	ctx.Values["domain"], ctx.Values["transport"], ctx.Values["backend"], ctx.Values["kcp-window-size"] = "n.example.net", "vaydns", "web", 128
+	ctx.Given = map[string]bool{"kcp-window-size": true}
+	if err := HandleTunnelAdd(ctx); err != nil {
+		t.Fatal(err)
+	}
+	load, loaded := reverseCommand("")
+	load.Args = []string{config.GetConfigPath()}
+	if err := HandleConfigLoad(load); err != nil {
+		t.Fatal(err)
+	}
+	for name, calls := range map[string][]string{"tunnel add": out.calls, "config load": loaded.calls} {
+		if n := strings.Count(strings.Join(calls, "\n"), "settings of the packet queue are deprecated"); n != 1 {
+			t.Errorf("%s: %d times in %q", name, n, calls)
 		}
 	}
 }

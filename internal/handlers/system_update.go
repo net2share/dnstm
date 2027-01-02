@@ -236,7 +236,7 @@ func warnAfterUpdate(ctx *actions.Context, updates []updater.BinaryUpdate) {
 		return
 	}
 	if cfg, err := config.Load(); err == nil {
-		warnSmallWindows(ctx, cfg)
+		warnQueueSettings(ctx, cfg)
 	}
 }
 

@@ -50,17 +50,17 @@ var menuTunnels = map[string]struct {
 	},
 	"vaydns": {
 		[]uitest.Step{choose("Transport Type", "VayDNS"), choose("Backend", "socks"), enter("Tunnel Tag", "new"), enter("Domain", "n.example.com").Shows("at most 14 characters"), accept("MTU"),
-			accept("Idle Timeout"), accept("Keepalive Interval"), accept("Queue Size"),
+			accept("Idle Timeout"), accept("Keepalive Interval"),
 			accept("DNS Record Type"), accept("Advanced options?")},
 		map[string]any{"transport": "vaydns", "backend": "socks"},
 	},
 	"vaydns with every option": {
 		[]uitest.Step{choose("Transport Type", "VayDNS"), choose("Backend", "socks"), enter("Tunnel Tag", "new"), enter("Domain", "n.example.com"), enter("MTU", "600"),
-			enter("Idle Timeout", " 1m "), enter("Keepalive Interval", "20s "), enter("Queue Size", "256"),
+			enter("Idle Timeout", " 1m "), enter("Keepalive Interval", "20s "),
 			choose("DNS Record Type", "A"), enter("MTU", "800").Shows("at least 730"),
-			choose("Advanced options?", "Yes"), enter("Fallback Address", " 127.0.0.1:8888 "), enter("KCP Window Size", "64"), choose("Queue Overflow", "Block"), choose("Log Level", "Debug")},
-		map[string]any{"transport": "vaydns", "backend": "socks", "mtu": 800, "idle-timeout": "1m", "keepalive": "20s", "queue-size": 256,
-			"record-type": "a", "fallback": "127.0.0.1:8888", "kcp-window-size": 64, "queue-overflow": "block", "log-level": "debug"},
+			choose("Advanced options?", "Yes"), enter("Fallback Address", " 127.0.0.1:8888 "), choose("Log Level", "Debug")},
+		map[string]any{"transport": "vaydns", "backend": "socks", "mtu": 800, "idle-timeout": "1m", "keepalive": "20s",
+			"record-type": "a", "fallback": "127.0.0.1:8888", "log-level": "debug"},
 	},
 }
 
@@ -70,7 +70,7 @@ func withDefaults(t config.TunnelConfig) config.TunnelConfig {
 	if t.VayDNS != nil {
 		v := *t.VayDNS
 		v.IdleTimeout, v.KeepAlive = v.ResolvedVayDNSIdleTimeout(), v.ResolvedVayDNSKeepAlive()
-		v.QueueSize, v.RecordType = cmp.Or(v.QueueSize, config.DefaultVayDNSQueueSize), cmp.Or(v.RecordType, "txt")
+		v.RecordType = cmp.Or(v.RecordType, "txt")
 		t.VayDNS = &v
 	}
 	return t
@@ -105,7 +105,7 @@ func TestMenuMakesTheSameTunnelAsFlags(t *testing.T) {
 // Esc at any question cancels the whole add.
 func TestMenuCancelsTunnelAdd(t *testing.T) {
 	titles := []string{"Transport Type", "Backend", "Tunnel Tag", "Domain", "MTU", "Idle Timeout",
-		"Keepalive Interval", "Queue Size", "DNS Record Type", "MTU", "Advanced options?", "Fallback Address", "KCP Window Size", "Queue Overflow", "Log Level"}
+		"Keepalive Interval", "DNS Record Type", "MTU", "Advanced options?", "Fallback Address", "Log Level"}
 	steps := menuTunnels["vaydns with every option"].steps
 	if len(titles) != len(steps) {
 		t.Fatalf("%d titles for %d questions", len(titles), len(steps))
@@ -131,13 +131,11 @@ func TestMenuAsksAgain(t *testing.T) {
 		enter("MTU", "99"), enter("MTU", "abc").Shows("MTU must be a number between 512 and 1400"), enter("MTU", "").Shows("⚠"),
 		enter("Idle Timeout", "soon"), enter("Idle Timeout", "10s").Shows("⚠"),
 		enter("Keepalive Interval", "10s"), enter("Keepalive Interval", " 2s").Shows("keepalive must be less than idle timeout"),
-		enter("Queue Size", "31"), enter("Queue Size", "32").Shows("between 32 and 65535"),
 		choose("DNS Record Type", "TXT"), choose("Advanced options?", "Yes"),
 		enter("Fallback Address", "nowhere"), enter("Fallback Address", "").Shows("⚠"),
-		enter("KCP Window Size", "33"), enter("KCP Window Size", "").Shows("between 1 and 32"),
-		accept("Queue Overflow"), accept("Log Level"))
+		accept("Log Level"))
 	got, err := askTunnel(&actions.Context{Values: map[string]any{}}, menuConfig())
-	if err != nil || got == nil || got.Tag != "new" || got.Domain != "n.example.com" || got.VayDNS.QueueSize != 32 || got.VayDNS.MTU != config.DefaultMTU {
+	if err != nil || got == nil || got.Tag != "new" || got.Domain != "n.example.com" || got.VayDNS.MTU != config.DefaultMTU {
 		t.Errorf("got %+v, %v", got, err)
 	}
 }
@@ -150,13 +148,13 @@ func TestMenuLabels(t *testing.T) {
 		{"SRV", "Info", "srv", ""}, {"AAAA", "Info", "aaaa", ""},
 	} {
 		t.Run(tt.record+" "+tt.level, func(t *testing.T) {
-			uitest.Answer(t, append(first[:8:8], choose("DNS Record Type", tt.record), choose("Advanced options?", "Yes"),
-				enter("Fallback Address", ""), enter("KCP Window Size", ""), choose("Queue Overflow", "Drop"), choose("Log Level", tt.level))...)
+			uitest.Answer(t, append(first[:7:7], choose("DNS Record Type", tt.record), choose("Advanced options?", "Yes"),
+				enter("Fallback Address", ""), choose("Log Level", tt.level))...)
 			got, err := askTunnel(&actions.Context{Values: map[string]any{}}, menuConfig())
 			if err != nil || got == nil {
 				t.Fatal(got, err)
 			}
-			if v := got.VayDNS; v.RecordType != tt.wantRecord || v.LogLevel != tt.wantLevel || v.QueueOverflow != "" {
+			if v := got.VayDNS; v.RecordType != tt.wantRecord || v.LogLevel != tt.wantLevel {
 				t.Errorf("got %+v", v)
 			}
 		})
@@ -265,7 +263,7 @@ func TestMenuRefusesLongDomains(t *testing.T) {
 	tooLong, long := strings.Repeat(label, 4)+"com", strings.Repeat(label, 2)+"com"
 	uitest.Answer(t, choose("Transport Type", "VayDNS"), choose("Backend", "socks"), enter("Tunnel Tag", "new"),
 		enter("Domain", tooLong), enter("Domain", long).Shows("too long for VayDNS").Has(tooLong),
-		accept("MTU"), accept("Idle Timeout"), accept("Keepalive Interval"), accept("Queue Size"),
+		accept("MTU"), accept("Idle Timeout"), accept("Keepalive Interval"),
 		choose("DNS Record Type", "CNAME"), choose("DNS Record Type", "TXT").Shows("too long for the record type cname"), cancel("Advanced options?"))
 	if _, err := askTunnel(&actions.Context{Values: map[string]any{}}, menuConfig()); err != nil {
 		t.Error(err)
@@ -335,7 +333,7 @@ func TestMenuModeSwitchSharedDomain(t *testing.T) {
 func TestMenuDomainLimits(t *testing.T) {
 	name := func(n int) string { return strings.Repeat(strings.Repeat("a", 49)+".", 5)[:n-4] + "a.co" }
 	uitest.Answer(t, choose("Transport Type", "VayDNS"), choose("Backend", "socks"), enter("Tunnel Tag", "new"), enter("Domain", name(207)), enter("Domain", name(206)).Shows("too long for VayDNS"),
-		accept("MTU"), accept("Idle Timeout"), accept("Keepalive Interval"), accept("Queue Size"), accept("DNS Record Type"), cancel("Advanced options?"))
+		accept("MTU"), accept("Idle Timeout"), accept("Keepalive Interval"), accept("DNS Record Type"), cancel("Advanced options?"))
 	if _, err := askTunnel(&actions.Context{Values: map[string]any{}}, menuConfig()); err != nil {
 		t.Error(err)
 	}

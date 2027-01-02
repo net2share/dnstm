@@ -178,11 +178,11 @@ All settings are optional, and the defaults suit most servers.
 | `private_key` | `server.key` in the [folder of the tunnel](#files-on-disk) | The file with the private key. DNSTM makes it if it is missing at the default place. A file in another place must exist |
 | `log_level` | `info` | `debug`, `info`, `warning` or `error` |
 | `fallback` | none | An address, such as `127.0.0.1:8888`, that gets the UDP packets that are not DNS. It works only in single mode: in multi mode, the DNS router drops these packets |
-| `queue_size` | `512` | The size of the packet queue, at least 32. Below 256, fast downloads get much slower. Above 131071, set `kcp_window_size` too |
-| `kcp_window_size` | half of `queue_size` | Keep the default, see [KCP window](#kcp-window). At most `queue_size`, and at most 65535 |
-| `queue_overflow` | `drop` | What happens when the queue is full: `drop` loses packets, `block` makes the sender wait |
 | `dnstt_compat` | `false` | [Deprecated](#deprecated-vaydns-settings). The message format of DNSTT. The record type is then always `txt`, and the defaults are `2m` for `idle_timeout` and `10s` for `keep_alive` |
 | `clientid_size` | none | [Deprecated](#deprecated-vaydns-settings). The only size of client IDs, in bytes, that the server accepts. Without it, or with `2`, clients can use 2 or 4 |
+| `queue_size` | `512` | [Deprecated](#deprecated-vaydns-settings). The size of the packet queue, at least 32. Below 256, fast downloads get much slower. Above 131071, set `kcp_window_size` too |
+| `kcp_window_size` | half of `queue_size` | [Deprecated](#deprecated-vaydns-settings). The [KCP window](#kcp-window) in packets, at most `queue_size`, and at most 65535 |
+| `queue_overflow` | `drop` | [Deprecated](#deprecated-vaydns-settings). What happens when the queue is full: `drop` loses packets, `block` makes the sender wait |
 
 #### KCP window
 
@@ -190,21 +190,23 @@ All settings are optional, and the defaults suit most servers.
 
 If you have set 64 or 128 because websites loaded slowly beside a download, remove it: it no longer helps if there are few queries per second. On a fast path, 64 halves the speed of downloads, and 128 makes them 9 to 16 % slower. See [Websites load slowly beside a download](https://net2share.com/vaydns/tuning/#websites-load-slowly-beside-a-download) of VayDNS.
 
-`tunnel add`, `config load` and `config validate` warn about tunnels with a window below 128, and so does `dnstm update` when it installs a new `vaydns-server`. To change one, remove `kcp_window_size` from its `vaydns` part, and also a `queue_size` below 256, as in [Change a setting](#change-a-setting). Clients need no change.
+`kcp_window_size` is [deprecated](#deprecated-vaydns-settings), so remove it. Also remove a `queue_size` other than 512, because without `kcp_window_size`, the window is half of it. Clients need no change.
 
 #### Deprecated VayDNS settings
 
-These two still work, but `tunnel add`, `config load` and `config validate` warn about them. Change them as in [Change a setting](#change-a-setting).
+These still work, but `tunnel add`, `config load` and `config validate` warn about them. For the last three, `dnstm update` does so too when it installs a new `vaydns-server`. Change them as in [Change a setting](#change-a-setting).
 
 **`dnstt_compat`** goes away with VayDNS 0.5. What to do depends on the clients:
 
 - **Some use `dnstt-client`:** change the `transport` of the tunnel to `dnstt`, rename its `vaydns` part to `dnstt`, and keep only `mtu` and `private_key` in it. The tunnel keeps its key. The clients need no change, also not `vaydns-client` with `-dnstt-compat`.
 - **All use `vaydns-client`:** remove `dnstt_compat`, and also `idle_timeout` and `keep_alive`, which have the values for DNSTT. At the same time, leave out `-dnstt-compat`, `-idle-timeout` and `-keepalive` at the clients. With `-max-qname-len 253`, their uploads stay as fast as before. If the domain has more than 54 characters, they need it to connect.
 
-**`clientid_size`** will be ignored by VayDNS 0.5.
+**`clientid_size`** goes away with VayDNS 0.5.
 
 - **If it is 4,** as in tunnels that DNSTM v0.8.1 or v0.8.2 made, you can remove it. The clients keep working, and those with 2 bytes can connect too. This needs `vaydns-server` v0.3.0 or later, which `sudo dnstm update --force` installs. Keep the 4 if hundreds of people use the tunnel, some with a `vaydns-client` before v0.3.0, see [Servers with many users](https://net2share.com/vaydns/upgrading/#servers-with-many-users) of VayDNS.
 - **Another size:** keep it as long as clients set it.
+
+**`queue_size`, `kcp_window_size` and `queue_overflow`** go away with VayDNS 0.5. Remove them: the defaults are best, and clients need no change. DNSTM itself writes the size 512 into the config. It is the default, and you can leave it.
 
 The log of a tunnel can also call the option `-record-type` deprecated. You need not do anything about that.
 

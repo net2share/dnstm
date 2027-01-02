@@ -106,7 +106,7 @@ func HandleConfigLoad(ctx *actions.Context) error {
 	ctx.Output.Status("Configuration validated")
 	warnLongDomains(ctx, newCfg)
 	warnDeprecated(ctx, newCfg)
-	warnSmallWindows(ctx, newCfg)
+	warnQueueSettings(ctx, newCfg)
 	warnSharedDomains(ctx, newCfg)
 
 	if err := installOnDemand(ctx, newCfg); err != nil {
