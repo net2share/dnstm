@@ -2,11 +2,15 @@ package handlers
 
 import (
 	"io"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/net2share/dnstm/internal/actions"
+	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/testutil"
 	"github.com/net2share/dnstm/internal/updater"
 )
 
@@ -70,6 +74,39 @@ func TestUpdateSummaryNamesRestarts(t *testing.T) {
 	report.DnstmUpdate = &updater.VersionInfo{Current: "v1", Latest: "v2"}
 	if got := formatUpdateSummary(report); !strings.Contains(got, "Clients of any tunnel") {
 		t.Errorf("an update of dnstm: %q", got)
+	}
+}
+
+// While the config is broken, an update replaces and restarts nothing that
+// needs it, and says so.
+func TestUpdateBrokenConfig(t *testing.T) {
+	testutil.FakeServer(t, []string{"dnstm-socks"}, nil)
+	old := updater.BinDir
+	t.Cleanup(func() { updater.BinDir = old })
+	updater.BinDir = t.TempDir()
+	names := []string{"dnstm-dnsrouter", "dnstm-socks"}
+	write := func(content string) {
+		if err := os.WriteFile(config.GetConfigPath(), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("{,")
+	ctx := &actions.Context{Values: map[string]any{"binaries": true, "force": true}, Output: &updateOutput{}}
+	if err := HandleUpdate(ctx); err == nil || !strings.Contains(err.Error(), "no program is replaced") {
+		t.Errorf("update: %v", err)
+	}
+	if got, err := restartable(slices.Clone(names)); len(got) != 0 || err == nil || !strings.HasSuffix(err.Error(), "run 'systemctl restart dnstm-socks'") {
+		t.Errorf("broken: %q, %v", got, err)
+	}
+	if err := ApplyUpgrades(&NoteWriter{W: io.Discard}); err == nil {
+		t.Error("the new version does not say that it cannot read the config")
+	}
+	write("{}")
+	if got, err := restartable(slices.Clone(names)); len(got) != 2 || err != nil {
+		t.Errorf("good: %q, %v", got, err)
+	}
+	if err := ApplyUpgrades(&NoteWriter{W: io.Discard}); err != nil {
+		t.Errorf("good: %v", err)
 	}
 }
 

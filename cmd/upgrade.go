@@ -19,7 +19,7 @@ var applyUpgradesCmd = &cobra.Command{
 		if err := osdetect.RequireRoot(); err != nil {
 			return err
 		}
-		return handlers.RunPendingUpgrades(&handlers.NoteWriter{W: os.Stdout})
+		return handlers.ApplyUpgrades(&handlers.NoteWriter{W: os.Stdout})
 	},
 }
 

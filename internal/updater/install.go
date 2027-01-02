@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/net2share/dnstm/internal/binary"
+	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/service"
 	"github.com/net2share/dnstm/internal/syscmd"
 )
@@ -66,6 +67,10 @@ func (u BinaryUpdate) oldPath() string { return filepath.Join(workDir("old"), st
 // nothing that a tunnel runs, so it may be interrupted. Every update is
 // attempted; the error lists all that failed.
 func DownloadBinaryUpdates(updates []BinaryUpdate, statusFn StatusFunc) (ready []BinaryUpdate, err error) {
+	// It names the tunnels to restart, and to look at afterwards.
+	if _, err := loadConfig(); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("no program is replaced while the config cannot be read; correct %s, then update again: %w", config.GetConfigPath(), err)
+	}
 	var errs []error
 	for _, u := range updates {
 		status(statusFn, "Updating %s to %s...", u.Binary, u.LatestVersion)
