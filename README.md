@@ -170,4 +170,4 @@ sudo ./dnstm install
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The licenses of the libraries in the program come with each release, in `THIRD-PARTY.txt`.

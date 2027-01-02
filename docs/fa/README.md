@@ -201,6 +201,6 @@ sudo ./dnstm install
 
 ## لایسنس
 
-[MIT](../../LICENSE)
+[MIT](../../LICENSE). مجوز کتابخانه‌های داخل برنامه همراه هر نسخهٔ منتشرشده، در فایل `THIRD-PARTY.txt`، می‌آید.
 
 </div>

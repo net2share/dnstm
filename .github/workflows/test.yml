@@ -48,6 +48,9 @@ jobs:
       - name: Shellcheck
         run: shellcheck install.sh scripts/*.sh
 
+      - name: Licenses of the libraries
+        run: sh scripts/third-party.sh > /dev/null
+
       - name: Unit tests
         shell: bash # with pipefail
         run: go list ./... | grep -v /tests/ | xargs go test -race

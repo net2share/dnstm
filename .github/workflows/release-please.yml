@@ -73,6 +73,10 @@ jobs:
           go build -trimpath -ldflags="-s -w -X main.Version=${VERSION} -X main.BuildTime=${BUILD_TIME}" -o "${OUTPUT_NAME}" .
           chmod +x "${OUTPUT_NAME}"
 
+      - name: Licenses of the libraries
+        if: matrix.goarch == 'amd64' # one file for all platforms
+        run: sh scripts/third-party.sh > dnstm-THIRD-PARTY.txt
+
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
@@ -96,6 +100,7 @@ jobs:
           mkdir -p release
           find artifacts -type f -name 'dnstm-*' -exec cp {} release/ \;
           cd release
+          mv dnstm-THIRD-PARTY.txt THIRD-PARTY.txt
           for f in dnstm-*; do
             sha256sum "$f" > "$f.sha256"
           done
