@@ -110,6 +110,8 @@ sudo dnstm router mode single         # Back to one
 sudo dnstm router switch -t TUNNEL    # Single mode: choose the active tunnel
 ```
 
+**In multi mode, give each tunnel a registered domain of its own,** such as `t.example.com` and `t.example.net`, not two names below `example.com`. Otherwise, a large DNS resolver can stop answering for all of them when they are busy, see [Single mode and multi mode](https://net2share.com/dnstm/commands/#single-mode-and-multi-mode).
+
 ## A server on a restricted network
 
 Such a server can use the free internet of another server in two ways:

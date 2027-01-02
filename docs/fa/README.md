@@ -1,4 +1,4 @@
-<!-- translated from: 12e5606b99b1 -->
+<!-- translated from: 87595ef15128 -->
 # DNSTM
 
 [English](../../README.md)
@@ -128,6 +128,8 @@ sudo dnstm router mode multi          # همهٔ تونل‌ها را هم‌ز�
 sudo dnstm router mode single         # برگشتن به یک تونل
 sudo dnstm router switch -t TUNNEL    # در حالت تک‌تونل: تونل فعال را انتخاب می‌کند
 ```
+
+**در حالت چندتونل، به هر تونل دامنهٔ ثبت‌شدهٔ خودش را بدهید،** مثل `t.example.com` و `t.example.net`، نه دو نام که هر دو به `example.com` ختم می‌شوند. در غیر این صورت، وقتی تونل‌ها پرترافیک هستند، ممکن است یک ریزالور بزرگ DNS به هیچ‌کدام از آن‌ها جواب ندهد، [حالت تک‌تونل و حالت چندتونل](https://net2share.com/fa/dnstm/commands/#single-mode-and-multi-mode) را ببینید.
 
 <a id="a-server-on-a-restricted-network"></a>
 

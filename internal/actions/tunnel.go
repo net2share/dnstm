@@ -325,7 +325,7 @@ func init() {
 				ShortFlag:   'd',
 				Type:        InputTypeText,
 				Required:    true,
-				Description: "Domain whose NS record points to this server. With VayDNS, one of at most 14 characters can also work in networks that let only short names through. With Slipstream, it can have at most 33 characters",
+				Description: "Domain whose NS record points to this server. With VayDNS, one of at most 14 characters can also work in networks that let only short names through. With Slipstream, it can have at most 33 characters. If there are other tunnels, use a different registered domain than theirs",
 				ShowIf:      func(ctx *Context) bool { return !ctx.IsInteractive },
 			},
 			{

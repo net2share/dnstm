@@ -107,6 +107,7 @@ func HandleConfigLoad(ctx *actions.Context) error {
 	warnLongDomains(ctx, newCfg)
 	warnDeprecated(ctx, newCfg)
 	warnSmallWindows(ctx, newCfg)
+	warnSharedDomains(ctx, newCfg)
 
 	if err := installOnDemand(ctx, newCfg); err != nil {
 		return fmt.Errorf("%w (existing setup left unchanged)", err)

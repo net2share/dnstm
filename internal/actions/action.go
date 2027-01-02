@@ -6,6 +6,7 @@ import (
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/notice"
+	"github.com/net2share/go-corelib/tui"
 )
 
 // InputType defines the type of input field.
@@ -66,6 +67,9 @@ type InputField struct {
 	// MenuCheck checks the answer while the menu asks for it, also an empty
 	// one. The command line leaves these checks to the handler.
 	MenuCheck func(ctx *Context, value string) error
+	// MenuAdvice, if set, can have a question about an accepted answer: Yes
+	// asks for the answer again. The command line warns instead.
+	MenuAdvice func(ctx *Context, value string) *tui.ConfirmConfig
 	// DefaultFunc dynamically generates the default value.
 	DefaultFunc func(ctx *Context) string
 	// InteractiveOnly skips CLI flag creation for this input (TUI/interactive only).

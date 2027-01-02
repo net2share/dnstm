@@ -35,7 +35,7 @@ func TestReverseForms(t *testing.T) {
 	port := strconv.Itoa(reverseContext("").Config.FreeProxyPort())
 	link := "dnst://n.example.com/vaydns/reverse?pubkey=" + hexKey + "&secret=" + hexKey + "#way-out"
 	domain := []uitest.Step{enter("Domain", ""), enter("Domain", "example").Shows("Domain is required"), enter("Domain", "R.example.com").Shows("at least two labels").Has("example"),
-		enter("Domain", strings.Repeat("a.", 110)+"example.com").Shows("already used by way-out"), enter("Domain", "n.example.com").Shows("too long for VayDNS")}
+		enter("Domain", strings.Repeat("a.", 110)+"example.com").Shows("already used by way-out"), enter("Domain", "n.example.net").Shows("too long for VayDNS")}
 	tag := []uitest.Step{enter("Tag", "way-out"), enter("Tag", "HOME").Shows("the tag 'way-out' is already in use"), enter("Tag", "New_One").Shows("the tag 'home' is already in use")}
 	proxy := []uitest.Step{enter("Proxy Port", "80").Has(port), enter("Proxy Port", "2001").Shows("between 1024 and 65535"), enter("Proxy Port", port).Shows("port 2001 is already in use")}
 	n, _ := strconv.Atoi(port)
@@ -45,10 +45,10 @@ func TestReverseForms(t *testing.T) {
 		want   map[string]any
 	}{
 		"add": {actions.ActionReverseAdd, [][]uitest.Step{domain, tag, proxy, {accept("Advanced options?").Offers("No", "Yes")}},
-			map[string]any{"domain": "n.example.com", "tag": "New_One", "proxy-port": n, "advanced": "no"}},
-		"add, advanced": {actions.ActionReverseAdd, [][]uitest.Step{{enter("Domain", "n.example.com"), enter("Tag", "new"), accept("Proxy Port"), choose("Advanced options?", "Yes"),
+			map[string]any{"domain": "n.example.net", "tag": "New_One", "proxy-port": n, "advanced": "no"}},
+		"add, advanced": {actions.ActionReverseAdd, [][]uitest.Step{{enter("Domain", "n.example.net"), enter("Tag", "new"), accept("Proxy Port"), choose("Advanced options?", "Yes"),
 			choose("DNS Record Type", "A").Offers("TXT", "CNAME", "A", "AAAA", "MX", "NS", "SRV"), enter("MTU", "1500").Has("1232"), enter("MTU", "700").Shows("between 512 and 1400"), enter("MTU", "730").Shows("at least 730")}},
-			map[string]any{"domain": "n.example.com", "tag": "new", "proxy-port": n, "advanced": "yes", "record-type": "a", "mtu": 730}},
+			map[string]any{"domain": "n.example.net", "tag": "new", "proxy-port": n, "advanced": "yes", "record-type": "a", "mtu": 730}},
 		"join": {actions.ActionReverseJoin, [][]uitest.Step{{enter("Link", ""), enter("Link", "way-out").Shows("Link is required"),
 			enter("Link", "dnst://t.example.com/vaydns/socks?pubkey="+hexKey).Shows("not a dnst:// link"), enter("Link", strings.Replace(link, "n.", "h.", 1)).Shows("for clients of a tunnel"),
 			enter("Link", " "+link+" ").Shows("already joined h.example.com, as 'home'"),
@@ -74,10 +74,37 @@ func TestReverseForms(t *testing.T) {
 	}
 }
 
+// A domain below one that is in use already: the menu asks, and goes back to the
+// domain, on, or out of the form.
+func TestReverseFormAdvisesAnotherDomain(t *testing.T) {
+	const advice = "example.com is in use already"
+	taken := enter("Domain", " n.example.com ")
+	for name, tt := range map[string]struct {
+		mode  string
+		steps []uitest.Step
+		want  string
+	}{
+		"another": {"multi", []uitest.Step{taken, accept(advice).Shows("3 tunnels are below it, such as 'over-ssh'").Offers("Use another domain", "Use this one anyway"),
+			enter("Domain", "n.example.net").Has(" n.example.com "), cancel("Tag")}, "n.example.net"},
+		"anyway":      {"multi", []uitest.Step{taken, choose(advice, "Use this one anyway"), cancel("Tag")}, "n.example.com"},
+		"esc":         {"multi", []uitest.Step{taken, cancel(advice)}, ""},
+		"single mode": {"single", []uitest.Step{taken, choose(advice, "Use this one anyway").Shows("If they run and are busy"), cancel("Tag")}, "n.example.com"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			uitest.Answer(t, tt.steps...)
+			ctx := reverseContext("")
+			ctx.Config.Route.Mode = tt.mode
+			if err := collectInputs(ctx, actions.Get(actions.ActionReverseAdd)); err != errCancelled || ctx.GetString("domain") != tt.want {
+				t.Errorf("got %q, %v", ctx.GetString("domain"), err)
+			}
+		})
+	}
+}
+
 func TestReverseFormsCancel(t *testing.T) {
 	const add, join = actions.ActionReverseAdd, actions.ActionReverseJoin
 	link := enter("Link", "dnst://n.example.com/vaydns/reverse?pubkey="+hexKey+"&secret="+hexKey)
-	domain := enter("Domain", "n.example.com")
+	domain := enter("Domain", "n.example.net")
 	yes := choose("Advanced options?", "Yes")
 	for _, tt := range []struct {
 		action string

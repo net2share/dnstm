@@ -58,6 +58,10 @@ func HandleTunnelList(ctx *actions.Context) error {
 		ctx.Output.Println("\n* = active tunnel")
 	}
 	ctx.Output.Println()
+	if len(cfg.SharedDomains()) > 0 {
+		warnSharedDomains(ctx, cfg)
+		ctx.Output.Println()
+	}
 
 	return nil
 }

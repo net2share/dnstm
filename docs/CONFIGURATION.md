@@ -50,7 +50,7 @@ If something is wrong with the file, nothing changes. If a tunnel does not stay 
 
 Set the [DNS records](../README.md#1-set-the-dns-records) of the new domain, and then change the `domain` of the tunnel in the file, as above. The key stays, but clients need the new domain, so [share](CLI.md#share-a-tunnel) the tunnel again.
 
-To use the old and the new domain at the same time, add a second tunnel in multi mode. If it should have the same key, [put a copy of the key](#your-own-key-or-certificate) into its folder first.
+To use the old and the new domain at the same time, add a second tunnel in multi mode. The two should be [different registered domains](CLI.md#a-registered-domain-for-each-tunnel), not two names below one. If it should have the same key, [put a copy of the key](#your-own-key-or-certificate) into its folder first.
 
 ### Set up a server from a file
 
@@ -69,7 +69,7 @@ On a new server, this is a quick way to get several tunnels. The file can be sho
       "tag": "my-ssh-tunnel",
       "transport": "vaydns",
       "backend": "ssh",
-      "domain": "s.example.com"
+      "domain": "s.example.net"
     }
   ],
   "route": { "mode": "multi" }
@@ -147,7 +147,7 @@ A file that you load may also have uppercase letters and underscores in tags, an
 | `tag` | (required) | The [name](#tags) of the tunnel |
 | `transport` | (required) | `vaydns`, `dnstt` or `slipstream`. We recommend `vaydns` for new tunnels |
 | `backend` | (required) | The tag of the [backend](#backends) |
-| `domain` | (required) | The domain whose NS record points to this server. In multi mode, each tunnel needs its own |
+| `domain` | (required) | The domain whose NS record points to this server. In multi mode, each tunnel needs its own, and should have [a registered domain of its own](CLI.md#a-registered-domain-for-each-tunnel) |
 | `enabled` | `true` | Whether the tunnel runs in multi mode. In single mode, `route.active` decides. The commands that start, stop or switch tunnels set it |
 | `port` | the first free one from 5310 on | The port on `127.0.0.1` where the tunnel listens in multi mode: 1024 to 65535, another one for each tunnel |
 | `vaydns`, `dnstt`, `slipstream` | see below | The settings of the transport |

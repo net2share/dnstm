@@ -22,6 +22,7 @@ Or choose Update in the menu.
 - Your settings, keys and links stay valid.
 - If a running tunnel does not work with its new program, the old one stays or comes back, and the update ends with an error that names the tunnel. Correct the tunnel, and update again.
 - **If you use [SSH Tunnel Users](CLI.md#ssh-tunnel-users):** Unix socket, agent and X11 forwarding and `ssh -w` are off for tunnel users after the update, even if the server allows them for other users. If your tunnel users need one of them, add its setting at the end of `99-tunnel-password.conf` (users with a password) or `99-tunnel-key.conf` (users with a key) in `/etc/ssh/sshd_config.d`, and run `sudo sshtun-user configure --refresh`.
+- **If several tunnels share a registered domain,** such as `t.example.com` and `u.example.com`, they go on running in multi mode as before. But DNSTM now advises against it, and names them in `tunnel list` and `tunnel status`. [A registered domain for each tunnel](CLI.md#a-registered-domain-for-each-tunnel) says why.
 - Do not use `--self` for an upgrade. It leaves the old tunnel programs in place, and the new DNSTM needs the new ones for some things.
 - It never installs a new major version, such as 1.0 from 0.x.
 

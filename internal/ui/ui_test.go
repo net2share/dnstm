@@ -22,7 +22,7 @@ func TestAskShowsOneReason(t *testing.T) {
 			return errors.New("not " + v)
 		}
 		return nil
-	})
+	}, nil)
 	if value != "good" || !ok || err != nil {
 		t.Errorf("got %q, %v, %v", value, ok, err)
 	}
@@ -46,10 +46,39 @@ func TestAskDropsLinks(t *testing.T) {
 			return errors.New("made by 'dnstm reverse add'")
 		}
 		return nil
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if shown[1].Value != "" || strings.Contains(shown[1].Description, "dnstm") || !strings.Contains(shown[1].Description, "Reverse tunnels") {
 		t.Errorf("%+v", shown[1])
+	}
+}
+
+// Advice about an answer leads back to the field, without the reason of an
+// earlier wrong answer. An emptied field does not take the answer again.
+func TestAskAdvises(t *testing.T) {
+	defer func(input func(tui.InputConfig) (string, bool, error), menu func(tui.MenuConfig) (string, error)) {
+		RunInput, RunMenu = input, menu
+	}(RunInput, RunMenu)
+	typed := []string{"wrong", "poor", "", "good"}
+	var shown []tui.InputConfig
+	RunInput = func(c tui.InputConfig) (string, bool, error) {
+		shown = append(shown, c)
+		return typed[len(shown)-1], true, nil
+	}
+	RunMenu = func(c tui.MenuConfig) (string, error) { return c.Options[c.Selected].Value, nil }
+	value, ok, err := Ask(tui.InputConfig{Description: "Hint"}, func(v string) error {
+		if v == "wrong" || v == "" {
+			return errors.New("not '" + v + "'")
+		}
+		return nil
+	}, func(v string) *tui.ConfirmConfig {
+		if v == "poor" {
+			return &tui.ConfirmConfig{Title: "Better?", Default: true}
+		}
+		return nil
+	})
+	if value != "good" || !ok || err != nil || len(shown) != 4 || shown[2].Value != "poor" || shown[2].Description != "Hint" || !strings.Contains(shown[3].Description, "not ''") {
+		t.Errorf("got %q, %v, %v: %+v", value, ok, err, shown)
 	}
 }

@@ -204,6 +204,7 @@ func HandleInstall(ctx *actions.Context) error {
 			return failProgress(ctx, fmt.Errorf("reinstalled, but %w", err))
 		}
 		ctx.Output.Status(fmt.Sprintf("Switched to %s", GetModeDisplayName(switchTo)))
+		warnSharedDomains(ctx, cfg)
 	} else if redownload { // a switch restarts them itself
 		if err := restartTunnels(statusFn); err != nil {
 			return failProgress(ctx, fmt.Errorf("reinstalled, but not every tunnel runs: %w", err))
