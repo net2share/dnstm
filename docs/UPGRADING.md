@@ -35,8 +35,8 @@ More about the command is in [Commands](CLI.md#update-command). What is new in e
 
 The update brings VayDNS v0.4.2. All tunnels that run, the DNS router and the SOCKS proxy restart.
 
-- **Very slow networks:** the new server alone makes VayDNS better there, also for clients that you do not update. Uploads get through that broke off before, and a download goes on sooner after an outage.
-- **Clients** with v0.4.1 need no update, and nobody needs a new link.
+- **Very slow networks:** with the new server alone, uploads get through that broke off before, and a download goes on sooner after an outage. This is for clients with v0.4.1.
+- **Clients** with v0.4.1 need no update, and nobody needs a new link. Older clients work as before, but should be updated to profit fully.
 - **Queue settings:** `queue_size`, `kcp_window_size` and `queue_overflow` work as before, but are deprecated. The update names the tunnels that have them. Remove them when you can: [Deprecated VayDNS settings](CONFIGURATION.md#deprecated-vaydns-settings).
 - **If this server is the way out of a reverse tunnel:** each DNS resolver now gets at most 700 queries a second, whichever it is. With the default resolvers, nothing changes. If your list has two addresses of one provider, such as `8.8.8.8` and `8.8.4.4`, they now get 700 each. That can be too much for the provider, so [take only one of them](REVERSE.md#resolvers).
 
