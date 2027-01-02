@@ -153,6 +153,28 @@ func (t *TunnelConfig) checkVayDNSRoom() error {
 	}
 }
 
+// shortNames is the -max-qname-len with which clients work in networks that let
+// only names of up to about 60 characters through.
+const shortNames = 61
+
+// MaxShortDomain returns how many characters the domain of a VayDNS tunnel can
+// have to work in such a network, or 0 if it never works there.
+func (v *VayDNSConfig) MaxShortDomain() int {
+	id := oldVayDNSClientIDSize
+	if !v.AcceptsBothClientIDSizes() {
+		if v.DnsttCompat {
+			return 0
+		}
+		id = v.ClientIDSize
+	}
+	for n := shortNames; n > 0; n-- {
+		if nameRoom(shortNames, strings.Repeat("a", n))-1-id >= minData {
+			return n
+		}
+	}
+	return 0
+}
+
 // CheckInterval checks a VayDNS timeout: with one of zero or less every
 // session fails, though the server starts.
 func CheckInterval(s string) error {

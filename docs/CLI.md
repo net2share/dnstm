@@ -468,9 +468,9 @@ Some networks let only names of up to about 60 characters through. There, VayDNS
 - **The domain of the tunnel** has at most 14 characters and 4 labels, the parts between the dots. `t.example.com` has 13 characters and 3 labels.
 - **Clients** use `vaydns-client` with `-max-qname-len 61`.
 
-Downloads work, but uploads are very slow.
+Downloads work, but uploads are very slow. If a tunnel does not fit such networks, DNSTM says so after `tunnel add` and in `tunnel status`. The tunnel works everywhere else.
 
-If the tunnel has a client ID size of 4, as all that were added with v0.8.1 and v0.8.2, the domain can have at most 11 characters. `tunnel status` shows the size. With `--dnstt-compat`, it does not work at all.
+If the tunnel has a client ID size of 4, as all that were added with v0.8.1 and v0.8.2, the domain can have at most 11 characters. `tunnel status` shows the size. If you remove `clientid_size` from the [config](CONFIGURATION.md#deprecated-vaydns-settings) and share the link again, 14 are possible. With `--dnstt-compat`, it does not work at all.
 
 See [Resolvers that take only short names](https://net2share.com/vaydns/resolvers/#resolvers-that-take-only-short-names) of VayDNS for more.
 
