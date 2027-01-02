@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.9.5](https://github.com/net2share/dnstm/compare/v0.9.4...v0.9.5) (2027-01-02)
+
+
+### Features
+
+* several domains for one VayDNS tunnel ([#266](https://github.com/net2share/dnstm/issues/266)) ([f080786](https://github.com/net2share/dnstm/commit/f080786cc8052a47df79f857ac3db34c5b0ff60a))
+* show each tunnel only its own files ([#253](https://github.com/net2share/dnstm/issues/253)) ([4d6d624](https://github.com/net2share/dnstm/commit/4d6d624419294385aa997e23c9ffdbf2a40cf016))
+* use VayDNS v0.4.3 ([#265](https://github.com/net2share/dnstm/issues/265)) ([82f5022](https://github.com/net2share/dnstm/commit/82f502294c8b44a95cf52841428a2c4b96e800c7))
+
+
+### Bug Fixes
+
+* let the services into /etc/dnstm also with a strict umask ([#262](https://github.com/net2share/dnstm/issues/262)) ([0d287cb](https://github.com/net2share/dnstm/commit/0d287cb35496ab0003e7650916815d556fde1522))
+* **update:** replace no tunnel program while the config cannot be read ([#263](https://github.com/net2share/dnstm/issues/263)) ([566c393](https://github.com/net2share/dnstm/commit/566c393236e2af2ac784be3bf39261fa076a9a90))
+* **update:** try tunnels again that systemd has given up on, and leave stopped ones alone ([#264](https://github.com/net2share/dnstm/issues/264)) ([056822b](https://github.com/net2share/dnstm/commit/056822b60946656d3bc2955302e038ab0ac01ee6))
+
 ## [0.9.4](https://github.com/net2share/dnstm/compare/v0.9.3...v0.9.4) (2027-01-02)
 
 
