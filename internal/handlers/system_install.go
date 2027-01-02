@@ -304,7 +304,8 @@ func ensureDnstmInstalled(ctx *actions.Context) (bool, error) {
 		return false, fmt.Errorf("failed to create destination: %w", err)
 	}
 
-	if _, err := io.Copy(dst, src); err != nil {
+	_, err = io.Copy(dst, src)
+	if err := errors.Join(err, dst.Chmod(0755)); err != nil { // whatever the umask is
 		dst.Close()
 		os.Remove(tmpPath)
 		return false, fmt.Errorf("failed to copy binary: %w", err)

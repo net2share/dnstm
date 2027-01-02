@@ -262,6 +262,9 @@ func (r *Router) Tunnels() []*Tunnel {
 	return r.tunnels
 }
 
+// dnstmCanRead is a seam for tests, as only root can try it.
+var dnstmCanRead = system.CheckDnstmUserCanRead
+
 // Initialize initializes the router configuration and directories.
 func Initialize() error {
 	// Create main config directory with 0755 to allow dnstm user to traverse
@@ -291,6 +294,12 @@ func Initialize() error {
 		}
 	}
 
+	// With a strict umask, the directory was made for root alone.
+	if dnstmCanRead(config.TunnelsDir, nil) != nil {
+		if err := os.Chmod(config.ConfigDir, 0755); err != nil {
+			return fmt.Errorf("failed to let dnstm's services into %s: %w", config.ConfigDir, err)
+		}
+	}
 	return nil
 }
 
