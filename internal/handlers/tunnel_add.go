@@ -730,6 +730,10 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 			ctx.Output.Println()
 			ctx.Output.Warning(w)
 		}
+		if w := actions.LongDomainWarning(tunnelCfg); w != "" {
+			ctx.Output.Println()
+			ctx.Output.Warning(w)
+		}
 	}
 
 	if note := rootKeyNote(backend); note != "" {

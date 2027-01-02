@@ -83,6 +83,13 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 	if sharedNote != "" {
 		mainSection.Rows = append(mainSection.Rows, actions.InfoRow{Key: "Note", Value: sharedNote})
 	}
+	var longNote string
+	if cfg == nil || !cfg.IsReverse(tunnelCfg) { // whose client is not in the restricted network
+		longNote = actions.LongDomainNote(tunnelCfg)
+	}
+	if longNote != "" {
+		mainSection.Rows = append(mainSection.Rows, actions.InfoRow{Key: "Note", Value: longNote})
+	}
 	infoCfg.Sections = append(infoCfg.Sections, mainSection)
 
 	// Show certificate/key info based on transport type
@@ -199,6 +206,10 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 	}
 	if sharedNote != "" {
 		ctx.Output.Warning(sharedNote)
+		ctx.Output.Println()
+	}
+	if longNote != "" {
+		ctx.Output.Info(longNote)
 		ctx.Output.Println()
 	}
 
