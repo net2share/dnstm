@@ -50,9 +50,49 @@ func FollowAddress(cfg *config.Config) error {
 		return fmt.Errorf("tunnel '%s': %w", tag, err)
 	}
 	if now, ok := boundAddress(tag); ok {
-		notice.Warnf("the address %s is no longer on this server; tunnel '%s' now uses %s", old, tag, now)
+		noteMoved(old, now, tag)
 	}
 	return nil
+}
+
+func noteMoved(old, now netip.Addr, tag string) {
+	notice.Warnf("the address %s is no longer on this server; tunnel '%s' now uses %s", old, tag, now)
+}
+
+// PlanUnit works out the unit of a tunnel whose settings have changed, and
+// returns what writes it; a service that runs is left running. In single mode,
+// the tunnel stays on its address if the server still has that, also if dnstm
+// would choose another one now: the DNS records lead there. If it is gone, the
+// tunnel moves only where FollowAddress would move it.
+func PlanUnit(cfg *config.Config, tag string) (write func() error, err error) {
+	r, err := New(cfg)
+	if err != nil {
+		return nil, err
+	}
+	var unit *pendingUnit
+	var gone netip.Addr
+	if cfg.IsMultiMode() || cfg.Route.Active != tag {
+		unit, err = r.prepareUnit(tag, ServiceModeMulti)
+	} else if addr, ok := boundAddress(tag); ok && !addr.IsLoopback() && !addressGone(addr) {
+		unit, err = r.planUnit(cfg.GetTunnelByTag(tag), &transport.BuildOptions{BindHost: addr.String(), BindPort: 53, Proxy: cfg.GetBackendByTag(config.BuiltinSocksTag)})
+	} else if onlyOtherAddress() {
+		return nil, fmt.Errorf("this server has no address now that is public or on the default route, so tunnel '%s' was left as it is. To move it to another one anyway, switch to multi mode with 'dnstm router mode multi', and then back", tag)
+	} else {
+		gone = addr
+		unit, err = r.prepareUnit(tag, ServiceModeSingle)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return func() error {
+		if err := unit.plan.WriteService(GetServiceName(tag)); err != nil {
+			return err
+		}
+		if now, ok := boundAddress(tag); ok && gone.IsValid() {
+			noteMoved(gone, now, tag)
+		}
+		return nil
+	}, nil
 }
 
 // RestoreUnit creates the tunnel's unit if it is missing, as after a 'config
@@ -105,6 +145,23 @@ func RestoreUnit(cfg *config.Config, tag string) error {
 var onlyOtherAddress = func() bool {
 	_, err := network.GetExternalIP()
 	return err == nil && !network.ExternalIPIsUplink()
+}
+
+// QueryAddress returns the address on which the queries for the tunnel tag
+// arrive, to which its DNS records have to lead, or "". It may be one behind NAT.
+func QueryAddress(cfg *config.Config, tag string) string {
+	addr, ok := boundAddress(tag) // in multi mode, only the DNS router's counts
+	if cfg.IsMultiMode() {
+		host, _, _ := net.SplitHostPort(cfg.Listen.Address)
+		var err error
+		addr, err = netip.ParseAddr(host)
+		ok = err == nil
+	}
+	if ok && !addr.IsLoopback() && !addr.IsUnspecified() {
+		return addr.Unmap().String()
+	}
+	ip, _ := network.GetExternalIP()
+	return ip
 }
 
 // ListensOutside reports whether the tunnel's service listens on an address that

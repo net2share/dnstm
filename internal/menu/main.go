@@ -385,8 +385,11 @@ func tunnelOptions(cfg *config.Config, tag string, isRunning, canStop bool) []tu
 	options := []tui.MenuOption{
 		{Label: "Status", Value: "status"},
 		{Label: "Share", Value: "share"},
-		{Label: "Logs", Value: "logs"},
 	}
+	if t := cfg.GetTunnelByTag(tag); t != nil && config.TakesSeveralDomains(t.Transport) {
+		options = append(options, domainsEntry)
+	}
+	options = append(options, tui.MenuOption{Label: "Logs", Value: "logs"})
 	switch {
 	case cfg.IsSingleMode() && cfg.Route.Active != tag:
 		options = append(options, makeActive(cfg))
@@ -429,12 +432,18 @@ func runTunnelManageMenu(tag string) error {
 		transportName := config.GetTransportTypeDisplayName(tunnelCfg.Transport)
 		choice, err := ui.RunMenu(tui.MenuConfig{
 			Title:       tunnelTitle(tag, state, canStop),
-			Description: fmt.Sprintf("%s → %s (%s)", transportName, tunnelCfg.Domain, handlers.TunnelListen(cfg, tunnelCfg.Tag, tunnelCfg.Port)),
+			Description: fmt.Sprintf("%s → %s (%s)", transportName, config.ShortDomains(tunnelCfg.AllDomains()), handlers.TunnelListen(cfg, tunnelCfg.Tag, tunnelCfg.Port)),
 			Options:     options,
 			Selected:    indexOf(options, cursor),
 		})
 		if err != nil || choice == "" || choice == "back" {
 			return errCancelled
+		}
+
+		if choice == domainsEntry.Value {
+			cursor = choice
+			runDomainsMenu(tag)
+			continue
 		}
 
 		// Execute the action with the tunnel tag as argument

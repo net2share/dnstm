@@ -29,17 +29,51 @@ type SharedDomain struct {
 	Tunnels []TunnelConfig
 }
 
+// registered returns the registered domain of each domain of the tunnel.
+func (t *TunnelConfig) registered() (names []string) {
+	for _, d := range t.AllDomains() {
+		names = append(names, RegisteredDomain(d))
+	}
+	return names
+}
+
+// DomainBelow returns the first domain of the tunnel that is below this
+// registered one, or "".
+func (t *TunnelConfig) DomainBelow(registered string) string {
+	if i := slices.Index(t.registered(), registered); i >= 0 {
+		return t.AllDomains()[i]
+	}
+	return ""
+}
+
+// DoubledDomains returns the registered domains below which the tunnel itself
+// has several domains.
+func (t *TunnelConfig) DoubledDomains() (doubled []string) {
+	names := t.registered()
+	for i, name := range names {
+		if slices.Contains(names[:i], name) && !slices.Contains(doubled, name) {
+			doubled = append(doubled, name)
+		}
+	}
+	return doubled
+}
+
 // SharedDomains returns the registered domains that these tunnels share.
 func SharedDomains(tunnels []TunnelConfig) []SharedDomain {
 	var all []SharedDomain
 	for _, t := range tunnels {
-		domain := RegisteredDomain(t.Domain)
-		i := slices.IndexFunc(all, func(s SharedDomain) bool { return s.Domain == domain })
-		if i < 0 {
-			i = len(all)
-			all = append(all, SharedDomain{Domain: domain})
+		names := t.registered()
+		for n, domain := range names {
+			if slices.Contains(names[:n], domain) {
+				continue
+			}
+			i := slices.IndexFunc(all, func(s SharedDomain) bool { return s.Domain == domain })
+			if i < 0 {
+				i = len(all)
+				all = append(all, SharedDomain{Domain: domain})
+			}
+			all[i].Tunnels = append(all[i].Tunnels, t)
 		}
-		all[i].Tunnels = append(all[i].Tunnels, t)
 	}
 	return slices.DeleteFunc(all, func(s SharedDomain) bool { return len(s.Tunnels) < 2 })
 }
@@ -58,7 +92,7 @@ func (c *Config) SharedDomains() []SharedDomain {
 func (c *Config) SharedWith(domain string) SharedDomain {
 	shared := SharedDomain{Domain: RegisteredDomain(domain)}
 	for _, t := range c.together() {
-		if RegisteredDomain(t.Domain) == shared.Domain && !strings.EqualFold(t.Domain, NormalizeDomain(domain)) {
+		if t.DomainBelow(shared.Domain) != "" && !HasDomain(t.AllDomains(), NormalizeDomain(domain)) {
 			shared.Tunnels = append(shared.Tunnels, t)
 		}
 	}

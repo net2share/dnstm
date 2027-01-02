@@ -44,6 +44,7 @@ dnst://t.example.com/vaydns/socks?pubkey=ab3f…c8&record-type=txt&idle-timeout=
 | --- | --- |
 | the name after `dnst://` | the domain of the tunnel |
 | the two words after it | the transport (`vaydns`, `dnstt`, `slipstream`) and the backend (`socks`, `ssh`, `shadowsocks`, `custom`) |
+| `domains` | further domains of the same tunnel, with commas between them (VayDNS) |
 | `pubkey` | the public key of the server (VayDNS and DNSTT) |
 | `user`, `password` | the login of the proxy or of SSH |
 | `pk` | an SSH key instead of a password. Ask for the key file, or for a password |
@@ -87,11 +88,13 @@ Add these values of the link to the command. You can leave out `record-type=txt`
 
 | In the link | In the command |
 | --- | --- |
+| `domains` | one more `-domain` for each of them, such as `-domain t.example.com -domain t.example.net`. Not with commas |
 | `record-type`, if it is not `txt` | `-record-type`, with the value |
 | `clientid-size`, `idle-timeout`, `keepalive` | the flag with the same name, with the value |
 | `dnstt-compat=true` | `-dnstt-compat`, without a value |
 
-- **In a network that lets only short names through,** add `-max-qname-len 61`. The domain then needs to be [short as well](CLI.md#short-names).
+- **Several domains** need `vaydns-client` v0.4.3 or later. It uses all of them at once: if one is blocked, open connections go on through the others. Older clients use only the last `-domain`, so give them only one.
+- **In a network that lets only short names through,** add `-max-qname-len 61`. All domains in the command then need to be [short as well](CLI.md#short-names).
 - **If a network blocks TXT records,** try another type, such as `-record-type https`. For `a`, the tunnel needs an MTU of at least 730 on the server. Tunnels that use `a` themselves, or the dnstt format, answer only their own type.
 
 ### DNSTT

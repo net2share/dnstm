@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/notice"
@@ -169,10 +170,14 @@ func (t *Tunnel) StatusString() string {
 // GetFormattedInfo returns formatted information about the tunnel, with
 // port and status as those lines.
 func (t *Tunnel) GetFormattedInfo(port, status string) string {
+	domainLabel, domains := "Domain:", []string{t.Domain}
+	if t.Config != nil && len(t.Config.Domains) > 0 {
+		domainLabel, domains = "Domains:", t.Config.AllDomains()
+	}
 	info := fmt.Sprintf(`Tag:       %s
 Transport: %s
 Backend:   %s
-Domain:    %s
+%-10s %s
 Port:      %s
 Service:   %s
 Status:    %s
@@ -180,7 +185,7 @@ Status:    %s
 		t.Tag,
 		config.GetTransportTypeDisplayName(t.Transport),
 		t.Backend,
-		t.Domain,
+		domainLabel, strings.Join(domains, ", "),
 		port,
 		t.ServiceName,
 		status,

@@ -50,7 +50,7 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 		Rows: []actions.InfoRow{
 			{Key: "Transport", Value: config.GetTransportTypeDisplayName(tunnelCfg.Transport)},
 			{Key: "Backend", Value: tunnelCfg.Backend},
-			{Key: "Domain", Value: tunnelCfg.Domain},
+			domainsRow(tunnelCfg.AllDomains()),
 			{Key: "Port", Value: tunnelPortRow(cfg, tunnelCfg)},
 			{Key: "Service", Value: tunnel.ServiceName},
 			{Key: "Status", Value: status},

@@ -1,4 +1,4 @@
-<!-- translated from: 87595ef15128 -->
+<!-- translated from: 56fdf51970d7 -->
 # DNSTM
 
 [English](../../README.md)
@@ -94,7 +94,7 @@ curl --proxy socks5h://USER:PASSWORD@127.0.0.1:7000/ https://wtfismyip.com/text
 
 | ترنسپورت | توضیح |
 | --- | --- |
-| **VayDNS** | تونل DNS خود ما. برای تونل‌های جدید، این را پیشنهاد می‌کنیم |
+| **VayDNS** | تونل DNS خود ما. برای تونل‌های جدید، این را پیشنهاد می‌کنیم. یک تونل می‌تواند [چند دامنه](https://net2share.com/fa/dnstm/configuration/#several-domains) داشته باشد، برای وقتی که یکی از آن‌ها بلاک شود |
 | **DNSTT** | تونل DNS کلاسیک |
 | **Slipstream** | یک تونل DNS با رمزنگاری TLS. کلاینت‌ها فقط می‌توانند از DNS ساده استفاده کنند |
 
@@ -116,7 +116,7 @@ curl --proxy socks5h://USER:PASSWORD@127.0.0.1:7000/ https://wtfismyip.com/text
   <img src="../images/single-mode-light.svg" alt="حالت تک‌تونل: ریزالورهای DNS کوئری‌ها را به پورت ۵۳ سرور شما می‌فرستند، که تونل فعال روی آن گوش می‌دهد. تونل ترافیک را به بک‌اند خود می‌دهد، که به اینترنت وصل می‌شود.">
 </picture>
 
-در **حالت چندتونل (multi)**، چند تونل هم‌زمان اجرا می‌شوند، هر کدام با دامنهٔ خودش. یک روتر DNS روی پورت ۵۳ گوش می‌دهد و هر کوئری را به تونل درست می‌رساند:
+در **حالت چندتونل (multi)**، چند تونل هم‌زمان اجرا می‌شوند، هر کدام با دامنه یا دامنه‌های خودش. یک روتر DNS روی پورت ۵۳ گوش می‌دهد و هر کوئری را به تونل درست می‌رساند:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/multi-mode-dark.svg">
@@ -129,7 +129,7 @@ sudo dnstm router mode single         # برگشتن به یک تونل
 sudo dnstm router switch -t TUNNEL    # در حالت تک‌تونل: تونل فعال را انتخاب می‌کند
 ```
 
-**در حالت چندتونل، به هر تونل دامنهٔ ثبت‌شدهٔ خودش را بدهید،** مثل `t.example.com` و `t.example.net`، نه دو نام که هر دو به `example.com` ختم می‌شوند. در غیر این صورت، وقتی تونل‌ها پرترافیک هستند، ممکن است یک ریزالور بزرگ DNS به هیچ‌کدام از آن‌ها جواب ندهد، [حالت تک‌تونل و حالت چندتونل](https://net2share.com/fa/dnstm/commands/#single-mode-and-multi-mode) را ببینید.
+**در حالت چندتونل، بهتر است هیچ دو تونلی دامنهٔ ثبت‌شدهٔ مشترک نداشته باشند:** از `t.example.com` و `t.example.net` استفاده کنید، نه از دو نام که هر دو به `example.com` ختم می‌شوند. در غیر این صورت، وقتی تونل‌ها پرترافیک هستند، ممکن است یک ریزالور بزرگ DNS به هیچ‌کدام از آن‌ها جواب ندهد، [حالت تک‌تونل و حالت چندتونل](https://net2share.com/fa/dnstm/commands/#single-mode-and-multi-mode) را ببینید.
 
 <a id="a-server-on-a-restricted-network"></a>
 

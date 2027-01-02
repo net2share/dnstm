@@ -1,6 +1,6 @@
 # Configuration
 
-All settings of DNSTM are in one JSON file, `/etc/dnstm/config.json`. For most of them you need no file: [commands and the menu](CLI.md) add tunnels and backends, switch the mode, and set the login of the proxy. This page is for everything else, and for [files](#files-on-disk), [keys](#certificates-and-keys), [ports](#ports) and the [firewall](#firewall-rules).
+All settings of DNSTM are in one JSON file, `/etc/dnstm/config.json`. For most of them you need no file: [commands and the menu](CLI.md) add tunnels and backends, change the domains of a VayDNS tunnel, switch the mode, and set the login of the proxy. This page is for everything else, and for [files](#files-on-disk), [keys](#certificates-and-keys), [ports](#ports) and the [firewall](#firewall-rules).
 
 ## Change a setting
 
@@ -46,11 +46,70 @@ If something is wrong with the file, nothing changes. If a tunnel does not stay 
 | the `ssh` backend | `127.0.0.1:22`, also if your SSH server has another port |
 | the `socks` backend | the one that the server has, with its login. This is the only exception |
 
+### Several domains
+
+A VayDNS tunnel can have up to 8 domains, and so can a [reverse tunnel](REVERSE.md#several-domains). `vaydns-client` v0.4.3 or later uses all of them at once, and so does DNSTM itself on the way out of a reverse tunnel. Older clients and apps use only one, the first in the link.
+
+- **If one domain is blocked,** open connections go on through the others.
+- **Where a resolver limits the queries for each registered domain,** several domains are faster. In our lab, with such a limit, two were about twice as fast as one, and three almost three times. Without such a limit, they are about as fast as one.
+- **Take domains that are registered separately,** such as `t.example.com` and `t.example.net`. Two names below `example.com` help neither against a limit nor if all of `example.com` is blocked.
+- **Take short domains, about as long as the first one.** The longest one sets how much data fits into every query, also for the others. So a long one makes uploads slower for everybody who uses the new link. In networks that let [only short names](CLI.md#short-names) through, clients cannot connect with the new link if one of its domains is too long. With the record types `cname`, `mx`, `ns` and `srv`, a long domain also leaves less room in the answers, even for people with an old link.
+- **Others can see that they belong together,** because a client asks for all of them. If you want to keep a domain for later, do not add it yet.
+
+To add one:
+
+1. Give the tunnel the domain. If it runs, it restarts, which disconnects its clients for a moment.
+
+   ```sh
+   sudo dnstm tunnel domain add -t my-tunnel -d t.example.net
+   ```
+
+2. Set the two DNS records that the command prints. Each domain needs its own NS record. Check it with `dig +trace NS t.example.net`, which must show a line like `t.example.net. 300 IN NS ns.example.net.`.
+3. Only when the records are there, [share](CLI.md#share-a-tunnel) the tunnel again. Old links go on working with the domains that they have.
+
+Older clients and apps do not use the new domain yet, as it is not the first. `--first` makes it the first one, when you add it or later:
+
+```sh
+sudo dnstm tunnel domain add -t my-tunnel -d t.example.net --first
+```
+
+Then share the tunnel again.
+
+In the file, the further domains are in `domains`:
+
+```json
+{
+  "tag": "my-tunnel",
+  "transport": "vaydns",
+  "backend": "socks",
+  "domain": "t.example.com",
+  "domains": ["t.example.net"]
+}
+```
+
+More about clients with several domains is in [Several domains](https://net2share.com/vaydns/resolvers/#several-domains) of VayDNS.
+
 ### Another domain
 
-Set the [DNS records](../README.md#1-set-the-dns-records) of the new domain, and then change the `domain` of the tunnel in the file, as above. The key stays, but clients need the new domain, so [share](CLI.md#share-a-tunnel) the tunnel again.
+The key stays, but clients need the new domain.
 
-To use the old and the new domain at the same time, add a second tunnel in multi mode. The two should be [different registered domains](CLI.md#a-registered-domain-for-each-tunnel), not two names below one. If it should have the same key, [put a copy of the key](#your-own-key-or-certificate) into its folder first.
+**With VayDNS,** the old and the new domain can work side by side until everybody has the new one:
+
+1. Add the new domain as the first one. If the tunnel runs, it restarts, which disconnects its clients for a moment.
+
+   ```sh
+   sudo dnstm tunnel domain add -t my-tunnel -d t.example.net --first
+   ```
+
+2. Set the DNS records that the command prints, and check them with `dig +trace NS t.example.net`, as in [Several domains](#several-domains).
+3. Only when the records are there, [share](CLI.md#share-a-tunnel) the tunnel, and give everybody the new link. Whoever has it uses the new domain, also with older clients and apps. The old links go on working.
+4. When nobody needs the old domain any more, remove it. Links that have only this domain then stop working, and with older clients and apps also links that begin with it. The new link goes on working.
+
+   ```sh
+   sudo dnstm tunnel domain remove -t my-tunnel -d t.example.com --force
+   ```
+
+**With DNSTT and Slipstream,** a tunnel has one domain. Set the [DNS records](../README.md#1-set-the-dns-records) of the new one, change the `domain` of the tunnel in the file, as in [Change a setting](#change-a-setting), and [share](CLI.md#share-a-tunnel) the tunnel again. To use both domains at the same time, add a second tunnel in multi mode. The two should be [different registered domains](CLI.md#a-registered-domain-for-each-tunnel), not two names below one. If the second tunnel should have the same key, [put a copy of the key](#your-own-key-or-certificate) into its folder first.
 
 ### Set up a server from a file
 
@@ -147,7 +206,8 @@ A file that you load may also have uppercase letters and underscores in tags, an
 | `tag` | (required) | The [name](#tags) of the tunnel |
 | `transport` | (required) | `vaydns`, `dnstt` or `slipstream`. We recommend `vaydns` for new tunnels |
 | `backend` | (required) | The tag of the [backend](#backends) |
-| `domain` | (required) | The domain whose NS record points to this server. In multi mode, each tunnel needs its own, and should have [a registered domain of its own](CLI.md#a-registered-domain-for-each-tunnel) |
+| `domain` | (required) | The domain whose NS record points to this server, or the first one of several. In multi mode, no other tunnel can have it, and two tunnels should not [share a registered domain](CLI.md#a-registered-domain-for-each-tunnel) |
+| `domains` | none | Only VayDNS: up to 7 further domains, see [Several domains](#several-domains). None can be below another one of the tunnel, as `a.t.example.com` is below `t.example.com`. `sudo dnstm tunnel domain` changes them without a file |
 | `enabled` | `true` | Whether the tunnel runs in multi mode. In single mode, `route.active` decides. The commands that start, stop or switch tunnels set it |
 | `port` | the first free one from 5310 on | The port on `127.0.0.1` where the tunnel listens in multi mode: 1024 to 65535, another one for each tunnel |
 | `vaydns`, `dnstt`, `slipstream` | see below | The settings of the transport |
@@ -172,7 +232,7 @@ All settings are optional, and the defaults suit most servers.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `mtu` | `1232` | The largest DNS answer in bytes, 512 to 1400. Try a smaller one if clients connect, but downloads stop, see [Payload sizes](https://net2share.com/vaydns/tuning/#payload-sizes) of VayDNS |
-| `record_type` | `txt` | The DNS record type that links give to clients: `txt`, `cname`, `a`, `aaaa`, `mx`, `ns` or `srv`. With `a`, the server answers only this type, and `mtu` must be at least 730. With the others, each client can use its own type. With `cname`, `mx`, `ns` and `srv`, the domain can have at most 118 characters |
+| `record_type` | `txt` | The DNS record type that links give to clients: `txt`, `cname`, `a`, `aaaa`, `mx`, `ns` or `srv`. With `a`, the server answers only this type, and `mtu` must be at least 730. With the others, each client can use its own type. With `cname`, `mx`, `ns` and `srv`, each domain can have at most 118 characters |
 | `idle_timeout` | `10s` | A session without any packet ends after some time, which depends on this value. Clients need the same value in `-idle-timeout` |
 | `keep_alive` | `2s` | How often an idle session sends a sign of life. It must be less than `idle_timeout`, and clients need the same value in `-keepalive`. With a [reverse backend](#reverse-backend), at least `500ms` |
 | `private_key` | `server.key` in the [folder of the tunnel](#files-on-disk) | The file with the private key. DNSTM makes it if it is missing at the default place. A file in another place must exist |
@@ -412,6 +472,7 @@ Each reverse backend has exactly one tunnel. That tunnel uses VayDNS, without `d
 | --- | --- | --- |
 | `tag` | (required) | The [name](#tags). It must differ from those of the reverse tunnels that this server has itself |
 | `domain` | (required) | The domain of the tunnel |
+| `domains` | none | Up to 7 further domains, as in the tunnel. `reverse join` with a new link changes them, see [Several domains](REVERSE.md#several-domains) |
 | `pubkey` | (required) | The public key of the tunnel |
 | `secret` | (required) | `reverse.secret` of the other server |
 | `enabled` | `true` | Whether it runs, in both modes. `reverse start` and `reverse stop` set it |

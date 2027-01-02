@@ -14,7 +14,7 @@ func TestExclusiveActions(t *testing.T) {
 		ActionInstall, ActionUninstall, ActionUpdate,
 		ActionReverseAdd, ActionReverseJoin, ActionReverseRemove, ActionReverseStart, ActionReverseStop,
 		ActionRouterMode, ActionRouterRestart, ActionRouterStart, ActionRouterStop, ActionRouterSwitch,
-		ActionTunnelAdd, ActionTunnelRemove, ActionTunnelRestart, ActionTunnelStart, ActionTunnelStop,
+		ActionTunnelAdd, ActionTunnelDomainAdd, ActionTunnelDomainRemove, ActionTunnelRemove, ActionTunnelRestart, ActionTunnelStart, ActionTunnelStop,
 	}
 	var got []string
 	for _, a := range registry {

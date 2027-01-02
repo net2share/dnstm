@@ -130,7 +130,8 @@ func TestNewOutside(t *testing.T) {
 		"-pubkey KEY -domain t.example.com -max-qname-len 101 -udp-queries-per-socket 50 -record-type cname -idle-timeout 30s -keepalive 5s -udp 9.9.9.9:53 -dot 1.1.1.1:853 -rps-per-resolver 700": {
 			MaxQnameLen: 101, RecordType: "cname", IdleTimeout: "30s", KeepAlive: "5s", Resolvers: []string{"9.9.9.9", "tls://1.1.1.1"}},
 		// One alone can belong to an older client, which knows only -rps.
-		"-pubkey KEY -domain t.example.com -max-qname-len 253 -udp-queries-per-socket 50 -tcp 9.9.9.9:53 -rps 700": {Resolvers: []string{"tcp://9.9.9.9"}},
+		"-pubkey KEY -domain t.example.com -max-qname-len 253 -udp-queries-per-socket 50 -tcp 9.9.9.9:53 -rps 700":                       {Resolvers: []string{"tcp://9.9.9.9"}},
+		"-pubkey KEY -domain t.example.com -domain t.example.net -max-qname-len 253 -udp-queries-per-socket 50 -udp 9.9.9.9:53 -rps 700": {Domains: []string{"t.example.net"}, Resolvers: []string{"9.9.9.9"}},
 	} {
 		c.Domain, c.PubKey, c.Secret = "t.example.com", key, key
 		o, err := NewOutside(&c, "/client")

@@ -22,10 +22,11 @@ Or choose Update in the menu.
 - DNSTM updates itself first, and then the tunnel programs. What has changed restarts, which disconnects clients for a moment. They come back by themselves.
 - Your settings, keys and links stay valid.
 - **Update `vaydns-client`** on your devices to v0.4.3 if you can. Answers then come sooner while something is uploaded, and the client sends fewer queries while it gets no answers. Older clients work as before.
+- **A VayDNS tunnel can now have [several domains](CONFIGURATION.md#several-domains),** which clients with v0.4.3 use at once. You need not do anything: your tunnels keep the domain that they have.
 - If a running tunnel does not work with its new program, the old one stays or comes back, and the update ends with an error that names the tunnel. Correct the tunnel, and update again.
 - **If you use [SSH Tunnel Users](CLI.md#ssh-tunnel-users):** Unix socket, agent and X11 forwarding and `ssh -w` are off for tunnel users after the update, even if the server allows them for other users. If your tunnel users need one of them, add its setting at the end of `99-tunnel-password.conf` (users with a password) or `99-tunnel-key.conf` (users with a key) in `/etc/ssh/sshd_config.d`, and run `sudo sshtun-user configure --refresh`.
 - **If several tunnels share a registered domain,** such as `t.example.com` and `u.example.com`, they go on running in multi mode as before. But DNSTM now advises against it, and names them in `tunnel list` and `tunnel status`. [A registered domain for each tunnel](CLI.md#a-registered-domain-for-each-tunnel) says why.
-- **All tunnels that run restart once** when you come from v0.9.4 or older, because their services change: each tunnel now sees only its own files in `/etc/dnstm`.
+- **All tunnels that run restart,** VayDNS tunnels twice, when you come from v0.9.4 or older, because their services change: each tunnel now sees only its own files in `/etc/dnstm`.
 - **If you have changed a tunnel with `systemctl edit`** so that it uses another file in `/etc/dnstm`, such as a script: move your file to another place, such as `/usr/local/lib`. Until then, a tunnel that runs during the update keeps its old service, without this protection, and `config load` and a change of the mode can fail. They then go back to what ran before. A tunnel that is stopped during the update does not start until you have moved the file.
 - Do not use `--self` for an upgrade. It leaves the old tunnel programs in place, and the new DNSTM needs the new ones for some things.
 - It never installs a new major version, such as 1.0 from 0.x.
@@ -152,6 +153,8 @@ sudo rm c.json
 If the older version is v0.9.4 or older and you keep your `vaydns-server`, run `sudo chmod 755 /usr/local/bin/vaydns-server` before that, and then `sudo dnstm router restart`. Otherwise, the router of the older version cannot see which VayDNS it is, and VayDNS takes all resolvers for one. When you later update again, load the configuration once more with `config export` and `config load`. Otherwise, the tunnels go on seeing all files in `/etc/dnstm`.
 
 If you have put back an older `vaydns-server` as well, clients of tunnels with another record type than `txt` may not connect before that.
+
+**If a tunnel has [several domains](CONFIGURATION.md#several-domains),** v0.9.4 and older use only the first one, and drop the others from the config when they save it. That also holds for a way out. When you later update again, add the others with `sudo dnstm tunnel domain add`, and on a way out, join again with the link.
 
 **If you have gone back and still have reverse tunnels:**
 

@@ -1,11 +1,13 @@
 package actions
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/net2share/dnstm/internal/clientcfg"
 	"github.com/net2share/dnstm/internal/config"
@@ -141,7 +143,8 @@ func init() {
 		Short:     "Make this server the way out for another server",
 		Long: "Make this server, which has free internet access, the way out for the server that made the link ('dnstm reverse add' prints it).\n\n" +
 			"The link holds a secret. In the command, other users can see it in the process list, and sudo writes it to the system's log. With - in its place, it is asked for, or read from standard input.\n\n" +
-			"Several servers can join with the same link: one is in use, the others stand by.",
+			"Several servers can join with the same link: one is in use, the others stand by.\n\n" +
+			"If this server has joined already, and the other one has got other domains or settings since then, use its new link here in the same way. The name and the resolvers stay.",
 		MenuLabel:         "This server is the way out",
 		RequiresRoot:      true,
 		RequiresInstalled: true,
@@ -178,6 +181,7 @@ func init() {
 					return FreeReverseTag(ctx.Config, exit.Tag)
 				},
 				MenuCheck: checkNewReverseTag,
+				ShowIf:    func(ctx *Context) bool { return !updatesExit(ctx) },
 			},
 			{
 				Name:        "resolver",
@@ -192,6 +196,7 @@ func init() {
 					_, err := ParseResolvers(v)
 					return err
 				},
+				ShowIf: func(ctx *Context) bool { return !updatesExit(ctx) },
 			},
 		},
 	})
@@ -415,6 +420,7 @@ func ParseReverseLink(link string) (*config.ExitConfig, error) {
 	exit := &config.ExitConfig{
 		Tag:         c.Tag,
 		Domain:      config.NormalizeDomain(c.Transport.Domain),
+		Domains:     config.NormalizeDomains(c.Transport.Domains),
 		PubKey:      c.Transport.PubKey,
 		Secret:      c.Backend.Secret,
 		RecordType:  c.Transport.RecordType,
@@ -429,16 +435,66 @@ func ParseReverseLink(link string) (*config.ExitConfig, error) {
 	return exit, nil
 }
 
+// ExitToUpdate returns the exit that has the tunnel of a newer link, which says
+// something else about it, such as another domain, or nil. cfg may be nil.
+func ExitToUpdate(cfg *config.Config, link *config.ExitConfig) *config.ExitConfig {
+	if cfg == nil {
+		return nil
+	}
+	for i := range cfg.Exits {
+		e := &cfg.Exits[i]
+		if sameTunnel(e, link) && !(slices.EqualFunc(e.AllDomains(), link.AllDomains(), strings.EqualFold) && linkSettings(e) == linkSettings(link)) {
+			return e
+		}
+	}
+	return nil
+}
+
+// exitSettings are the settings of an exit that come with the link.
+type exitSettings struct {
+	recordType      string
+	idle, keepAlive time.Duration
+}
+
+// linkSettings returns them with the defaults of vaydns-client, which a config
+// may name and a link leaves out.
+func linkSettings(e *config.ExitConfig) exitSettings {
+	times := config.VayDNSConfig{IdleTimeout: e.IdleTimeout, KeepAlive: e.KeepAlive}
+	idle, _ := time.ParseDuration(times.ResolvedVayDNSIdleTimeout())
+	keepAlive, _ := time.ParseDuration(times.ResolvedVayDNSKeepAlive())
+	return exitSettings{cmp.Or(e.RecordType, "txt"), idle, keepAlive}
+}
+
+// sameTunnel reports whether two exits are in one tunnel.
+func sameTunnel(a, b *config.ExitConfig) bool {
+	return strings.EqualFold(a.PubKey, b.PubKey) && strings.EqualFold(a.Secret, b.Secret)
+}
+
+// updatesExit reports whether the link in ctx only updates a way out, so that
+// its tag and resolvers stay.
+func updatesExit(ctx *Context) bool {
+	exit, err := ParseReverseLink(ctx.GetString("link"))
+	return err == nil && ExitToUpdate(ctx.Config, exit) != nil
+}
+
 // CheckNewExit refuses a second exit for one domain: it would only be another
 // way out on the same server, or a leftover of an older link. cfg may be nil.
 func CheckNewExit(cfg *config.Config, exit *config.ExitConfig) error {
 	if cfg == nil {
 		return nil
 	}
-	for _, e := range cfg.Exits {
-		if strings.EqualFold(e.Domain, exit.Domain) {
-			return NewActionError(fmt.Sprintf("this server has already joined %s, as '%s'", e.Domain, e.Tag),
-				fmt.Sprintf("For a new link, remove the old one first: 'dnstm reverse remove -t %s --force'", e.Tag))
+	old := ExitToUpdate(cfg, exit)
+	for i := range cfg.Exits {
+		e := &cfg.Exits[i]
+		for _, d := range e.AllDomains() {
+			if e != old && config.HasDomain(exit.AllDomains(), d) {
+				if old == nil && sameTunnel(e, exit) && exit.Resolvers == nil {
+					return NewActionError(fmt.Sprintf("this server has already joined %s, as '%s'", d, e.Tag),
+						fmt.Sprintf("The link has nothing new. To see how the tunnel goes: 'dnstm reverse status -t %s'", e.Tag))
+				}
+				return NewActionError(fmt.Sprintf("this server has already joined %s, as '%s'", d, e.Tag),
+					fmt.Sprintf("For a new link, remove the old one first: 'dnstm reverse remove -t %s --force'", e.Tag))
+			}
 		}
 	}
 	return nil

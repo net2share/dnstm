@@ -119,6 +119,7 @@ func TestDNSRecords(t *testing.T) {
 		{"ns.example.com", "192.0.2.1"}:  "ns1.example.com.  A  192.0.2.1, ns.example.com.  NS  ns1.example.com.",
 		{"r.example.com", "10.0.0.1"}:    "ns.example.com.  A  PUBLIC_IP_OF_THIS_SERVER, r.example.com.  NS  ns.example.com.",
 		{"r.example.com", "100.64.0.1"}:  "ns.example.com.  A  PUBLIC_IP_OF_THIS_SERVER, r.example.com.  NS  ns.example.com.",
+		{"r.example.com", "2001:db8::1"}: "ns.example.com.  AAAA  2001:db8::1, r.example.com.  NS  ns.example.com.",
 		{"r.example.com", ""}:            "ns.example.com.  A  PUBLIC_IP_OF_THIS_SERVER, r.example.com.  NS  ns.example.com.",
 	} {
 		if got := strings.Join(dnsRecords(in[0], in[1]), ", "); got != want {

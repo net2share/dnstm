@@ -93,6 +93,10 @@ func serveInside(ctx context.Context, b *config.BackendConfig, logf logFunc, sav
 // one resolver.
 const severalResolvers = "v0.4.1"
 
+// severalDomains is the first version of vaydns-client that uses more than one
+// domain. Older ones take only the last one.
+const severalDomains = "v0.4.3"
+
 // serveOutside opens the tunnel, and connects to the destinations.
 func serveOutside(ctx context.Context, e *config.ExitConfig, logf logFunc, save func(*State)) error {
 	client, err := binary.NewDefaultManager().GetPath(binary.BinaryVayDNSClient)
@@ -123,6 +127,10 @@ func serveOutside(ctx context.Context, e *config.ExitConfig, logf logFunc, save 
 		// An older one, left by an update of dnstm alone, takes only one.
 		used.Resolvers, names = used.Resolvers[:1], names[:1]
 		hints = append(hints, fmt.Sprintf("vaydns-client is older than %s and uses only %s. For a newer one: 'dnstm reverse start -t %s'", severalResolvers, names[0], e.Tag))
+	}
+	if len(e.Domains) > 0 && !binary.IsAtLeast(client, severalDomains) {
+		used.Domains = nil
+		hints = append(hints, fmt.Sprintf("vaydns-client is older than %s and uses only %s. For a newer one: 'dnstm reverse start -t %s'", severalDomains, e.Domain, e.Tag))
 	}
 	state.Hint = strings.Join(hints, "; ")
 	o, err := reverse.NewOutside(&used, client)
@@ -157,7 +165,7 @@ func serveOutside(ctx context.Context, e *config.ExitConfig, logf logFunc, save 
 		state.Number, state.Problem = o.Number(), text
 		save(state)
 	}
-	log.Printf("Reverse tunnel: this server is a way out for %s, through %s", e.Domain, strings.Join(names, ", "))
+	log.Printf("Reverse tunnel: this server is a way out for %s, through %s", strings.Join(used.AllDomains(), ", "), strings.Join(names, ", "))
 	if state.Hint != "" {
 		log.Printf("[reverse] %s", state.Hint)
 	}

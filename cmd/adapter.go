@@ -399,20 +399,20 @@ func readPassword(r io.Reader, name string) (string, error) {
 func BuildAllCommands() []*cobra.Command {
 	var commands []*cobra.Command
 
-	// Build top-level commands
 	for _, action := range actions.TopLevel() {
-		cmd := BuildCobraCommand(action)
-
-		// Add child commands
-		for _, child := range actions.GetChildren(action.ID) {
-			childCmd := BuildCobraCommand(child)
-			cmd.AddCommand(childCmd)
-		}
-
-		commands = append(commands, cmd)
+		commands = append(commands, buildWithChildren(action))
 	}
 
 	return commands
+}
+
+// buildWithChildren builds the command of an action and those below it.
+func buildWithChildren(action *actions.Action) *cobra.Command {
+	cmd := BuildCobraCommand(action)
+	for _, child := range actions.GetChildren(action.ID) {
+		cmd.AddCommand(buildWithChildren(child))
+	}
+	return cmd
 }
 
 // RegisterActionsWithRoot adds all action-based commands to a root command.

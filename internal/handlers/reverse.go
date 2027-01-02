@@ -28,7 +28,8 @@ func init() {
 // ReverseTunnel is a reverse tunnel on this server, on either side, with its
 // state.
 type ReverseTunnel struct {
-	Tag, Domain string
+	Tag     string
+	Domains []string
 	// Stray means that it is not in the config: only its service is left.
 	Stray bool
 	// Reverse has the proxy for this server's programs. Only the inside has
@@ -56,16 +57,16 @@ func ReverseTunnels(cfg *config.Config) []ReverseTunnel {
 	var list []ReverseTunnel
 	for i := range cfg.Tunnels {
 		if t := &cfg.Tunnels[i]; cfg.IsReverse(t) {
-			list = append(list, ReverseTunnel{Tag: t.Tag, Domain: t.Domain, Reverse: cfg.GetBackendByTag(t.Backend).Reverse,
+			list = append(list, ReverseTunnel{Tag: t.Tag, Domains: t.AllDomains(), Reverse: cfg.GetBackendByTag(t.Backend).Reverse,
 				Units: []ReverseUnit{{Name: router.GetServiceName(t.Tag)}, {Name: reversesvc.ServiceName(t.Tag)}}})
 		}
 	}
 	for i := range cfg.Exits {
 		e := &cfg.Exits[i]
-		list = append(list, ReverseTunnel{Tag: e.Tag, Domain: e.Domain, Exit: e, Units: []ReverseUnit{{Name: reversesvc.ServiceName(e.Tag)}}})
+		list = append(list, ReverseTunnel{Tag: e.Tag, Domains: e.AllDomains(), Exit: e, Units: []ReverseUnit{{Name: reversesvc.ServiceName(e.Tag)}}})
 	}
 	for _, tag := range reversesvc.Strays(cfg) {
-		list = append(list, ReverseTunnel{Tag: tag, Domain: "-", Stray: true, Units: []ReverseUnit{{Name: reversesvc.ServiceName(tag)}}})
+		list = append(list, ReverseTunnel{Tag: tag, Domains: []string{"-"}, Stray: true, Units: []ReverseUnit{{Name: reversesvc.ServiceName(tag)}}})
 	}
 	var names []string
 	for _, r := range list {
@@ -180,7 +181,7 @@ func HandleReverseList(ctx *actions.Context) error {
 	ctx.Output.Printf("%-16s %-18s %-24s %s\n", "TAG", "THIS SERVER", "DOMAIN", "STATUS")
 	ctx.Output.Separator(74)
 	for _, r := range list {
-		ctx.Output.Printf("%-16s %-18s %-24s %s\n", r.Tag, r.Side(), r.Domain, r.Status())
+		ctx.Output.Printf("%-16s %-18s %-24s %s\n", r.Tag, r.Side(), config.ShortDomains(r.Domains), r.Status())
 	}
 	ctx.Output.Println()
 	return nil
@@ -221,7 +222,7 @@ func HandleReverseStatus(ctx *actions.Context) error {
 func reverseInfo(cfg *config.Config, r *ReverseTunnel) actions.InfoConfig {
 	main := actions.InfoSection{Rows: []actions.InfoRow{
 		{Key: "This server", Value: r.Side()},
-		{Key: "Domain", Value: r.Domain},
+		domainsRow(r.Domains),
 		{Key: "Status", Value: r.Status()},
 	}}
 	add := func(key, value string) { main.Rows = append(main.Rows, actions.InfoRow{Key: key, Value: value}) }
@@ -265,6 +266,20 @@ func reverseInfo(cfg *config.Config, r *ReverseTunnel) actions.InfoConfig {
 	}
 	info.Sections = append(info.Sections, servers)
 	return info
+}
+
+// domainsRow is the row with the domains of a tunnel.
+func domainsRow(domains []string) actions.InfoRow {
+	if len(domains) == 1 {
+		return actions.InfoRow{Key: "Domain", Value: domains[0]}
+	}
+	return actions.InfoRow{Key: "Domains", Value: strings.Join(domains, ", ")}
+}
+
+// domainsLine is domainsRow as one text.
+func domainsLine(t *config.TunnelConfig) string {
+	row := domainsRow(t.AllDomains())
+	return row.Key + ": " + row.Value
 }
 
 func serverLine(s reverse.Server) string {
@@ -380,7 +395,7 @@ func HandleReverseRemove(ctx *actions.Context) error {
 		if exit == nil {
 			return HandleTunnelRemove(ctx)
 		}
-		done = ". This server is no longer a way out for " + exit.Domain
+		done = ". This server is no longer a way out for " + strings.Join(exit.AllDomains(), ", ")
 	}
 
 	tag := ctx.GetString("tag")

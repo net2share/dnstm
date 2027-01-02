@@ -77,9 +77,9 @@ func HandleRouterStatus(ctx *actions.Context) error {
 				mainSection.Rows = append(mainSection.Rows, actions.InfoRow{
 					Key: "Active", Value: fmt.Sprintf("%s (%s) %s", cfg.Route.Active, transportName, status),
 				})
-				mainSection.Rows = append(mainSection.Rows, actions.InfoRow{
-					Value: fmt.Sprintf("  %s %s %s %s", actions.SymbolBranch, tunnel.Domain, actions.SymbolArrow, TunnelListen(cfg, tunnel.Tag, tunnel.Port)),
-				})
+				for _, line := range domainLines(cfg, tunnel.Config) {
+					mainSection.Rows = append(mainSection.Rows, actions.InfoRow{Value: "  " + line})
+				}
 			}
 		} else {
 			mainSection.Rows = append(mainSection.Rows, actions.InfoRow{Key: "Active", Value: "(none)"})
@@ -140,9 +140,9 @@ func HandleRouterStatus(ctx *actions.Context) error {
 				tunnelSection.Rows = append(tunnelSection.Rows, actions.InfoRow{
 					Value: fmt.Sprintf("%-16s %-12s %s%s", tag, transportName, status, defaultMarker),
 				})
-				tunnelSection.Rows = append(tunnelSection.Rows, actions.InfoRow{
-					Value: fmt.Sprintf("  %s %s %s %s", actions.SymbolBranch, tunnel.Domain, actions.SymbolArrow, TunnelListen(cfg, tunnel.Tag, tunnel.Port)),
-				})
+				for _, line := range domainLines(cfg, tunnel.Config) {
+					tunnelSection.Rows = append(tunnelSection.Rows, actions.InfoRow{Value: "  " + line})
+				}
 			}
 		}
 		infoCfg.Sections = append(infoCfg.Sections, tunnelSection)
@@ -167,7 +167,9 @@ func HandleRouterStatus(ctx *actions.Context) error {
 				status := tunnelStatus[tunnel.Tag]
 				transportName := config.GetTransportTypeDisplayName(tunnel.Transport)
 				lines = append(lines, fmt.Sprintf("Active: %s (%s) %s", cfg.Route.Active, transportName, status))
-				lines = append(lines, fmt.Sprintf("  %s %s %s %s", actions.SymbolBranch, tunnel.Domain, actions.SymbolArrow, TunnelListen(cfg, tunnel.Tag, tunnel.Port)))
+				for _, line := range domainLines(cfg, tunnel.Config) {
+					lines = append(lines, "  "+line)
+				}
 			}
 		} else {
 			lines = append(lines, "Active: (none)")
@@ -210,7 +212,9 @@ func HandleRouterStatus(ctx *actions.Context) error {
 					defaultMarker = " (default)"
 				}
 				lines = append(lines, fmt.Sprintf("  %-16s %-24s %s%s", tag, transportName, status, defaultMarker))
-				lines = append(lines, fmt.Sprintf("    %s %s %s %s", actions.SymbolBranch, tunnel.Domain, actions.SymbolArrow, TunnelListen(cfg, tunnel.Tag, tunnel.Port)))
+				for _, line := range domainLines(cfg, tunnel.Config) {
+					lines = append(lines, "    "+line)
+				}
 			}
 		}
 	}
@@ -219,4 +223,12 @@ func HandleRouterStatus(ctx *actions.Context) error {
 	ctx.Output.Println()
 
 	return nil
+}
+
+// domainLines say for each domain of a tunnel where its queries go.
+func domainLines(cfg *config.Config, t *config.TunnelConfig) (lines []string) {
+	for _, d := range t.AllDomains() {
+		lines = append(lines, fmt.Sprintf("%s %s %s %s", actions.SymbolBranch, d, actions.SymbolArrow, TunnelListen(cfg, t.Tag, t.Port)))
+	}
+	return lines
 }

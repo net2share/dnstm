@@ -215,6 +215,34 @@ func TestPlanTunnel_Errors(t *testing.T) {
 	}
 }
 
+// The server gets every domain, the first one first. An older one would use only
+// the last.
+func TestPlanVayDNSDomains(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vaydns-server")
+	bin := func(binary.BinaryType) (string, error) { return path, nil }
+	backend := &config.BackendConfig{Tag: "socks", Type: config.BackendSOCKS, Address: "127.0.0.1:1080"}
+	tunnel := &config.TunnelConfig{Tag: "v", Transport: config.TransportVayDNS, Backend: "socks", Domain: "v.example.com", Domains: []string{"v.example.net", "v.example.org"},
+		VayDNS: &config.VayDNSConfig{PrivateKey: "/k"}}
+	for version, ok := range map[string]bool{"0.3.0": false, "0.4.0": true} {
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n[ \"$1\" = -v ] && echo "+version+"\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		r, err := planTunnel(tunnel, backend, nil, bin)
+		if !ok {
+			if err == nil || !strings.Contains(err.Error(), "need vaydns-server v0.4.0") {
+				t.Errorf("%s: %v", version, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(r.Command, " "); !strings.Contains(got, " -domain v.example.com -domain v.example.net -domain v.example.org -upstream ") {
+			t.Errorf("%s: %s", version, got)
+		}
+	}
+}
+
 func TestPlanVayDNSRecordType(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "vaydns-server")
 	bin := func(binary.BinaryType) (string, error) { return path, nil }

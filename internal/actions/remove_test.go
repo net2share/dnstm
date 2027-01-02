@@ -7,6 +7,33 @@ import (
 	"github.com/net2share/dnstm/internal/config"
 )
 
+// Every command that removes something needs --force, and says first what that
+// means.
+func TestRemoveNeedsForce(t *testing.T) {
+	for _, a := range registry {
+		if name, _, _ := strings.Cut(a.Use, " "); name == "remove" && (a.Confirm == nil || a.Confirm.ForceFlag != "force") {
+			t.Errorf("%s does not need --force", a.ID)
+		}
+	}
+	question := Get(ActionTunnelDomainRemove).Confirm
+	cfg := &config.Config{
+		Backends: []config.BackendConfig{{Tag: "web", Type: config.BackendCustom, Address: "127.0.0.1:8080"}},
+		Tunnels:  []config.TunnelConfig{{Tag: "main", Transport: config.TransportVayDNS, Backend: "web", Domain: "m.example.com", Domains: []string{"m.example.net"}}},
+	}
+	for domain, want := range map[string]string{
+		"m.example.net":  "Clients whose link has only m.example.net stop working. So do older clients and apps if their link begins with m.example.net, as they use only the first domain.",
+		"m.example.com.": "Clients whose link has only m.example.com stop working. So do older clients and apps if their link begins with m.example.com, as they use only the first domain.",
+	} {
+		ctx := &Context{Config: cfg, Values: map[string]any{"tag": "main", "domain": domain}}
+		if err := question.Check(ctx); err != nil || question.Describe(ctx) != want {
+			t.Errorf("%s: %v, %s", domain, err, question.Describe(ctx))
+		}
+	}
+	if err := question.Check(&Context{Config: cfg, Values: map[string]any{"tag": "main"}}); err == nil || !strings.Contains(err.Error(), "--domain/-d is required") {
+		t.Errorf("without a domain: %v", err)
+	}
+}
+
 func TestRemoveChecks(t *testing.T) {
 	cfg := &config.Config{
 		Backends: []config.BackendConfig{

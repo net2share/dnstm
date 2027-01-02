@@ -67,8 +67,12 @@ func NewOutside(c *config.ExitConfig, client string) (*Outside, error) {
 // clientArgs returns vaydns-client's options that do not depend on the
 // resolvers.
 func clientArgs(c *config.ExitConfig) []string {
-	args := []string{"-pubkey", c.PubKey, "-domain", c.Domain, "-max-qname-len", strconv.Itoa(c.ResolvedMaxQnameLen()),
-		"-udp-queries-per-socket", strconv.Itoa(queriesPerSocket)}
+	args := []string{"-pubkey", c.PubKey}
+	for _, d := range c.AllDomains() {
+		args = append(args, "-domain", d)
+	}
+	args = append(args, "-max-qname-len", strconv.Itoa(c.ResolvedMaxQnameLen()),
+		"-udp-queries-per-socket", strconv.Itoa(queriesPerSocket))
 	add := func(name, value string) {
 		if value != "" {
 			args = append(args, name, value)

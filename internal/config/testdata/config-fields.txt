@@ -24,6 +24,7 @@ tunnels[].enabled *bool omitempty
 tunnels[].transport string
 tunnels[].backend string
 tunnels[].domain string
+tunnels[].domains[] string omitempty
 tunnels[].port int omitempty
 tunnels[].slipstream *struct omitempty
 tunnels[].slipstream.cert string omitempty
@@ -52,6 +53,7 @@ exits[] struct omitempty
 exits[].tag string
 exits[].enabled *bool omitempty
 exits[].domain string
+exits[].domains[] string omitempty
 exits[].pubkey string
 exits[].secret string
 exits[].resolvers[] string omitempty

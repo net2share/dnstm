@@ -52,7 +52,7 @@ func showCurrentMode(ctx *actions.Context, cfg *config.Config) error {
 		if cfg.Route.Active != "" {
 			lines = append(lines, fmt.Sprintf("Active tunnel: %s", cfg.Route.Active))
 			if tunnel := cfg.GetTunnelByTag(cfg.Route.Active); tunnel != nil {
-				lines = append(lines, fmt.Sprintf("Domain: %s", tunnel.Domain))
+				lines = append(lines, domainsLine(tunnel))
 			}
 		} else {
 			lines = append(lines, "Active tunnel: (none)")

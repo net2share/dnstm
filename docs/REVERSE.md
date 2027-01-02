@@ -199,11 +199,11 @@ sudo dnstm reverse remove -t my-reverse --force    # Remove it
 sudo dnstm reverse share -t my-reverse             # Print the link again, only on the restricted server
 ```
 
-All flags are in [Commands](CLI.md#reverse-tunnel-commands).
+All flags are in [Commands](CLI.md#reverse-tunnel-commands). To give the tunnel more domains, see [Several domains](#several-domains).
 
 ## The private link
 
-The link holds the domain, the public key of the tunnel and a secret. **Keep it private, like a password.** Whoever has it can become a way out, and then sees where the programs of the restricted server connect to, and the content of connections that are not encrypted.
+The link holds the domain or domains, the public key of the tunnel and a secret. **Keep it private, like a password.** Whoever has it can become a way out, and then sees where the programs of the restricted server connect to, and the content of connections that are not encrypted.
 
 **If other people use the server that joins,** join in the menu, or put `-` in place of the link. The command then asks for it. Otherwise, `sudo` writes the link to the log of the system, the shell keeps it in its history, and other users can see it in the process list.
 
@@ -213,7 +213,7 @@ sudo dnstm reverse join -
 
 Paste the link as one line. The shell would take further lines as commands, and keep them in its history.
 
-**To replace the link,** for example because somebody else has seen it, make the reverse tunnel again. It gets a new key, a new secret and a new login for the proxy, so change the login in your programs too. If you have used options such as `--proxy-port` or `--resolver`, give them again.
+**To replace the link,** for example because somebody else has seen it, make the reverse tunnel again. It gets a new key, a new secret and a new login for the proxy, so change the login in your programs too. If you have used options such as `--proxy-port` or `--resolver`, give them again. Also add [further domains](#several-domains) again, before you share the link.
 
 On the restricted server:
 
@@ -244,9 +244,49 @@ To change them later, remove the reverse tunnel on the way out, and join again w
 - **Kinds:** an address alone means plain DNS over UDP. Put `tcp://` before it for TCP, or `tls://` for DNS over TLS. For DNS over HTTPS, give the `https://` URL.
 - **Take at least two, from different providers.** After heavy use, a resolver can stop answering for some minutes, for all tunnels below the same [registered domain](CLI.md#a-registered-domain-for-each-tunnel) and for all servers that are a way out. The tunnel then goes on through the others. A limit can also count for all addresses of one provider together.
 - **The order does not matter.** `vaydns-client` measures them all the time, and the good ones get the queries, see [Several resolvers](https://net2share.com/vaydns/resolvers/#several-resolvers) of VayDNS. `sudo dnstm reverse logs -t my-reverse` says which ones work.
-- **Each resolver gets at most 700 queries per second,** as one that gets very many can stop answering for some minutes. Two addresses of one provider get 700 each, which can be too many for it, so take only one.
+- **Each resolver gets at most 700 queries per second,** for all domains of the tunnel together, as one that gets very many can stop answering for some minutes. Two addresses of one provider get 700 each, which can be too many for it, so take only one.
 - **Long names:** all your resolvers should take DNS names of up to 253 characters, as the ones above do. If one does not, set `max_qname_len` of the [exit](CONFIGURATION.md#exits) to 101 or less.
-- **Who sees the domain:** each resolver sees the domain of the tunnel. With a plain address or `tcp://` in the list, everybody on the way sees it too.
+- **Who sees the domain:** each resolver sees the domain of the tunnel, or all of them if it has several. With a plain address or `tcp://` in the list, everybody on the way sees it too.
+
+## Several domains
+
+Like every VayDNS tunnel, a reverse tunnel can have up to 8 domains. The way out uses all of them at once, so if one is blocked, open connections go on through the others. [Several domains](CONFIGURATION.md#several-domains) says when this helps, and which domains to take.
+
+First [update](UPGRADING.md#how-to-update) both servers, because an older way out uses only the first domain. Then add one:
+
+1. On the restricted server:
+
+   ```sh
+   sudo dnstm tunnel domain add -t my-reverse -d r.example.net
+   ```
+
+   The tunnel restarts, so open connections break. The way out connects again by itself, with the domains that it has.
+2. Set the DNS records that the command prints, and check them with `dig +trace NS r.example.net`. It must show a line like `r.example.net. 300 IN NS ns.example.net.`.
+3. Print the new link on the restricted server:
+
+   ```sh
+   sudo dnstm reverse share -t my-reverse
+   ```
+
+4. Join with it on each way out, here or [in the menu](#the-private-link). Do not remove anything there before: the name and the resolvers stay.
+
+   ```sh
+   sudo dnstm reverse join 'dnst://...'
+   ```
+
+To move to another domain, add the new one in this way. When each way out has joined with the new link, look there whether the new domain works. `reverse join` does not say that: for it, the tunnel works as soon as one of the domains does. So run this on each way out:
+
+```sh
+sudo dnstm reverse logs -t my-reverse
+```
+
+There must be a line like `resolver udp 8.8.8.8:53 for r.example.net works (85ms)`. If a line says that the new domain `leads to another server than the others`, its DNS records are wrong. When the new domain works on each way out, remove the old one on the restricted server:
+
+```sh
+sudo dnstm tunnel domain remove -t my-reverse -d r.example.com --force
+```
+
+Then share and join once more, so that the way out no longer asks for it.
 
 ## Several servers as the way out
 
@@ -277,7 +317,7 @@ sudo dnstm reverse status -t my-reverse
 **"no answer from the other server"** on the way out: check these, in this order.
 
 1. **The restricted server:** does the status there show that its services run? In single mode, is this tunnel the active one?
-2. **The link:** if the reverse tunnel was made again there, the old link no longer works. Remove the reverse tunnel on the way out, and join with the new link.
+2. **The link:** if the reverse tunnel was made again there, the old link no longer works. Remove the reverse tunnel on the way out, and join with the new link. If only its [domains](#several-domains) have changed, join with the new link, and remove nothing.
 3. **The DNS records:** `dig +trace NS r.example.com` must show a line like `r.example.com. 300 IN NS ns.example.com.`, and `dig A ns.example.com` the address of the restricted server. A plain `dig NS r.example.com` shows nothing, even when all is right.
 4. **Port 53:** it must be open for UDP in the firewall of the restricted server, and in that of its provider. Open it for TCP too. Some resolvers get large answers only over TCP: without it, open connections can break when such a resolver is the only one left.
 5. **The resolvers:** try [others](#resolvers). Some drop long names: then set `max_qname_len` of the [exit](CONFIGURATION.md#exits) to 101 or less. The log names a silent resolver only while another one works.

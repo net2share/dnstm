@@ -108,6 +108,7 @@ func HandleConfigLoad(ctx *actions.Context) error {
 	warnDeprecated(ctx, newCfg)
 	warnQueueSettings(ctx, newCfg)
 	warnSharedDomains(ctx, newCfg)
+	warnDoubledDomains(ctx, newCfg)
 
 	if err := installOnDemand(ctx, newCfg); err != nil {
 		return fmt.Errorf("%w (existing setup left unchanged)", err)
@@ -709,7 +710,7 @@ func printConnectionInfo(ctx *actions.Context, cfg *config.Config) {
 	}
 	for i := range cfg.Tunnels {
 		t := &cfg.Tunnels[i]
-		ctx.Output.Printf("\n  %s (%s):\n", t.Tag, t.Domain)
+		ctx.Output.Printf("\n  %s (%s):\n", t.Tag, strings.Join(t.AllDomains(), ", "))
 		switch t.Transport {
 		case config.TransportSlipstream:
 			if fp, err := certs.ReadCertificateFingerprint(t.CertPath()); err == nil {

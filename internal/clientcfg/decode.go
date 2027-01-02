@@ -43,11 +43,16 @@ func DecodeReverse(text string) (*ClientConfig, error) {
 	if err != nil || len(path) != 2 {
 		return nil, ErrDamaged
 	}
+	var domains []string
+	if list := query.Get("domains"); list != "" {
+		domains = strings.Split(list, ",")
+	}
 	return &ClientConfig{
 		Tag: u.Fragment,
 		Transport: TransportConfig{
 			Type:        path[0],
 			Domain:      u.Host,
+			Domains:     domains,
 			PubKey:      query.Get("pubkey"),
 			RecordType:  query.Get("record-type"),
 			IdleTimeout: query.Get("idle-timeout"),

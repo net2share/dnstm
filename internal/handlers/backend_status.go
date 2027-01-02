@@ -105,7 +105,7 @@ func HandleBackendStatus(ctx *actions.Context) error {
 	} else {
 		for _, t := range tunnelsUsing {
 			tunnelSection.Rows = append(tunnelSection.Rows, actions.InfoRow{
-				Value: fmt.Sprintf("• %s (%s, %s)", t.Tag, t.Domain, status(t.Tag)),
+				Value: fmt.Sprintf("• %s (%s, %s)", t.Tag, config.ShortDomains(t.AllDomains()), status(t.Tag)),
 			})
 		}
 	}
@@ -155,7 +155,7 @@ func HandleBackendStatus(ctx *actions.Context) error {
 	} else {
 		ctx.Output.Printf("Tunnels using this backend (%d):\n", len(tunnelsUsing))
 		for _, t := range tunnelsUsing {
-			ctx.Output.Printf("  - %s (%s, %s)\n", t.Tag, t.Domain, status(t.Tag))
+			ctx.Output.Printf("  - %s (%s, %s)\n", t.Tag, config.ShortDomains(t.AllDomains()), status(t.Tag))
 		}
 	}
 	ctx.Output.Println()

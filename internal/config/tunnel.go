@@ -23,6 +23,7 @@ type TunnelConfig struct {
 	Transport  TransportType     `json:"transport"`
 	Backend    string            `json:"backend"`
 	Domain     string            `json:"domain"`
+	Domains    []string          `json:"domains,omitempty"` // further ones, see AllDomains
 	Port       int               `json:"port,omitempty"`
 	Slipstream *SlipstreamConfig `json:"slipstream,omitempty"`
 	DNSTT      *DNSTTConfig      `json:"dnstt,omitempty"`

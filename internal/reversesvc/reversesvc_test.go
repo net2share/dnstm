@@ -369,6 +369,38 @@ func TestServeOutside(t *testing.T) {
 	}
 }
 
+// An older vaydns-client would use only the last domain.
+func TestServeOutsideSeveralDomains(t *testing.T) {
+	if !binary.CPUSupported() {
+		t.Skip("no vaydns-client for this CPU")
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(binary.DefaultBinaries[binary.BinaryVayDNSClient].EnvVar, self)
+	t.Setenv(fakeClient, "127.0.0.1:1") // nothing listens there
+	key := strings.Repeat("0a", reverse.SecretSize)
+	for version, want := range map[string][2]string{
+		"0.4.3": {" -domain r.example.com -domain r.example.net -max-qname-len ", ""},
+		"0.4.2": {" -domain r.example.com -max-qname-len ", "vaydns-client is older than v0.4.3 and uses only r.example.com. For a newer one: 'dnstm reverse start -t home'"},
+	} {
+		file := filepath.Join(t.TempDir(), "args")
+		t.Setenv(fakeArgs, file)
+		t.Setenv(fakeVersion, version)
+		ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+		hint := "-"
+		exit := &config.ExitConfig{Tag: "home", Domain: "r.example.com", Domains: []string{"r.example.net"}, PubKey: key, Secret: key}
+		if err := serveOutside(ctx, exit, func(string, string, ...any) {}, func(s *State) { hint = s.Hint; stop() }); err != nil {
+			t.Fatal(err)
+		}
+		stop()
+		if args, err := os.ReadFile(file); err != nil || !strings.Contains(string(args), want[0]) || hint != want[1] {
+			t.Errorf("%s: %s, %q, %v", version, args, hint, err)
+		}
+	}
+}
+
 // If no resolver can be used, the service says so and stays: systemd would
 // start it again and again.
 func TestServeOutsideWithoutResolver(t *testing.T) {

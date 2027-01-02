@@ -3,7 +3,6 @@ package router
 import (
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/net2share/dnstm/internal/config"
@@ -113,13 +112,8 @@ func (r *Router) switchToSingleMode() error {
 // CheckMultiMode refuses a switch to multi mode if two tunnels have the same
 // domain. DNS names ignore case.
 func CheckMultiMode(cfg *config.Config) error {
-	domains := make(map[string]string)
-	for _, t := range cfg.Tunnels {
-		key := strings.ToLower(t.Domain)
-		if existing, ok := domains[key]; ok {
-			return fmt.Errorf("cannot switch to multi-mode: tunnels '%s' and '%s' share the same domain '%s'", existing, t.Tag, t.Domain)
-		}
-		domains[key] = t.Tag
+	if a, b, domain := config.SameDomain(cfg.Tunnels); a != nil {
+		return fmt.Errorf("cannot switch to multi-mode: tunnels '%s' and '%s' share the same domain '%s'", a.Tag, b.Tag, domain)
 	}
 	return nil
 }
@@ -274,19 +268,23 @@ func (r *Router) prepareUnit(tag string, mode ServiceMode) (*pendingUnit, error)
 	if t == nil {
 		return nil, fmt.Errorf("tunnel '%s' does not exist", tag)
 	}
-	b := r.config.GetBackendByTag(t.Backend)
-	if b == nil {
-		return nil, fmt.Errorf("backend '%s' not found for tunnel '%s'", t.Backend, tag)
-	}
 	opts, err := NewServiceGenerator().GetBindOptions(r.config, t, mode)
 	if err != nil {
 		return nil, fmt.Errorf("tunnel '%s': %w", tag, err)
 	}
+	return r.planUnit(t, opts)
+}
+
+func (r *Router) planUnit(t *config.TunnelConfig, opts *transport.BuildOptions) (*pendingUnit, error) {
+	b := r.config.GetBackendByTag(t.Backend)
+	if b == nil {
+		return nil, fmt.Errorf("backend '%s' not found for tunnel '%s'", t.Backend, t.Tag)
+	}
 	plan, err := transport.NewBuilder().PlanTunnelService(t, b, opts)
 	if err != nil {
-		return nil, fmt.Errorf("tunnel '%s': failed to build service: %w", tag, err)
+		return nil, fmt.Errorf("tunnel '%s': failed to build service: %w", t.Tag, err)
 	}
-	return &pendingUnit{tag: tag, plan: plan}, nil
+	return &pendingUnit{tag: t.Tag, plan: plan}, nil
 }
 
 // write regenerates the unit; a running tunnel is stopped first.

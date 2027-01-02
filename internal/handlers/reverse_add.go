@@ -13,7 +13,6 @@ import (
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/clientcfg"
 	"github.com/net2share/dnstm/internal/config"
-	"github.com/net2share/dnstm/internal/network"
 	"github.com/net2share/dnstm/internal/proxy"
 	"github.com/net2share/dnstm/internal/reverse"
 	"github.com/net2share/dnstm/internal/reversesvc"
@@ -120,12 +119,7 @@ func showNewReverse(ctx *actions.Context, cfg *config.Config, t *config.TunnelCo
 		"Try it once the other server has joined:",
 		"ALL_PROXY=" + b.Reverse.ProxyURL() + " curl https://example.com",
 	}
-	ctx.Output.Info("DNS records, if you have not set them yet:")
-	ip, _ := network.GetExternalIP()
-	for _, line := range dnsRecords(t.Domain, ip) {
-		ctx.Output.Println("  " + line)
-	}
-	ctx.Output.Println(fmt.Sprintf("If %s already leads to another server, use another name in both records.", nsName(t.Domain)))
+	showDNSRecords(ctx, t.Domain, router.QueryAddress(cfg, t.Tag))
 	if ctx.IsInteractive {
 		ctx.Output.Println()
 		ctx.Output.Info("The next page shows the command for the other server, and the proxy")
@@ -183,14 +177,28 @@ func nsName(domain string) string {
 	return "ns." + parent
 }
 
+// showDNSRecords prints the records that domain needs to lead to ip.
+func showDNSRecords(ctx *actions.Context, domain, ip string) {
+	ctx.Output.Info("DNS records, if you have not set them yet:")
+	for _, line := range dnsRecords(domain, ip) {
+		ctx.Output.Println("  " + line)
+	}
+	ctx.Output.Println(fmt.Sprintf("If %s already leads to another server, use another name in both records.", nsName(domain)))
+}
+
 // dnsRecords returns the records that lead the queries for domain to this
 // server at ip, which may be an address behind NAT, or "".
 func dnsRecords(domain, ip string) []string {
-	if addr, err := netip.ParseAddr(ip); err != nil || addr.IsPrivate() || addr.IsLinkLocalUnicast() || cgnat.Contains(addr) {
+	kind := "A"
+	addr, err := netip.ParseAddr(ip)
+	if err != nil || addr.IsPrivate() || addr.IsLinkLocalUnicast() || cgnat.Contains(addr) {
 		ip = "PUBLIC_IP_OF_THIS_SERVER"
 	}
+	if addr.Is6() { // the DNS router can listen only there
+		kind = "AAAA"
+	}
 	ns := nsName(domain)
-	return []string{fmt.Sprintf("%s.  A  %s", ns, ip), fmt.Sprintf("%s.  NS  %s.", domain, ns)}
+	return []string{fmt.Sprintf("%s.  %s  %s", ns, kind, ip), fmt.Sprintf("%s.  NS  %s.", domain, ns)}
 }
 
 // HandleReverseJoin makes this server the way out for the one that made the
@@ -209,6 +217,11 @@ func HandleReverseJoin(ctx *actions.Context) error {
 	}
 	if exit.Resolvers, err = actions.ParseResolvers(ctx.GetString("resolver")); err != nil {
 		return err
+	}
+	if cfg, err := LoadConfig(ctx); err == nil {
+		if old := actions.ExitToUpdate(cfg, exit); old != nil {
+			return updateExit(ctx, cfg, old, exit)
+		}
 	}
 	cfg, tag, err := loadForReverse(ctx, exit.Tag)
 	if err != nil {
@@ -244,6 +257,51 @@ func HandleReverseJoin(ctx *actions.Context) error {
 	return reportExit(ctx, exit)
 }
 
+// updateExit gives a way out what a newer link of its tunnel says, such as
+// another domain.
+func updateExit(ctx *actions.Context, cfg *config.Config, old, exit *config.ExitConfig) error {
+	if err := CheckRequirements(ctx, true, true); err != nil {
+		return err
+	}
+	if err := cfg.Validate(); err != nil {
+		return invalidConfigError(err)
+	}
+	if tag := ctx.GetString("tag"); tag != "" && !strings.EqualFold(tag, old.Tag) {
+		return actions.NewActionError(fmt.Sprintf("this server is a way out in this tunnel already, as '%s'", old.Tag), "To give it the new link, leave out --tag")
+	}
+	if err := actions.CheckNewExit(cfg, exit); err != nil {
+		return err
+	}
+	if ctx.GetString("resolver") == "" {
+		exit.Resolvers = old.Resolvers
+	}
+	enabled := true
+	exit.Tag, exit.Enabled, exit.MaxQnameLen = old.Tag, &enabled, old.MaxQnameLen
+	updated := *cfg
+	updated.Exits = slices.Clone(cfg.Exits)
+	*updated.GetExitByTag(old.Tag) = *exit
+	if err := updated.Validate(); err != nil {
+		return err
+	}
+
+	beginProgress(ctx, "Update: "+exit.Tag)
+	if err := installOnDemand(ctx, &updated); err != nil {
+		return failProgress(ctx, err)
+	}
+	err := changeServices(ctx, func() error {
+		if err := updated.Save(); err != nil {
+			return errors.Join(fmt.Errorf("failed to save config: %w", err), router.ErrNotApplied)
+		}
+		return startExit(exit.Tag)
+	}, func() []string { return []string{reversesvc.ServiceName(exit.Tag)} })
+	if err != nil {
+		return failProgress(ctx, err)
+	}
+	*cfg = updated
+	ctx.Output.Status(fmt.Sprintf("'%s' now has the domains and settings of this link", exit.Tag))
+	return reportExit(ctx, exit)
+}
+
 // startExit starts or restarts the service of an exit.
 func startExit(tag string) error {
 	if err := reversesvc.CreateService(tag, ""); err != nil {
@@ -275,11 +333,12 @@ func reportExit(ctx *actions.Context, exit *config.ExitConfig) error {
 	if err := checkRunning([]string{reversesvc.ServiceName(exit.Tag)}); err != nil {
 		return failProgress(ctx, err)
 	}
-	ctx.Output.Info(fmt.Sprintf("Waiting for the tunnel to %s...", exit.Domain))
+	domains := strings.Join(exit.AllDomains(), ", ")
+	ctx.Output.Info(fmt.Sprintf("Waiting for the tunnel to %s...", domains))
 	releaseLock() // everything is saved, so other commands need not wait too
 	s := waitForExit(exit.Tag)
 	if s != nil && s.Problem == "" {
-		ctx.Output.Success(fmt.Sprintf("The tunnel works. This server is now a way out for %s", exit.Domain))
+		ctx.Output.Success(fmt.Sprintf("The tunnel works. This server is now a way out for %s", domains))
 		ctx.Output.Info("The other server lists it as " + reversesvc.Number(s.Number))
 		endProgress(ctx)
 		return nil
@@ -290,5 +349,5 @@ func reportExit(ctx *actions.Context, exit *config.ExitConfig) error {
 	}
 	return failProgress(ctx, fmt.Errorf("the tunnel does not work yet: %s\n"+
 		"dnstm goes on trying through %s. Check that the reverse tunnel runs on the other server, and the DNS records of %s. To see how it goes: 'dnstm reverse status -t %s'",
-		problem, strings.Join(exit.ResolvedResolvers(), ", "), exit.Domain, exit.Tag))
+		problem, strings.Join(exit.ResolvedResolvers(), ", "), domains, exit.Tag))
 }

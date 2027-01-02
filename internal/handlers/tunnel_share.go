@@ -137,7 +137,8 @@ func showShare(tag, encoded, readable string, t *config.TunnelConfig, backend *c
 	fmt.Printf("\nShare: %s\n", tag)
 	fmt.Printf("Transport: %s\n", config.GetTransportTypeDisplayName(t.Transport))
 	fmt.Printf("Backend:   %s\n", config.GetBackendTypeDisplayName(backend.Type))
-	fmt.Printf("Domain:    %s\n", t.Domain)
+	domains := domainsRow(t.AllDomains())
+	fmt.Printf("%-10s %s\n", domains.Key+":", domains.Value)
 	fmt.Printf("\nReadable form:\n\n%s\n", readable)
 	fmt.Printf("\nThe same, encoded:\n\n%s\n", encoded)
 	fmt.Println("\nAnyone who has one of these URLs can use the tunnel.")
@@ -153,7 +154,7 @@ func showShare(tag, encoded, readable string, t *config.TunnelConfig, backend *c
 func showReverseShare(t *config.TunnelConfig, link string, more ...string) {
 	tui.EndSession()
 	defer tui.BeginSession()
-	fmt.Printf("\nReverse tunnel: %s (%s)\n\nPrivate link:\n\n%s\n\n%s\n", t.Tag, t.Domain, link, strings.Join(joinHelp(link), "\n"))
+	fmt.Printf("\nReverse tunnel: %s (%s)\n\nPrivate link:\n\n%s\n\n%s\n", t.Tag, strings.Join(t.AllDomains(), ", "), link, strings.Join(joinHelp(link), "\n"))
 	fmt.Println("It stays in this terminal's history.")
 	if len(more) > 0 {
 		fmt.Printf("\n%s\n", strings.Join(more, "\n"))
