@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/binary"
@@ -20,15 +19,6 @@ import (
 	"github.com/net2share/dnstm/internal/system"
 	"github.com/net2share/dnstm/internal/updater"
 )
-
-// transportBinaries are the binaries install puts in /usr/local/bin.
-var transportBinaries = []string{
-	"/usr/local/bin/dnstt-server",
-	"/usr/local/bin/slipstream-server",
-	"/usr/local/bin/ssserver",
-	"/usr/local/bin/sshtun-user",
-	"/usr/local/bin/vaydns-server",
-}
 
 // PerformFullUninstall removes all dnstm components from the system. Every
 // step runs even if an earlier one failed; the failures are returned at the
@@ -137,15 +127,16 @@ func PerformFullUninstall(output actions.OutputWriter, isInteractive bool) error
 	return nil
 }
 
-// binariesOf returns the binaries that uninstall looks after. vaydns-client is
-// one only if dnstm installed it, for a reverse tunnel: any other is not even
+// binariesOf returns the paths of the binaries that uninstall looks after. An
+// OnDemand one is among them only if dnstm installed it: any other is not even
 // worth a word.
-func binariesOf(manifest *updater.VersionManifest) []string {
-	client := string(binary.BinaryVayDNSClient)
-	if manifest == nil || manifest.GetVersion(client) == "" {
-		return transportBinaries
+func binariesOf(manifest *updater.VersionManifest) (paths []string) {
+	for _, b := range binary.Managed {
+		if !binary.DefaultBinaries[b].OnDemand || manifest != nil && manifest.GetVersion(string(b)) != "" {
+			paths = append(paths, filepath.Join(binary.DefaultInstallDir, string(b)))
+		}
 	}
-	return append(slices.Clone(transportBinaries), filepath.Join(binary.DefaultInstallDir, client))
+	return paths
 }
 
 // sshTunnelFiles are the sshd settings that sshtun-user writes.

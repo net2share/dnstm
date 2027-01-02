@@ -108,10 +108,8 @@ func HandleConfigLoad(ctx *actions.Context) error {
 	warnDeprecated(ctx, newCfg)
 	warnSmallWindows(ctx, newCfg)
 
-	if len(newCfg.Exits) > 0 {
-		if err := installVayDNSClient(ctx); err != nil {
-			return fmt.Errorf("%w (existing setup left unchanged)", err)
-		}
+	if err := installOnDemand(ctx, newCfg); err != nil {
+		return fmt.Errorf("%w (existing setup left unchanged)", err)
 	}
 
 	// Phase 2: provision key material. Additive only.

@@ -11,40 +11,52 @@ import (
 	"github.com/net2share/dnstm/internal/service"
 )
 
-// vaydns-client is updated only where dnstm installed it or a reverse tunnel
-// needs it, and with the services that run it.
-func TestVayDNSClientUpdate(t *testing.T) {
+// An OnDemand program is updated only where dnstm installed it or the config
+// needs it, and with the services that run it. That does not depend on which
+// program it is: here also vaydns-server, as if it were one.
+func TestOnDemandUpdate(t *testing.T) {
 	if !binary.CPUSupported() {
-		t.Skip("no vaydns-client for this CPU")
+		t.Skip("no VayDNS for this CPU")
 	}
+	defer func(old binary.BinaryDef) { binary.DefaultBinaries[old.Type] = old }(binary.DefaultBinaries[binary.BinaryVayDNSServer])
+	def := binary.DefaultBinaries[binary.BinaryVayDNSServer]
+	def.OnDemand = true
+	binary.DefaultBinaries[def.Type] = def
 	defer func(load func() (*config.Config, error), active func(string) bool) {
 		loadConfig, isServiceActive = load, active
 	}(loadConfig, isServiceActive)
-	cfg := &config.Config{Exits: []config.ExitConfig{{Tag: "a"}, {Tag: "b"}}}
-	loadConfig = func() (*config.Config, error) { return cfg, nil }
-	isServiceActive = func(name string) bool { return name == "dnstm-reverse@b" }
-
-	const client = binary.BinaryVayDNSClient
-	installed := NewManifest()
-	installed.SetVersion(string(client), "v0.1.0")
-	for name, tt := range map[string]struct {
-		manifest *VersionManifest
-		cfg      *config.Config
-		want     bool
+	for program, needs := range map[binary.BinaryType]struct {
+		cfg     *config.Config
+		service string
 	}{
-		"never joined":            {NewManifest(), &config.Config{}, false},
-		"an exit, not installed":  {NewManifest(), cfg, true},
-		"an exit, installed":      {installed, cfg, true},
-		"installed, no exit left": {installed, &config.Config{}, true},
+		binary.BinaryVayDNSClient: {&config.Config{Exits: []config.ExitConfig{{Tag: "a"}, {Tag: "b"}}}, "dnstm-reverse@b"},
+		binary.BinaryVayDNSServer: {&config.Config{Tunnels: []config.TunnelConfig{{Tag: "a", Transport: config.TransportVayDNS}, {Tag: "b", Transport: config.TransportVayDNS}, {Tag: "c", Transport: config.TransportDNSTT}}}, "dnstm-b"},
 	} {
-		loadConfig = func() (*config.Config, error) { return tt.cfg, nil }
-		updates := checkBinaryUpdates(tt.manifest)
-		i := slices.IndexFunc(updates, func(u BinaryUpdate) bool { return u.Binary == client })
-		if (i >= 0) != tt.want {
-			t.Errorf("%s: %+v", name, updates)
-		}
-		if i >= 0 && len(tt.cfg.Exits) > 0 && !slices.Equal(updates[i].AffectedServices, []string{"dnstm-reverse@b"}) {
-			t.Errorf("%s: restarts %v", name, updates[i].AffectedServices)
+		isServiceActive = func(name string) bool { return name == needs.service }
+		installed := NewManifest()
+		installed.SetVersion(string(program), "v0.1.0")
+		for name, tt := range map[string]struct {
+			manifest *VersionManifest
+			cfg      *config.Config
+			want     bool
+		}{
+			"not needed":            {NewManifest(), &config.Config{}, false},
+			"needed, not installed": {NewManifest(), needs.cfg, true},
+			"needed, installed":     {installed, needs.cfg, true},
+			"installed, not needed": {installed, &config.Config{}, true},
+		} {
+			loadConfig = func() (*config.Config, error) { return tt.cfg, nil }
+			updates := checkBinaryUpdates(tt.manifest)
+			i := slices.IndexFunc(updates, func(u BinaryUpdate) bool { return u.Binary == program })
+			if (i >= 0) != tt.want {
+				t.Errorf("%s, %s: %+v", program, name, updates)
+			}
+			if i >= 0 && tt.cfg == needs.cfg && !slices.Equal(updates[i].AffectedServices, []string{needs.service}) {
+				t.Errorf("%s, %s: restarts %v", program, name, updates[i].AffectedServices)
+			}
+			if got := OnDemandFor(tt.cfg); len(got) > 1 || slices.Contains(got, program) != (tt.cfg == needs.cfg) {
+				t.Errorf("%s, %s: installs %v", program, name, got)
+			}
 		}
 	}
 }

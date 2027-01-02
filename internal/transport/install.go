@@ -146,23 +146,23 @@ func Redownload(binType binary.BinaryType, statusFn StatusFunc) (downloaded bool
 	return true, nil
 }
 
-// EnsureVayDNSClient installs vaydns-client, which the outside server of a
-// reverse tunnel runs, unless a copy of the pinned version or a newer one is
-// there that the dnstm user can run: older ones lack options that dnstm uses.
-// It reports whether it downloaded it, and says so through statusFn before.
-func EnsureVayDNSClient(statusFn StatusFunc) (downloaded bool, err error) {
-	if path, err := getBinManager().GetPath(binary.BinaryVayDNSClient); err == nil && isVayDNSClientUsable(path) {
+// EnsureUsable installs an OnDemand binary, unless a copy of the pinned version
+// or a newer one is there that the dnstm user can run: older ones lack options
+// that dnstm uses. It reports whether it downloaded it, and says so through
+// statusFn before.
+func EnsureUsable(binType binary.BinaryType, statusFn StatusFunc) (downloaded bool, err error) {
+	if path, err := binary.NewDefaultManager().GetPath(binType); err == nil && isUsable(path, binary.DefaultBinaries[binType].PinnedVersion) {
 		return false, nil
 	}
-	statusFn(downloading(binary.BinaryVayDNSClient))
-	return Redownload(binary.BinaryVayDNSClient, func(string) {})
+	statusFn(downloading(binType))
+	return Redownload(binType, func(string) {})
 }
 
-func isVayDNSClientUsable(path string) bool {
+func isUsable(path, pinnedVersion string) bool {
 	if info, err := os.Stat(path); err != nil || info.Mode()&0001 == 0 {
 		return false
 	}
-	return binary.IsAtLeast(path, binary.DefaultBinaries[binary.BinaryVayDNSClient].PinnedVersion)
+	return binary.IsAtLeast(path, pinnedVersion)
 }
 
 var (

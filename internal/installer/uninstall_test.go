@@ -54,14 +54,16 @@ func TestSSHTunnelsSetUp(t *testing.T) {
 
 // A vaydns-client that dnstm did not install is not named either.
 func TestBinariesOf(t *testing.T) {
-	const client = "/usr/local/bin/vaydns-client"
+	everywhere := []string{"/usr/local/bin/dnstt-server", "/usr/local/bin/slipstream-server", "/usr/local/bin/ssserver", "/usr/local/bin/sshtun-user", "/usr/local/bin/vaydns-server"}
 	m := updater.NewManifest()
-	if slices.Contains(binariesOf(nil), client) || slices.Contains(binariesOf(m), client) {
-		t.Error("vaydns-client without a record of it")
+	for _, m := range []*updater.VersionManifest{nil, m} {
+		if got := binariesOf(m); !slices.Equal(got, everywhere) {
+			t.Errorf("without a record of vaydns-client: %v", got)
+		}
 	}
 	m.SetVersion("vaydns-client", "v0.3.0")
-	if got := binariesOf(m); !slices.Contains(got, client) || len(got) != len(transportBinaries)+1 {
-		t.Errorf("binaries %v", got)
+	if got := binariesOf(m); !slices.Equal(got, append(everywhere, "/usr/local/bin/vaydns-client")) {
+		t.Errorf("with one: %v", got)
 	}
 }
 

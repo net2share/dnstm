@@ -114,7 +114,8 @@ func checkBinaryUpdates(manifest *VersionManifest) []BinaryUpdate {
 		if def.PinnedVersion == "" {
 			continue
 		}
-		if binType == binary.BinaryVayDNSClient && !needsVayDNSClient(manifest) {
+		// dnstm has not installed it, and no service needs it.
+		if def.OnDemand && manifest.GetVersion(string(binType)) == "" && len(ServicesForBinary(binType)) == 0 {
 			continue
 		}
 
@@ -138,16 +139,6 @@ func checkBinaryUpdates(manifest *VersionManifest) []BinaryUpdate {
 	}
 
 	return updates
-}
-
-// needsVayDNSClient reports whether vaydns-client is dnstm's to update: it
-// installed it, or a reverse tunnel needs it.
-func needsVayDNSClient(manifest *VersionManifest) bool {
-	if manifest.GetVersion(string(binary.BinaryVayDNSClient)) != "" {
-		return true
-	}
-	cfg, err := loadConfig()
-	return err == nil && len(cfg.Exits) > 0
 }
 
 // PerformSelfUpdate installs dnstm latestVersion at binary.DnstmPath after

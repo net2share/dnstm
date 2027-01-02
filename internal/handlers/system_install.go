@@ -406,11 +406,41 @@ func unknownTunnels(cfg *config.Config) []string {
 
 // binariesFor returns the programs that a server with this config needs.
 func binariesFor(cfg *config.Config) []binary.BinaryType {
-	bins := transport.RequiredBinaries()
-	if len(cfg.Exits) > 0 {
-		bins = append(bins, binary.BinaryVayDNSClient)
+	return append(transport.RequiredBinaries(), updater.OnDemandFor(cfg)...)
+}
+
+// ensureUsable is a seam for tests.
+var ensureUsable = transport.EnsureUsable
+
+// installOnDemand installs the programs that not every server gets, but one
+// with this config needs.
+func installOnDemand(ctx *actions.Context, cfg *config.Config) error {
+	for _, bin := range updater.OnDemandFor(cfg) {
+		if err := installUsable(ctx, bin); err != nil {
+			return err
+		}
 	}
-	return bins
+	return nil
+}
+
+func installUsable(ctx *actions.Context, bin binary.BinaryType) error {
+	ctx.Output.Info(fmt.Sprintf("Checking %s...", bin))
+	// update and uninstall leave one alone that is not in the manifest.
+	defer holdSignals(heldSignals...)()
+	downloaded, err := ensureUsable(bin, ctx.Output.Info)
+	if err != nil {
+		return fmt.Errorf("failed to install %s: %w", bin, err)
+	}
+	if downloaded {
+		recordInstalledBinaries(ctx, map[binary.BinaryType]bool{bin: true})
+		if signalHeld() {
+			return errors.New("interrupted")
+		}
+		ctx.Output.Status(fmt.Sprintf("%s installed", bin))
+	} else {
+		ctx.Output.Status(fmt.Sprintf("%s ready", bin))
+	}
+	return nil
 }
 
 // installMode decides the operating mode for an install. A new install

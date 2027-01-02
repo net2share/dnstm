@@ -304,7 +304,7 @@ func HandleReverseStart(ctx *actions.Context) error {
 		return invalidConfigError(err)
 	}
 	beginProgress(ctx, "Start Reverse Tunnel: "+tag)
-	if err := installVayDNSClient(ctx); err != nil {
+	if err := installOnDemand(ctx, cfg); err != nil {
 		return failProgress(ctx, err)
 	}
 	release := holdChange()
