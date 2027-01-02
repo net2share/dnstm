@@ -415,21 +415,17 @@ func confirmModeSwitch(cfg *config.Config, newTunnel *config.TunnelConfig) (yes,
 	existingTunnel := cfg.Tunnels[0].Tag
 
 	// Multi mode routes by domain, so no two tunnels can share one there.
-	byDomain := map[string]string{strings.ToLower(newTunnel.Domain): newTunnel.Tag}
-	for _, t := range cfg.Tunnels {
-		if other, taken := byDomain[strings.ToLower(t.Domain)]; taken {
-			title := "Add '%s' without starting it?"
-			if cfg.Route.Active == "" { // then the new one becomes active
-				title = "Add '%s' and start it?"
-			}
-			yes, ok, err := ui.ConfirmOrCancel(tui.ConfirmConfig{
-				Title: fmt.Sprintf(title, newTunnel.Tag),
-				Description: fmt.Sprintf("'%s' and '%s' have the same domain. Only one of them can run at a time: running all tunnels at once, in multi mode, needs a different domain for each.",
-					other, t.Tag),
-			})
-			return false, ok && yes, err
+	if a, b, _ := config.SameDomain(append([]config.TunnelConfig{*newTunnel}, cfg.Tunnels...)); a != nil {
+		title := "Add '%s' without starting it?"
+		if cfg.Route.Active == "" { // then the new one becomes active
+			title = "Add '%s' and start it?"
 		}
-		byDomain[strings.ToLower(t.Domain)] = t.Tag
+		yes, ok, err := ui.ConfirmOrCancel(tui.ConfirmConfig{
+			Title: fmt.Sprintf(title, newTunnel.Tag),
+			Description: fmt.Sprintf("'%s' and '%s' have the same domain. Only one of them can run at a time: running all tunnels at once, in multi mode, needs a different domain for each.",
+				a.Tag, b.Tag),
+		})
+		return false, ok && yes, err
 	}
 
 	confirm, ok, err := ui.ConfirmOrCancel(tui.ConfirmConfig{

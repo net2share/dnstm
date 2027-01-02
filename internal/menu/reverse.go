@@ -65,7 +65,7 @@ func reverseOptions(cfg *config.Config, r *handlers.ReverseTunnel) []tui.MenuOpt
 	}
 	options := []tui.MenuOption{{Label: "Status", Value: "status"}}
 	if r.Exit == nil {
-		options = append(options, tui.MenuOption{Label: "Share (link for the other server)", Value: "share"})
+		options = append(options, tui.MenuOption{Label: "Share (link for the other server)", Value: "share"}, domainsEntry)
 	}
 	options = append(options, tui.MenuOption{Label: "Logs", Value: "logs"})
 	if r.Exit == nil && cfg.IsSingleMode() && cfg.Route.Active != r.Tag {
@@ -92,7 +92,7 @@ func runReverseManageMenu(tag string) error {
 			_ = ui.ShowMessage(tui.AppMessage{Type: "error", Message: actions.ReverseNotFoundError(tag).Error()})
 			return errCancelled
 		}
-		description := fmt.Sprintf("This server %s\n%s", r.Side(), r.Domain)
+		description := fmt.Sprintf("This server %s\n%s", r.Side(), config.ShortDomains(r.Domains))
 		if r.Stray {
 			description = "Not in the config: only its service is left"
 		}
@@ -110,6 +110,11 @@ func runReverseManageMenu(tag string) error {
 			return errCancelled
 		}
 
+		if choice == domainsEntry.Value {
+			cursor = choice
+			runDomainsMenu(tag)
+			continue
+		}
 		actionID := "reverse." + choice
 		if choice == activate {
 			actionID = actions.ActionRouterSwitch

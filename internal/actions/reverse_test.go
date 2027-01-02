@@ -106,6 +106,28 @@ func TestReverseTags(t *testing.T) {
 	}
 }
 
+// The same link again is no update, also if the config names the defaults, which
+// a link leaves out. One with another domain or setting is.
+func TestExitToUpdate(t *testing.T) {
+	cfg := &config.Config{Exits: []config.ExitConfig{{Tag: "home", Domain: "h.example.com", PubKey: "0a", Secret: "0b", RecordType: "txt", IdleTimeout: "10s", KeepAlive: "2s"}}}
+	for name, tt := range map[string]struct {
+		link    config.ExitConfig
+		updates bool
+	}{
+		"the same":       {config.ExitConfig{Domain: "H.example.com"}, false},
+		"other spelling": {config.ExitConfig{Domain: "h.example.com", RecordType: "txt", IdleTimeout: "10000ms"}, false},
+		"domain":         {config.ExitConfig{Domain: "h.example.com", Domains: []string{"h.example.net"}}, true},
+		"record type":    {config.ExitConfig{Domain: "h.example.com", RecordType: "cname"}, true},
+		"idle timeout":   {config.ExitConfig{Domain: "h.example.com", IdleTimeout: "20s"}, true},
+		"keepalive":      {config.ExitConfig{Domain: "h.example.com", KeepAlive: "3s"}, true},
+	} {
+		tt.link.PubKey, tt.link.Secret = "0A", "0B"
+		if got := ExitToUpdate(cfg, &tt.link); (got != nil) != tt.updates {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
 func TestParseResolvers(t *testing.T) {
 	for in, want := range map[string]string{
 		"": "", "8.8.8.8, 1.1.1.1": "", "8.8.8.8,1.1.1.1": "", // the default ones are not stored

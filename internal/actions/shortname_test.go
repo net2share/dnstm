@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/net2share/dnstm/internal/config"
@@ -32,7 +33,34 @@ func TestLongDomain(t *testing.T) {
 		if got := LongDomainNote(tunnel); got != tt.want {
 			t.Errorf("%s: %q", name, got)
 		}
+		// With several domains, the longest one decides for all.
+		tunnel.Domain, tunnel.Domains = "t.co", []string{tt.domain, "u.co"}
+		if got := LongDomainNote(tunnel); got != strings.Replace(tt.want, "Its domain has", "Its longest domain has", 1) {
+			t.Errorf("%s, second of three: %q", name, got)
+		}
 		if got := LongDomainWarning(tunnel); (got != "") != (tt.want != "") || name == "long" && got != warning || name == "client ID 4" && got != warningByID {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+// One more domain that is longer makes the whole tunnel slower, or shuts it out
+// of some networks. What it already has is no news.
+func TestLongerDomainWarning(t *testing.T) {
+	const slower = "u.my-long-name.example has 22 characters, the longest until now 16. The longest one sets the size of all packets: the tunnel gets slower for everybody with the new link."
+	for name, tt := range map[string]struct {
+		domain, further, want string
+		backend               config.BackendType
+	}{
+		"slower":              {"t.mysite.example", "u.my-long-name.example", slower, config.BackendSOCKS},
+		"about as long":       {"t.mysite.example", "u.mysites.example", "", config.BackendSOCKS},
+		"shorter":             {"t.my-long-name.example", "t.example.com", "", config.BackendSOCKS},
+		"short, and as long":  {"t.example.com", "u.example.net", "", config.BackendSOCKS},
+		"too long for some":   {"tt.example.com", "ttt.example.net", "no longer works in networks that let only short names through (at most 14 characters)", config.BackendSOCKS},
+		"of a reverse tunnel": {"t.example.com", "u.my-long-name.example", "", config.BackendReverse},
+	} {
+		cfg := &config.Config{Backends: []config.BackendConfig{{Tag: "b", Type: tt.backend}}, Tunnels: []config.TunnelConfig{{Tag: "a", Transport: config.TransportVayDNS, Backend: "b", Domain: tt.domain}}}
+		if got := LongerDomainWarning(cfg, "a", tt.further); tt.want == "" && got != "" || !strings.Contains(got, tt.want) {
 			t.Errorf("%s: %q", name, got)
 		}
 	}

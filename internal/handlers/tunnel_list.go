@@ -51,7 +51,7 @@ func HandleTunnelList(ctx *actions.Context) error {
 		}
 		transportName := config.GetTransportTypeDisplayName(t.Transport)
 		ctx.Output.Printf("%-16s %-12s %-16s %-8s %-20s %s%s\n",
-			t.Tag, transportName, t.Backend, port, t.Domain, status, marker)
+			t.Tag, transportName, t.Backend, port, config.ShortDomains(t.AllDomains()), status, marker)
 	}
 
 	if cfg.IsSingleMode() {

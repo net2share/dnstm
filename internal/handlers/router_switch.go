@@ -83,7 +83,7 @@ func HandleRouterSwitch(ctx *actions.Context) error {
 	ctx.Output.Println()
 	ctx.Output.Status(fmt.Sprintf("Transport: %s", transportName))
 	ctx.Output.Status(fmt.Sprintf("Backend: %s", tunnel.Backend))
-	ctx.Output.Status(fmt.Sprintf("Domain: %s", tunnel.Domain))
+	ctx.Output.Status(domainsLine(tunnel))
 	ctx.Output.Status("Port: " + tunnelPortRow(cfg, tunnel))
 
 	endProgress(ctx)

@@ -234,9 +234,10 @@ func TestReverseJoin(t *testing.T) {
 		t.Skip("no binaries for this CPU")
 	}
 	calls := joinServer(t)
+	newKey := strings.Repeat("0b", 32)
 	join := func(domain string) error {
 		return HandleReverseJoin(&actions.Context{Output: &recorder{}, Values: map[string]any{},
-			Args: []string{"sudo dnstm reverse join 'dnst://" + domain + "/vaydns/reverse?pubkey=" + hexKey + "&secret=" + hexKey + "#new'"}})
+			Args: []string{"sudo dnstm reverse join 'dnst://" + domain + "/vaydns/reverse?pubkey=" + newKey + "&secret=" + newKey + "#new'"}})
 	}
 	if err := join("H.example.com"); err == nil || !strings.Contains(err.Error(), "already joined") || len(calls()) != 0 {
 		t.Errorf("a second time for one domain: %v, %q", err, calls())
@@ -250,6 +251,58 @@ func TestReverseJoin(t *testing.T) {
 	}
 	if !service.IsServiceInstalled("dnstm-reverse@new") || !slices.Contains(calls(), "restart dnstm-reverse@new") {
 		t.Errorf("its service: %q", calls())
+	}
+}
+
+// A newer link of the same tunnel gives the way out its domains, and leaves the
+// name and the resolvers. What does not stay running is undone.
+func TestReverseJoinUpdates(t *testing.T) {
+	if !binary.CPUSupported() {
+		t.Skip("no binaries for this CPU")
+	}
+	off := false
+	start := reverseConfig("multi")
+	start.Exits[0].Resolvers, start.Exits[0].MaxQnameLen, start.Exits[0].Enabled = []string{"9.9.9.9"}, 120, &off
+	start.Exits[0].RecordType, start.Exits[0].IdleTimeout, start.Exits[0].KeepAlive = "txt", "10s", "2s" // as by hand
+	link := "dnst://n.example.net/vaydns/reverse?domains=H.example.com&pubkey=" + hexKey + "&secret=" + hexKey + "#other"
+	same := strings.Replace(link, "n.example.net/vaydns/reverse?domains=H.example.com&", "h.example.com/vaydns/reverse?", 1)
+	for name, tt := range map[string]struct {
+		link      string
+		values    map[string]any
+		runs      bool
+		want      string // the error
+		resolvers []string
+	}{
+		"domains":          {link, map[string]any{}, true, "", []string{"9.9.9.9"}},
+		"new resolvers":    {link, map[string]any{"tag": "HOME", "resolver": "1.1.1.1"}, true, "", []string{"1.1.1.1"}},
+		"another name":     {link, map[string]any{"tag": "new"}, true, "as 'home'", nil},
+		"does not run":     {link, map[string]any{}, false, "(previous state restored)", nil},
+		"the same link":    {same, map[string]any{}, true, "already joined h.example.com, as 'home'\nThe link has nothing new.", nil},
+		"its resolvers":    {same, map[string]any{"resolver": "1.1.1.1"}, true, "already joined h.example.com, as 'home'\nFor a new link, remove the old one first", nil},
+		"a name below one": {strings.Replace(link, "H.example.com", "a.n.example.net", 1), map[string]any{}, true, "the domain a.n.example.net is below n.example.net", nil},
+	} {
+		joinServer(t)
+		fakeReverse(t, map[string]service.State{"dnstm-reverse@home": {Active: tt.runs}}, map[string]*reversesvc.State{"home": {}})
+		if err := start.SaveToPath(config.GetConfigPath()); err != nil {
+			t.Fatal(err)
+		}
+		before, _ := os.ReadFile(config.GetConfigPath())
+		err := HandleReverseJoin(&actions.Context{Output: &recorder{}, Values: tt.values, Args: []string{tt.link}})
+		after, _ := os.ReadFile(config.GetConfigPath())
+		if tt.want != "" {
+			if err == nil || !strings.Contains(err.Error(), tt.want) || string(after) != string(before) {
+				t.Errorf("%s: %v, %s", name, err, after)
+			}
+			continue
+		}
+		cfg, loadErr := config.Load()
+		if err != nil || loadErr != nil || len(cfg.Exits) != 1 {
+			t.Fatalf("%s: %v, %v, %s", name, err, loadErr, after)
+		}
+		e := cfg.Exits[0]
+		if e.Tag != "home" || !e.IsEnabled() || e.MaxQnameLen != 120 || !slices.Equal(e.AllDomains(), []string{"n.example.net", "H.example.com"}) || !slices.Equal(e.Resolvers, tt.resolvers) {
+			t.Errorf("%s: %+v", name, e)
+		}
 	}
 }
 
@@ -505,6 +558,13 @@ func TestShowNewReverse(t *testing.T) {
 	}
 	if exit, err := actions.ParseReverseLink(text); err != nil || exit.Tag != "way-out" || exit.Secret != hexKey {
 		t.Errorf("the link: %+v, %v", exit, err)
+	}
+
+	listens := *cfg
+	listens.Route.Mode, listens.Listen.Address = "multi", "203.0.113.9:53"
+	out = &recorder{}
+	if err := showNewReverse(&actions.Context{Output: out}, &listens, tunnel, cfg.GetBackendByTag("own")); err != nil || !strings.Contains(strings.Join(out.calls, "\n"), "ns.example.com.  A  203.0.113.9\n") {
+		t.Errorf("the address of the DNS router: %v, %q", err, out.calls)
 	}
 
 	out = &recorder{}

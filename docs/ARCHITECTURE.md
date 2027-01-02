@@ -6,7 +6,7 @@ How DNSTM works inside, for developers and for people who want to know. To chang
 
 DNSTM is one program, `dnstm`. Its menu and its commands do not run all the time. A command, or an action in the menu, changes `/etc/dnstm/config.json`, writes systemd units from it, and starts or stops them. Then it ends. Everything that runs all the time is a systemd service.
 
-A **tunnel** is a transport (VayDNS, DNSTT or Slipstream), a backend and a domain. The transport is a server program of its own, such as `vaydns-server`. It takes the DNS queries of the clients, and passes their connections on to the backend.
+A **tunnel** is a transport (VayDNS, DNSTT or Slipstream), a backend and a domain, or [several domains](CONFIGURATION.md#several-domains) with VayDNS. The transport is a server program of its own, such as `vaydns-server`. It takes the DNS queries of the clients, and passes their connections on to the backend.
 
 ## Services
 
@@ -56,11 +56,13 @@ The address of a tunnel is part of its unit. So a change of the mode writes all 
 
 ## DNS router
 
-Adding or starting a tunnel in multi mode starts the router if it is down. `dnstm install --mode multi` alone does not start it. The router reads the tunnels from the configuration when it starts, so a command that adds, starts, stops or removes one restarts it.
+Adding or starting a tunnel in multi mode starts the router if it is down. `dnstm install --mode multi` alone does not start it. The router reads the tunnels from the configuration when it starts, so a command that adds, starts, stops or removes one, or changes its domains, restarts it.
 
 ### Which tunnel gets a query
 
 The one with the longest domain that matches, so `t.example.com` also works next to `example.com`. Tunnels that are not enabled do not count. If the domain of a stopped tunnel is below that of another one, its queries go to the other one.
+
+A VayDNS tunnel with several domains is still one `vaydns-server`, which gets each of them as a `-domain` option. The router has an entry for each domain, and sends the queries for all of them to this one server, so a client can use them for the same session.
 
 The router passes on only standard queries, with names of at most 255 bytes. It drops everything else, also packets that are not DNS.
 
@@ -127,7 +129,7 @@ A [reverse tunnel](REVERSE.md) gives a restricted server a way out through anoth
 - It belongs to the tunnel's own unit `dnstm-<tag>`, which starts it (`Wants=`). The two stop and restart together (`PartOf=` in both). So only the tunnel's unit is enabled, and everything that acts on a tunnel acts on both.
 - Before `vaydns-server` starts, `dnstm socks check` waits until the user `dnstm` listens on the port for the streams. Another program there would get the secret of the tunnel.
 
-**On the way out,** the service runs `vaydns-client` as a child process, with all resolvers of the [exit](CONFIGURATION.md#exits). It keeps 16 streams open in advance, and connects to the destinations.
+**On the way out,** the service runs `vaydns-client` as a child process, with all domains and resolvers of the [exit](CONFIGURATION.md#exits). It keeps 16 streams open in advance, and connects to the destinations.
 
 - When it stops, it first says goodbye through the tunnel, so that a server that stands by takes over at once. systemd would otherwise end `vaydns-client` first, so the unit has `KillMode=mixed`.
 - `reverse join` installs `vaydns-client`, in the same version as `vaydns-server`. Other servers do not have it.
@@ -142,7 +144,7 @@ Commands that change the server hold a lock on `/run/dnstm.lock` (flock), so two
 
 While services change, Ctrl-C, SIGTERM and a closed terminal have no effect until the command has finished and reported its result. So an SSH session that goes through one of the tunnels can break without harm.
 
-A change of the mode, `router switch` and `config load` first record the configuration, the units and which services run. If a step fails, or a service does not stay running for a few seconds, they put all of that back.
+A change of the mode or of the domains of a tunnel, `router switch` and `config load` first record the configuration, the units and which services run. If a step fails, or a service does not stay running for a few seconds, they put all of that back.
 
 ### Loading a configuration
 

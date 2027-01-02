@@ -25,6 +25,7 @@ func TestMenuText(t *testing.T) {
 		"the server does: 'dnstm reverse share -t <tag>' there":        "the server does: Reverse tunnels → its name → Share there",
 		"run 'dnstm reverse remove -t a --force' again":                "run Reverse tunnels → a → Remove again",
 		"for example 'dnstm backend auth'":                             "for example Backends → the backend → Authentication",
+		"'dnstm tunnel domain add -t a -d t.example.net --first'":      "Tunnels → a → Domains → t.example.net → Make it the first",
 		"run 'dnstm uninstall --force' again":                          "run 'dnstm uninstall --force' again",
 		"backend 'dnstm  ': invalid tag":                               "backend 'dnstm  ': invalid tag",
 		"tunnel 'dnstm' not found":                                     "tunnel 'dnstm' not found",

@@ -260,6 +260,25 @@ func TestRootHelpCommand(t *testing.T) {
 }
 
 // The service's command is there, but not shown to users.
+// The commands for the domains of a tunnel are one level deeper than the others.
+func TestThirdLevel(t *testing.T) {
+	root := &cobra.Command{Use: "dnstm"}
+	RegisterActionsWithRoot(root)
+	for _, name := range []string{"add", "remove"} {
+		cmd, rest, err := root.Find([]string{"tunnel", "domain", name, "-t", "a", "-d", "b.example.com"})
+		if err != nil || cmd.CommandPath() != "dnstm tunnel domain "+name || len(rest) != 4 || cmd.Flags().ShorthandLookup("t") == nil || cmd.Flags().ShorthandLookup("d") == nil {
+			t.Errorf("%s: %v, %q, %v", name, cmd.CommandPath(), rest, err)
+		}
+		if add := name == "add"; (cmd.Flags().Lookup("first") != nil) != add || (cmd.Flags().Lookup("force") != nil) == add {
+			t.Errorf("%s: %s", name, cmd.Flags().FlagUsages())
+		}
+		tunnel, _, _ := root.Find([]string{"tunnel"})
+		if help, err := submenuHelpTarget(tunnel, []string{"help", "domain", name}); err != nil || help != cmd {
+			t.Errorf("help for %s: %v, %v", name, help, err)
+		}
+	}
+}
+
 func TestReverseServeCommand(t *testing.T) {
 	c, args, err := rootCmd.Find([]string{"reverse", "serve", "home"})
 	if err != nil || c != reverseServeCmd || !c.Hidden || len(args) != 1 {

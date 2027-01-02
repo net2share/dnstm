@@ -77,7 +77,7 @@ A tunnel is a **transport**, a **backend** and a domain. The transport carries t
 
 | Transport | What it is |
 | --- | --- |
-| **VayDNS** | Our own DNS tunnel. Recommended for new tunnels |
+| **VayDNS** | Our own DNS tunnel. Recommended for new tunnels. A tunnel can have [several domains](https://net2share.com/dnstm/configuration/#several-domains), in case one is blocked |
 | **DNSTT** | The classic DNS tunnel |
 | **Slipstream** | A DNS tunnel with TLS encryption. Clients can only use plain DNS |
 
@@ -97,7 +97,7 @@ In **single mode**, the default, one tunnel is active, and it listens on port 53
   <img src="docs/images/single-mode-light.svg" alt="Single mode: DNS resolvers send the queries to port 53 of your server, where the active tunnel listens. It hands the traffic to its backend, which connects to the internet.">
 </picture>
 
-In **multi mode**, several tunnels run at once, each with its own domain. A DNS router listens on port 53 and passes each query on to the right tunnel:
+In **multi mode**, several tunnels run at once, each with its own domain or domains. A DNS router listens on port 53 and passes each query on to the right tunnel:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/multi-mode-dark.svg">
@@ -110,7 +110,7 @@ sudo dnstm router mode single         # Back to one
 sudo dnstm router switch -t TUNNEL    # Single mode: choose the active tunnel
 ```
 
-**In multi mode, give each tunnel a registered domain of its own,** such as `t.example.com` and `t.example.net`, not two names below `example.com`. Otherwise, a large DNS resolver can stop answering for all of them when they are busy, see [Single mode and multi mode](https://net2share.com/dnstm/commands/#single-mode-and-multi-mode).
+**In multi mode, no two tunnels should share a registered domain:** take `t.example.com` and `t.example.net`, not two names below `example.com`. Otherwise, a large DNS resolver can stop answering for all of them when they are busy, see [Single mode and multi mode](https://net2share.com/dnstm/commands/#single-mode-and-multi-mode).
 
 ## A server on a restricted network
 

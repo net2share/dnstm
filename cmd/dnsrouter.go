@@ -38,15 +38,14 @@ func init() {
 func dnsRoutes(cfg *config.Config) (routes []dnsrouter.Route) {
 	for _, t := range cfg.Tunnels {
 		if t.IsEnabled() {
-			route := dnsrouter.Route{
-				Domain:  t.Domain,
-				Backend: fmt.Sprintf("127.0.0.1:%d", t.Port),
-			}
+			route := dnsrouter.Route{Backend: fmt.Sprintf("127.0.0.1:%d", t.Port)}
 			if t.Transport == config.TransportVayDNS {
 				route.TCP = true
 				route.TellsApart = transport.TellsResolversApart(router.GetServiceName(t.Tag))
 			}
-			routes = append(routes, route)
+			for _, route.Domain = range t.AllDomains() {
+				routes = append(routes, route)
+			}
 		}
 	}
 	return routes

@@ -348,11 +348,15 @@ func planVayDNS(tunnel *config.TunnelConfig, backend *config.BackendConfig, targ
 		"-udp", fmt.Sprintf("%s:%d", opts.BindHost, opts.BindPort),
 		"-privkey-file", privKeyPath,
 		"-mtu", mtu,
-		"-domain", tunnel.Domain,
+	}
+	for _, d := range tunnel.AllDomains() {
+		args = append(args, "-domain", d)
+	}
+	args = append(args,
 		"-upstream", targetAddr,
 		"-idle-timeout", tunnel.VayDNS.ResolvedVayDNSIdleTimeout(),
 		"-keepalive", tunnel.VayDNS.ResolvedVayDNSKeepAlive(),
-	}
+	)
 
 	if tunnel.VayDNS.Fallback != "" {
 		args = append(args, "-fallback", tunnel.VayDNS.Fallback)
@@ -379,6 +383,10 @@ func planVayDNS(tunnel *config.TunnelConfig, backend *config.BackendConfig, targ
 	vaydns, err := bin(binary.BinaryVayDNSServer)
 	if err != nil {
 		return nil, err
+	}
+	// An older one, left by an update of dnstm alone, takes only the last one.
+	if len(tunnel.Domains) > 0 && !binary.IsAtLeast(vaydns, "v0.4.0") {
+		return nil, fmt.Errorf("tunnel '%s' has several domains, which need vaydns-server v0.4.0 or later: run 'dnstm update'", tunnel.Tag)
 	}
 	switch rt := tunnel.VayDNS.RecordType; rt {
 	case "", "txt":

@@ -143,9 +143,8 @@ func (c *Config) validateBackends() error {
 // validateTunnels validates all tunnel configurations.
 func (c *Config) validateTunnels() error {
 	usedPorts := make(map[int]string)
-	usedDomains := make(map[string]*TunnelConfig)
 
-	for _, t := range c.Tunnels {
+	for i, t := range c.Tunnels {
 		if t.Transport == "" {
 			return fmt.Errorf("tunnel '%s': transport is required", t.Tag)
 		}
@@ -161,8 +160,11 @@ func (c *Config) validateTunnels() error {
 		if t.Domain == "" {
 			return fmt.Errorf("tunnel '%s': domain is required", t.Tag)
 		}
-		if err := ValidateDomain(t.Domain); err != nil {
-			return fmt.Errorf("tunnel '%s': invalid domain: %w", t.Tag, err)
+		if len(t.Domains) > 0 && !TakesSeveralDomains(t.Transport) {
+			return fmt.Errorf("tunnel '%s': the transport %s takes only one domain, so domains must be empty", t.Tag, t.Transport)
+		}
+		if err := checkDomains(t.AllDomains()); err != nil {
+			return fmt.Errorf("tunnel '%s': %w", t.Tag, err)
 		}
 		if err := validateKeyPaths(&t); err != nil {
 			return fmt.Errorf("tunnel '%s': %w", t.Tag, err)
@@ -206,11 +208,11 @@ func (c *Config) validateTunnels() error {
 		// since only one tunnel is active at a time). DNS names are
 		// case-insensitive: the DNS router would send both to one tunnel.
 		if c.IsMultiMode() {
-			key := strings.ToLower(t.Domain)
-			if existing := usedDomains[key]; existing != nil {
-				return fmt.Errorf("tunnel '%s': %w", t.Tag, domainTakenError(t.Domain, existing))
+			for _, d := range t.AllDomains() {
+				if err := checkDomainFree(c.Tunnels[:i], d); err != nil {
+					return fmt.Errorf("tunnel '%s': %w", t.Tag, err)
+				}
 			}
-			usedDomains[key] = &t
 		}
 
 		// Validate DNSTT-specific config
@@ -358,18 +360,18 @@ func (c *Config) CheckNewDomain(domain string) error {
 		return err
 	}
 	if c.IsMultiMode() {
-		for i := range c.Tunnels {
-			if strings.EqualFold(c.Tunnels[i].Domain, domain) {
-				return domainTakenError(domain, &c.Tunnels[i])
-			}
-		}
+		return checkDomainFree(c.Tunnels, domain)
 	}
 	return nil
 }
 
-func domainTakenError(domain string, by *TunnelConfig) error {
-	if by.Domain != domain {
-		return fmt.Errorf("domain '%s' already used by %s as '%s' (DNS names ignore case)", domain, by.Tag, by.Domain)
+func checkDomainFree(tunnels []TunnelConfig, domain string) error {
+	by, as := domainOwner(tunnels, domain)
+	switch {
+	case by == nil:
+		return nil
+	case as != domain:
+		return fmt.Errorf("domain '%s' already used by %s as '%s' (DNS names ignore case)", domain, by.Tag, as)
 	}
 	return fmt.Errorf("domain '%s' already used by %s", domain, by.Tag)
 }

@@ -50,11 +50,12 @@ func NewReverseLogin() (user, password string) {
 // ExitConfig is a reverse tunnel for which this server is the way out: it
 // opens the tunnel and connects to the destinations.
 type ExitConfig struct {
-	Tag     string `json:"tag"`
-	Enabled *bool  `json:"enabled,omitempty"`
-	Domain  string `json:"domain"`
-	PubKey  string `json:"pubkey"`
-	Secret  string `json:"secret"`
+	Tag     string   `json:"tag"`
+	Enabled *bool    `json:"enabled,omitempty"`
+	Domain  string   `json:"domain"`
+	Domains []string `json:"domains,omitempty"` // further ones, see AllDomains
+	PubKey  string   `json:"pubkey"`
+	Secret  string   `json:"secret"`
 	// Resolvers are used together; see ParseResolver. Without any,
 	// DefaultResolvers are.
 	Resolvers   []string `json:"resolvers,omitempty"`
@@ -240,8 +241,8 @@ func (e *ExitConfig) Check() error {
 	if !tagRegex.MatchString(e.Tag) {
 		return errors.New("tag must start with a letter and contain only alphanumeric characters, underscores, and hyphens")
 	}
-	if err := ValidateDomain(e.Domain); err != nil {
-		return fmt.Errorf("invalid domain: %w", err)
+	if err := checkDomains(e.AllDomains()); err != nil {
+		return err
 	}
 	if err := errors.Join(checkHexKey("pubkey", e.PubKey), checkHexKey("secret", e.Secret)); err != nil {
 		return err
@@ -254,8 +255,10 @@ func (e *ExitConfig) Check() error {
 	if e.MaxQnameLen != 0 && (e.MaxQnameLen < 60 || e.MaxQnameLen > 253) {
 		return errors.New("max_qname_len must be between 60 and 253")
 	}
-	if nameRoom(e.ResolvedMaxQnameLen(), e.Domain) < oldVayDNSClientIDSize+1+minData {
-		return fmt.Errorf("the domain %s is too long for DNS names of %d characters: they have no room left for data", e.Domain, e.ResolvedMaxQnameLen())
+	for _, d := range e.AllDomains() {
+		if nameRoom(e.ResolvedMaxQnameLen(), d) < oldVayDNSClientIDSize+1+minData {
+			return fmt.Errorf("the domain %s is too long for DNS names of %d characters: they have no room left for data", d, e.ResolvedMaxQnameLen())
+		}
 	}
 	if e.RecordType != "" && !slices.Contains(ValidVayDNSRecordTypes, e.RecordType) {
 		return fmt.Errorf("record_type must be one of: %s", strings.Join(ValidVayDNSRecordTypes, ", "))

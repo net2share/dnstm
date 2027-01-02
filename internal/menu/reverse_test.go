@@ -18,7 +18,7 @@ import (
 	"github.com/net2share/go-corelib/tui"
 )
 
-var hexKey = strings.Repeat("0a", 32)
+var hexKey, otherKey = strings.Repeat("0a", 32), strings.Repeat("0b", 32)
 
 func reverseContext(tag string) *actions.Context {
 	ctx := testContext(tag)
@@ -33,7 +33,8 @@ func reverseContext(tag string) *actions.Context {
 // The forms check each answer at once, and offer what is free.
 func TestReverseForms(t *testing.T) {
 	port := strconv.Itoa(reverseContext("").Config.FreeProxyPort())
-	link := "dnst://n.example.com/vaydns/reverse?pubkey=" + hexKey + "&secret=" + hexKey + "#way-out"
+	link := "dnst://n.example.com/vaydns/reverse?pubkey=" + otherKey + "&secret=" + hexKey + "#way-out"
+	newer := strings.Replace(link, otherKey, hexKey, 1)
 	domain := []uitest.Step{enter("Domain", ""), enter("Domain", "example").Shows("Domain is required"), enter("Domain", "R.example.com").Shows("at least two labels").Has("example"),
 		enter("Domain", strings.Repeat("a.", 110)+"example.com").Shows("already used by way-out"), enter("Domain", "n.example.net").Shows("too long for VayDNS")}
 	tag := []uitest.Step{enter("Tag", "way-out"), enter("Tag", "HOME").Shows("the tag 'way-out' is already in use"), enter("Tag", "New_One").Shows("the tag 'home' is already in use")}
@@ -55,6 +56,7 @@ func TestReverseForms(t *testing.T) {
 			enter("Tag", "home").Has("way-out-2"), enter("Tag", "way-out-2").Shows("the tag 'home' is already in use"),
 			enter("DNS Resolvers", "x://y").Has("8.8.8.8, 1.1.1.1"), enter("DNS Resolvers", "9.9.9.9 tls://1.1.1.1").Shows("unknown kind x://")}},
 			map[string]any{"link": link, "tag": "way-out-2", "resolver": "9.9.9.9 tls://1.1.1.1"}},
+		"join again, with a newer link": {actions.ActionReverseJoin, [][]uitest.Step{{enter("Link", newer)}}, map[string]any{"link": newer}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var steps []uitest.Step
@@ -103,7 +105,7 @@ func TestReverseFormAdvisesAnotherDomain(t *testing.T) {
 
 func TestReverseFormsCancel(t *testing.T) {
 	const add, join = actions.ActionReverseAdd, actions.ActionReverseJoin
-	link := enter("Link", "dnst://n.example.com/vaydns/reverse?pubkey="+hexKey+"&secret="+hexKey)
+	link := enter("Link", "dnst://n.example.com/vaydns/reverse?pubkey="+otherKey+"&secret="+hexKey)
 	domain := enter("Domain", "n.example.net")
 	yes := choose("Advanced options?", "Yes")
 	for _, tt := range []struct {
@@ -153,7 +155,7 @@ func TestReversePages(t *testing.T) {
 	stopped := handlers.ReverseTunnel{Tag: "way-out", Units: []handlers.ReverseUnit{{}, {}}}
 	outside := handlers.ReverseTunnel{Tag: "home", Exit: &config.ExitConfig{}, Units: []handlers.ReverseUnit{{}}}
 	stray := handlers.ReverseTunnel{Tag: "old", Stray: true, Units: []handlers.ReverseUnit{{State: up}}}
-	const share = "Status=status|Share (link for the other server)=share|Logs=logs|"
+	const share = "Status=status|Share (link for the other server)=share|Domains=domains|Logs=logs|"
 	for name, tt := range map[string]struct {
 		options []tui.MenuOption
 		want    string
@@ -210,7 +212,7 @@ func TestReverseMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	ran := fakeActions(t, actions.ActionRouterSwitch, actions.ActionReverseStart, actions.ActionReverseStop, actions.ActionReverseShare, actions.ActionReverseRemove)
-	page := []string{"Status", "Share (link for the other server)", "Logs", "Make active (replaces 'over-web')", "Remove", "Back"}
+	page := []string{"Status", "Share (link for the other server)", "Domains", "Logs", "Make active (replaces 'over-web')", "Remove", "Back"}
 	uitest.Answer(t,
 		choose("DNSTM", "Reverse tunnels"),
 		choose("Reverse tunnels", "○ way-out").Shows("Begin on the restricted server"),

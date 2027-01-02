@@ -27,7 +27,7 @@ func Generate(tunnel *config.TunnelConfig, backend *config.BackendConfig, opts G
 
 	// Build transport config
 	cfg.Transport.Type = string(tunnel.Transport)
-	cfg.Transport.Domain = tunnel.Domain
+	cfg.Transport.Domain, cfg.Transport.Domains = tunnel.Domain, tunnel.Domains
 
 	switch tunnel.Transport {
 	case config.TransportSlipstream:

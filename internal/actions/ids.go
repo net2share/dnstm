@@ -23,6 +23,10 @@ const (
 	ActionTunnelLogs    = "tunnel.logs"
 	ActionTunnelShare   = "tunnel.share"
 
+	ActionTunnelDomain       = "tunnel.domain"
+	ActionTunnelDomainAdd    = "tunnel.domain.add"
+	ActionTunnelDomainRemove = "tunnel.domain.remove"
+
 	// Reverse tunnel actions
 	ActionReverse       = "reverse"
 	ActionReverseAdd    = "reverse.add"

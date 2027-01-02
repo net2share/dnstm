@@ -13,10 +13,13 @@ type ClientConfig struct {
 
 // TransportConfig describes the DNS transport layer.
 type TransportConfig struct {
-	Type   string `json:"type"`             // "slipstream", "dnstt" or "vaydns"
-	Domain string `json:"domain"`           // NS domain
-	PubKey string `json:"pubkey,omitempty"` // 64-char hex (dnstt, vaydns)
-	Cert   string `json:"cert,omitempty"`   // PEM certificate (slipstream)
+	Type   string `json:"type"`   // "slipstream", "dnstt" or "vaydns"
+	Domain string `json:"domain"` // NS domain
+	// Domains are further ones of the same tunnel. Clients use all of them
+	// together, and those that do not know the field only the first one.
+	Domains []string `json:"domains,omitempty"`
+	PubKey  string   `json:"pubkey,omitempty"` // 64-char hex (dnstt, vaydns)
+	Cert    string   `json:"cert,omitempty"`   // PEM certificate (slipstream)
 
 	// VayDNS settings the client must match.
 	RecordType   string `json:"record_type,omitempty"`   // server -record-type (default txt)

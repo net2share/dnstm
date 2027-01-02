@@ -61,8 +61,10 @@ func (t *TunnelConfig) CheckUsable() error {
 	if t.Transport != TransportVayDNS || t.VayDNS == nil {
 		return nil
 	}
-	if err := t.checkVayDNSRoom(); err != nil {
-		return err
+	for _, d := range t.AllDomains() {
+		if err := t.VayDNS.checkRoom(d); err != nil {
+			return err
+		}
 	}
 	switch t.VayDNS.RecordType {
 	case "a":
@@ -70,8 +72,10 @@ func (t *TunnelConfig) CheckUsable() error {
 			return fmt.Errorf("vaydns.mtu must be at least %d with the record type a", MinMTURecordTypeA)
 		}
 	case "cname", "ns", "mx", "srv":
-		if len(strings.TrimSuffix(t.Domain, ".")) > maxDomainNameRecords {
-			return fmt.Errorf("the domain %s is too long for the record type %s: it can have at most %d characters", t.Domain, t.VayDNS.RecordType, maxDomainNameRecords)
+		for _, d := range t.AllDomains() {
+			if len(strings.TrimSuffix(d, ".")) > maxDomainNameRecords {
+				return fmt.Errorf("the domain %s is too long for the record type %s: it can have at most %d characters", d, t.VayDNS.RecordType, maxDomainNameRecords)
+			}
 		}
 	}
 	if t.VayDNS.KCPWindowSize > maxKCPWindow {
@@ -102,8 +106,10 @@ const maxDomainSlipstream = 33
 // tunnel, with -dnstt-compat and a longer -max-qname-len.
 func (t *TunnelConfig) CheckClientDomain() error {
 	most := map[TransportType]int{TransportDNSTT: maxDomainDNSTT, TransportSlipstream: maxDomainSlipstream}[t.Transport]
-	if most > 0 && len(strings.TrimSuffix(t.Domain, ".")) > most {
-		return fmt.Errorf("the domain %s is too long for %s-client: it can have at most %d characters", t.Domain, t.Transport, most)
+	for _, d := range t.AllDomains() {
+		if most > 0 && len(strings.TrimSuffix(d, ".")) > most {
+			return fmt.Errorf("the domain %s is too long for %s-client: it can have at most %d characters", d, t.Transport, most)
+		}
 	}
 	return nil
 }
@@ -121,6 +127,9 @@ const maxDomainNameRecords = 118
 // and no client gets any data.
 const maxKCPWindow = 65535
 
+// maxVayDNSClientIDSize is the larger of the sizes that clients choose from.
+const maxVayDNSClientIDSize = 4
+
 // minData is the least data in a VayDNS query.
 const minData = 25
 
@@ -132,24 +141,24 @@ func nameRoom(length int, domain string) int {
 	return (length - len(strings.TrimSuffix(domain, ".")) - 1) * 63 / 64 * 5 / 8
 }
 
-// checkVayDNSRoom refuses a client ID or domain too long for any client.
-func (t *TunnelConfig) checkVayDNSRoom() error {
-	room := nameRoom(253, t.Domain)
-	id, framing := t.VayDNS.VayDNSClientIDSizeForFlag(), 1
+// checkRoom refuses a client ID or domain too long for any client.
+func (v *VayDNSConfig) checkRoom(domain string) error {
+	room := nameRoom(253, domain)
+	id, framing := v.VayDNSClientIDSizeForFlag(), 1
 	switch {
-	case t.VayDNS.DnsttCompat:
+	case v.DnsttCompat:
 		id, framing = 8, 5
-	case t.VayDNS.AcceptsBothClientIDSizes():
+	case v.AcceptsBothClientIDSizes():
 		id = oldVayDNSClientIDSize
 	}
 	most := room - framing - minData
 	switch {
 	case id <= most:
 		return nil
-	case most < 1 || t.VayDNS.DnsttCompat || t.VayDNS.ClientIDSize == 0:
-		return fmt.Errorf("the domain %s is too long for VayDNS: a DNS name has no room left for data", t.Domain)
+	case most < 1 || v.DnsttCompat || v.ClientIDSize == 0:
+		return fmt.Errorf("the domain %s is too long for VayDNS: a DNS name has no room left for data", domain)
 	default:
-		return fmt.Errorf("vaydns.clientid_size must be at most %d with the domain %s: a DNS name has no room for more", most, t.Domain)
+		return fmt.Errorf("vaydns.clientid_size must be at most %d with the domain %s: a DNS name has no room for more", most, domain)
 	}
 }
 
@@ -173,6 +182,17 @@ func (v *VayDNSConfig) MaxShortDomain() int {
 		}
 	}
 	return 0
+}
+
+// defaultNames is the -max-qname-len of clients that do not set it.
+const defaultNames = 101
+
+// MuchLessRoom reports whether the queries of clients have much less room for
+// data with this domain than with another one. It is the same share as in
+// vaydns-client, which then warns.
+func MuchLessRoom(domain, other string) bool {
+	data := func(d string) int { return nameRoom(defaultNames, d) - 1 - maxVayDNSClientIDSize - (minData - 1) }
+	return float64(data(domain)) < 0.85*float64(data(other))
 }
 
 // CheckInterval checks a VayDNS timeout: with one of zero or less every

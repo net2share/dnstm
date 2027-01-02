@@ -50,6 +50,9 @@ func EncodeReadable(cfg *ClientConfig) (string, error) {
 		return base64.RawURLEncoding.EncodeToString(block.Bytes), nil
 	}
 
+	if len(tr.Domains) > 0 {
+		params = append(params, "domains="+strings.Join(tr.Domains, ",")) // nothing in a domain needs escaping
+	}
 	add("pubkey", tr.PubKey)
 	cert, err := der("certificate", tr.Cert)
 	if err != nil {

@@ -57,6 +57,7 @@ func HandleConfigValidate(ctx *actions.Context) error {
 	warnDeprecated(ctx, cfg)
 	warnQueueSettings(ctx, cfg)
 	warnSharedDomains(ctx, cfg)
+	warnDoubledDomains(ctx, cfg)
 
 	ctx.Output.Println()
 	ctx.Output.Success("Configuration file is valid!")
@@ -100,7 +101,7 @@ func HandleConfigValidate(ctx *actions.Context) error {
 		ctx.Output.Println()
 		ctx.Output.Info("Exits (reverse tunnels for which this server is the way out):")
 		for _, e := range cfg.Exits {
-			ctx.Output.Printf("  - %s (%s)\n", e.Tag, e.Domain)
+			ctx.Output.Printf("  - %s (%s)\n", e.Tag, strings.Join(e.AllDomains(), ", "))
 		}
 	}
 
@@ -141,6 +142,16 @@ func warnQueueSettings(ctx *actions.Context, cfg *config.Config) {
 func warnSharedDomains(ctx *actions.Context, cfg *config.Config) {
 	for _, s := range cfg.SharedDomains() {
 		ctx.Output.Warning(actions.SharedDomainNote(s))
+	}
+}
+
+// warnDoubledDomains names the tunnels that themselves have several domains
+// below one registered domain.
+func warnDoubledDomains(ctx *actions.Context, cfg *config.Config) {
+	for _, t := range cfg.Tunnels {
+		for _, d := range t.DoubledDomains() {
+			ctx.Output.Warning(actions.DoubledDomainNote(t.Tag, d))
+		}
 	}
 }
 

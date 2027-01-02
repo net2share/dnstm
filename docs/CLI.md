@@ -22,8 +22,8 @@ sudo dnstm
 | Entry | What is there |
 | --- | --- |
 | Install | Only if something is missing: set up DNSTM, or finish or repair the installation |
-| Tunnels | Add a tunnel. Choose one for Status, Share, Logs, Start, Restart, Stop and Remove. In single mode, tunnels that are not active have "Make active" |
-| Reverse tunnels | Set up this server as the restricted one or as the way out. Choose one for its status, link, logs and more |
+| Tunnels | Add a tunnel. Choose one for Status, Share, Domains (only VayDNS), Logs, Start, Restart, Stop and Remove. In single mode, tunnels that are not active have "Make active" |
+| Reverse tunnels | Set up this server as the restricted one or as the way out. Choose one for its status, link, domains, logs and more |
 | Backends | Add a backend. Choose one for Status and Remove, and for the login of a SOCKS backend |
 | Router | Mode, active tunnel (single mode), Status, Start/Restart, Stop, Logs |
 | Update | Look for updates, and install them |
@@ -72,6 +72,10 @@ sudo dnstm tunnel start -t TUNNEL             # Start it, or restart it if it ru
 sudo dnstm tunnel restart -t TUNNEL           # Restart it, only if it runs
 sudo dnstm tunnel stop -t TUNNEL              # Stop it. It stays off after a reboot
 sudo dnstm tunnel remove -t TUNNEL --force    # Remove it, and delete its key
+
+# Only VayDNS: give it another domain, or take one away
+sudo dnstm tunnel domain add -t TUNNEL -d DOMAIN
+sudo dnstm tunnel domain remove -t TUNNEL -d DOMAIN --force
 ```
 
 The status of a tunnel is one of these:
@@ -103,7 +107,7 @@ These flags are for all tunnels:
 | --- | --- |
 | `--transport` | Required: `vaydns`, `dnstt` or `slipstream` |
 | `--backend`, `-b` | Required: the tag of the [backend](#backend-commands), such as `socks` or `ssh` |
-| `--domain`, `-d` | Required: the domain of the tunnel. Its NS record points to this server. In multi mode, each tunnel should have [a registered domain of its own](#a-registered-domain-for-each-tunnel) |
+| `--domain`, `-d` | Required: the domain of the tunnel. Its NS record points to this server. In multi mode, each tunnel should have [a registered domain of its own](#a-registered-domain-for-each-tunnel). A VayDNS tunnel can get [more domains](#domains-of-a-tunnel) afterwards |
 | `--tag`, `-t` | Name of the tunnel. Without it, DNSTM makes one up |
 | `--port`, `-p` | Local port in multi mode, from 1024 to 65535. Without it, DNSTM chooses a free one |
 
@@ -132,11 +136,30 @@ sudo dnstm tunnel add -t my-tunnel --transport vaydns --backend socks --domain t
   --idle-timeout 30s --keepalive 5s --record-type cname
 ```
 
-To change a tunnel later, edit the [configuration](CONFIGURATION.md) with `config export` and `config load`.
+To change a tunnel later, edit the [configuration](CONFIGURATION.md) with `config export` and `config load`. Only the domains have commands of their own:
+
+### Domains of a tunnel
+
+A VayDNS tunnel can have up to 8 domains, which clients use at the same time. [Several domains](CONFIGURATION.md#several-domains) says when that helps, and [Another domain](CONFIGURATION.md#another-domain) how to move a tunnel to a new one.
+
+```sh
+sudo dnstm tunnel domain add -t my-tunnel -d t.example.net               # Add a domain
+sudo dnstm tunnel domain add -t my-tunnel -d t.example.net --first       # Add it as the first one, or make it the first
+sudo dnstm tunnel domain remove -t my-tunnel -d t.example.net --force    # Remove it
+```
+
+`-t` and `-d` are required. In the menu, choose Tunnels, the tunnel, and Domains. To remove a domain there, or to make it the first, choose it.
+
+- **`add`** prints the DNS records of the new domain. Set them first, and check them with `dig +trace NS t.example.net`. Then [share](#share-a-tunnel) the tunnel again. Old links go on working with the domains that they have. `add` warns you, but still adds the domain, if it is much longer than the others, or if this tunnel or another one already has a name below the same registered domain.
+- **`--first`** is for older clients and apps, which use only the first domain of a link. The one that was the first stays as a further domain. If the tunnel has the new one already, it only moves to the front, and nothing restarts. Share the tunnel again afterwards.
+- **`remove`** needs `--force`. Without it, it only says who loses the connection: links that have only this domain stop working, and with older clients and apps also links that begin with it. If it is the first one now, the next one takes its place. The last domain cannot be removed.
+- **If the tunnel runs, it restarts** when you add or remove a domain, which disconnects its clients for a moment. In multi mode, the DNS router restarts too. If one of them does not keep running, DNSTM goes back to the domains that the tunnel had.
+- **Lists** show only the first domain and the number of the others, such as `t.example.com +1`. `tunnel status` shows all.
+- **For a reverse tunnel,** use these commands on the restricted server, see [Several domains](REVERSE.md#several-domains) there.
 
 ## Share a tunnel
 
-`tunnel share` prints a `dnst://` link with everything that a client needs: the domain, the public key or certificate, and the login of the backend. [Client setup](CLIENT.md) says what to do with it.
+`tunnel share` prints a `dnst://` link with everything that a client needs: the domain or domains, the public key or certificate, and the login of the backend. [Client setup](CLIENT.md) says what to do with it.
 
 **Keep the link private.** Everybody who has it can use the tunnel, and it contains the password or key.
 
@@ -196,7 +219,7 @@ sudo dnstm router switch -t TUNNEL     # Single mode: choose the active tunnel
 | --- | --- | --- |
 | What runs | One tunnel, the active one | All tunnels at once |
 | Port 53 | The tunnel listens there itself | A DNS router listens there, and passes each query on to the tunnel with that domain |
-| Domains | Tunnels can have the same one | Each tunnel needs its own. Otherwise, DNSTM refuses the switch |
+| Domains | Tunnels can have the same one | No two tunnels can have the same one. Otherwise, DNSTM refuses the switch |
 
 Two tunnels at once, for example one for the proxy and one for SSH:
 
@@ -215,13 +238,13 @@ Here, each tunnel has [a registered domain of its own](#a-registered-domain-for-
 
 ### A registered domain for each tunnel
 
-**In multi mode, do not use two names below the same registered domain,** such as `t.example.com` and `u.example.com`. Take `t.example.com` and `t.example.net` instead. The registered domain is the part that somebody has registered, such as `example.com` or `example.co.uk`.
+**In multi mode, two tunnels should not have names below the same registered domain,** such as `t.example.com` and `u.example.com`. Take `t.example.com` and `t.example.net` instead. The registered domain is the part that somebody has registered, such as `example.com` or `example.co.uk`.
 
 Large DNS resolvers count all queries below a registered domain together. If two tunnels share one and both are busy, a resolver can stop answering for both, in our tests for about 15 minutes. This affects everybody who uses one of them.
 
-- Another name below the same domain does not help.
+- Another name below the same domain does not help, also not as a [further domain](#domains-of-a-tunnel) of the same tunnel. `config validate` and `config load` also warn about tunnels with two such domains.
 - The same holds for tunnels on different servers, but DNSTM looks only at the tunnels of its own server, not at reverse tunnels for which it is the way out.
-- DNSTM advises against such a domain when you add a tunnel, and when you switch to multi mode. You can go on anyway.
+- DNSTM advises against such a domain when you add a tunnel or a further domain, and when you switch to multi mode. You can go on anyway.
 - In multi mode, `tunnel list`, `tunnel status`, `config validate` and `config load` name the tunnels that share a registered domain, except those that you stopped with `tunnel stop`. To move one, see [Another domain](CONFIGURATION.md#another-domain).
 
 ## Backend commands
@@ -326,8 +349,8 @@ sudo dnstm reverse remove -t TUNNEL --force      # Remove it from this server
 | `--tag`, `-t` | Name on this server. Default: the one in the link, with a number if it is taken |
 | `--resolver` | DNS resolvers, at most 5, used together: with commas, or with several flags. Each is an address, or one with `tcp://`, `tls://` or `https://`. Default: `8.8.8.8,1.1.1.1` |
 
-- **On the restricted server,** a reverse tunnel is also a normal tunnel: `tunnel` and `router` commands work with it too. In single mode, it runs only as the active tunnel. If you remove it here, its link no longer works.
-- **On the way out,** `reverse join` and `reverse start` wait up to 20 seconds for the tunnel. If it does not work by then, they say why and end with an error, but DNSTM goes on trying.
+- **On the restricted server,** a reverse tunnel is also a normal tunnel: `tunnel` and `router` commands work with it too. In single mode, it runs only as the active tunnel. If you remove it here, its link no longer works. It can have [several domains](REVERSE.md#several-domains).
+- **On the way out,** `reverse join` and `reverse start` wait up to 20 seconds for the tunnel. If it does not work by then, they say why and end with an error, but DNSTM goes on trying. If the domains or settings of the tunnel have changed on the restricted server, run `reverse join` again with the new link. The name stays, and so do the resolvers, unless you give `--resolver`.
 
 ## Config commands
 
@@ -467,10 +490,10 @@ sudo rm /usr/local/bin/dnstm
 
 Some networks let only names of up to about 60 characters through. There, VayDNS can work if both sides fit:
 
-- **The domain of the tunnel** has at most 14 characters and 4 labels, the parts between the dots. `t.example.com` has 13 characters and 3 labels.
+- **The domain of the tunnel** has at most 14 characters and 4 labels, the parts between the dots. `t.example.com` has 13 characters and 3 labels. With [several domains](#domains-of-a-tunnel), all of them have to be that short.
 - **Clients** use `vaydns-client` with `-max-qname-len 61`.
 
-Downloads work, but uploads are very slow. If a tunnel does not fit such networks, DNSTM says so after `tunnel add` and in `tunnel status`. The tunnel works everywhere else.
+Downloads work, but uploads are very slow. If a tunnel does not fit such networks, DNSTM says so after `tunnel add` and in `tunnel status`, and `tunnel domain add` warns you if a new domain is too long for them. The tunnel works everywhere else.
 
 If the tunnel has a client ID size of 4, as all that were added with v0.8.1 and v0.8.2, the domain can have at most 11 characters. `tunnel status` shows the size. If you remove `clientid_size` from the [config](CONFIGURATION.md#deprecated-vaydns-settings) and share the link again, 14 are possible. With `--dnstt-compat`, it does not work at all.
 

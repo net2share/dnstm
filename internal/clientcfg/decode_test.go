@@ -3,6 +3,7 @@ package clientcfg
 import (
 	"encoding/base64"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -37,7 +38,33 @@ func TestReverseLink(t *testing.T) {
 		urlPrefix + base64.RawURLEncoding.EncodeToString([]byte(`{"tag":"way out","new":[1],"transport":{"type":"vaydns","domain":"r.example.com","pubkey":"`+pubkey+
 			`","record_type":"cname","idle_timeout":"20s","keepalive":"3s","new":{}},"backend":{"type":"reverse","secret":"`+secret+`"}}`)),
 	} {
-		if got, err := DecodeReverse(link); err != nil || *got != *want {
+		if got, err := DecodeReverse(link); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v, %v", link, got, err)
+		}
+	}
+}
+
+// Further domains are in a field of their own, so that older clients use the
+// first one.
+func TestLinkWithDomains(t *testing.T) {
+	want := reverseLink()
+	want.Transport.Domains = []string{"r.example.net", "r.example.org"}
+	encoded, err := Encode(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readable, err := EncodeReadable(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(readable, "dnst://r.example.com/vaydns/reverse?domains=r.example.net,r.example.org&pubkey=") {
+		t.Errorf("readable form: %s", readable)
+	}
+	if tr := decodeJSONForm(t, encoded)["transport"].(map[string]any); tr["domain"] != "r.example.com" || !reflect.DeepEqual(tr["domains"], []any{"r.example.net", "r.example.org"}) {
+		t.Errorf("JSON form: %v", tr)
+	}
+	for _, link := range []string{encoded, readable, strings.Replace(readable, ",", "%2C", 1)} {
+		if got, err := DecodeReverse(link); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %+v, %v", link, got, err)
 		}
 	}

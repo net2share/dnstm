@@ -82,7 +82,7 @@ func Parse(data []byte) (*Config, error) {
 func (c *Config) Normalize() {
 	for i := range c.Tunnels {
 		t := &c.Tunnels[i]
-		t.Domain = NormalizeDomain(t.Domain)
+		t.Domain, t.Domains = NormalizeDomain(t.Domain), NormalizeDomains(t.Domains)
 		if t.VayDNS != nil {
 			t.VayDNS.Fallback = strings.TrimSpace(t.VayDNS.Fallback)
 		}
@@ -91,7 +91,8 @@ func (c *Config) Normalize() {
 		c.Backends[i].Address = strings.TrimSpace(c.Backends[i].Address)
 	}
 	for i := range c.Exits {
-		c.Exits[i].Domain = NormalizeDomain(c.Exits[i].Domain)
+		e := &c.Exits[i]
+		e.Domain, e.Domains = NormalizeDomain(e.Domain), NormalizeDomains(e.Domains)
 	}
 }
 
