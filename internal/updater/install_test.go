@@ -49,7 +49,7 @@ func content(path string) string {
 
 func TestInstallAndPutBack(t *testing.T) {
 	u := useBinDir(t)
-	if err := os.Chmod(u.path(), 0711); err != nil {
+	if err := os.Chmod(u.newPath(), binary.RunOnly); err != nil {
 		t.Fatal(err)
 	}
 	if u.Replaced() {
@@ -58,7 +58,7 @@ func TestInstallAndPutBack(t *testing.T) {
 	if err := u.Install(); err != nil || content(u.path()) != "new" || !u.Replaced() {
 		t.Fatalf("installed: %v, %s", err, content(u.path()))
 	}
-	if fi, _ := os.Stat(u.path()); fi.Mode().Perm() != 0711 {
+	if fi, _ := os.Stat(u.path()); fi.Mode().Perm() != binary.RunOnly {
 		t.Errorf("the mode is now %v", fi.Mode())
 	}
 	if err := u.PutBack(); err != nil || content(u.path()) != "old" || u.Replaced() {
@@ -70,6 +70,33 @@ func TestInstallAndPutBack(t *testing.T) {
 	writeProgram(t, missing.newPath(), "new")
 	if err := missing.Install(); err != nil || content(missing.path()) != "new" || missing.Replaced() {
 		t.Errorf("missing: %v, %s", err, content(missing.path()))
+	}
+}
+
+// Only what dnstm has installed for its services gets the mode.
+func TestMakeRunOnly(t *testing.T) {
+	useBinDir(t)
+	m := NewManifest()
+	for _, name := range []string{"dnstt-server", "vaydns-server", "ssserver", "sshtun-user"} {
+		m.SetVersion(name, "v1.2.3")
+	}
+	if err := m.Save(); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]os.FileMode{"dnstt-server": binary.RunOnly, "vaydns-server": binary.RunOnly, "sshtun-user": 0755, "slipstream-server": 0755, "own": 0755} // ssserver is missing
+	for name := range want {
+		writeProgram(t, filepath.Join(BinDir, name), "\x7fELF")
+	}
+	if err := MakeRunOnly(); err != nil {
+		t.Error(err)
+	}
+	for name, mode := range want {
+		if !binary.IsSupported(binary.BinaryType(name)) {
+			continue
+		}
+		if fi, err := os.Stat(filepath.Join(BinDir, name)); err != nil || fi.Mode().Perm() != mode {
+			t.Errorf("%s: %v, %v; want %o", name, fi.Mode(), err, mode)
+		}
 	}
 }
 

@@ -437,7 +437,7 @@ By default, DNSTM answers on one address, the **external address** of the server
 
 | Path | What it is |
 | --- | --- |
-| `/etc/dnstm/config.json` | The configuration. Only root and the services of DNSTM can read it, because it contains passwords |
+| `/etc/dnstm/config.json` | The configuration. Only root and the services of DNSTM that need it can read it, because it contains passwords |
 | `/etc/dnstm/tunnels/TAG/` | The folder of a tunnel, with its key. `tunnel remove` deletes it, `config load` does not |
 | in this folder: `server.key`, `server.pub` | VayDNS and DNSTT: the private and the public key |
 | in this folder: `cert.pem`, `key.pem` | Slipstream: the certificate and its private key |
@@ -451,7 +451,7 @@ By default, DNSTM answers on one address, the **external address** of the server
 
 The services run as the user `dnstm`, which has no login shell and no home folder. It owns the folders of the tunnels, and nobody else but root can open them.
 
-These programs are in `/usr/local/bin`:
+These programs are in `/usr/local/bin`. To copy them, use `sudo`:
 
 | Program | What it is |
 | --- | --- |
@@ -497,6 +497,7 @@ Files can also stay in another place, such as `/etc/ssl/dnstm`. Then write their
 - They cannot be in `/home`, `/root`, `/run/user`, `/tmp` or `/var/tmp`, which the services do not see.
 - The path begins with `/`, and has no spaces, quotes or backslashes.
 - Keep them outside `/etc/dnstm/tunnels`, because DNSTM deletes folders there.
+- A good place is a folder of your own in `/etc/dnstm`, such as `/etc/dnstm/keys`. Other tunnels do not see the files there. `dnstm uninstall` deletes it, so keep a copy. If the path is a link and you let it point to another file, load the configuration again.
 
 ## Ports
 

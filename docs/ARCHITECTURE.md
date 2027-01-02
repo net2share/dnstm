@@ -27,6 +27,8 @@ All services run as the user `dnstm`, and systemd limits what they can do:
 - They cannot get more rights (`NoNewPrivileges`, `RestrictSUIDSGID`), change the kernel's settings, modules or cgroups (`ProtectKernelTunables`, `ProtectKernelModules`, `ProtectControlGroups`), or use realtime scheduling, memory that is both writable and executable, and other execution domains (`RestrictRealtime`, `MemoryDenyWriteExecute`, `LockPersonality`).
 - The DNS router, and the active tunnel in single mode, have one extra right: to listen on port 53 (`CAP_NET_BIND_SERVICE`).
 - The SOCKS proxy and the services of reverse tunnels do not see `/etc/dnstm/tunnels`, where the keys are.
+- A tunnel sees only its own files in `/etc/dnstm`: its folder in `tunnels`, and a key that its configuration has elsewhere there. The rest is hidden (`TemporaryFileSystem=`, `BindReadOnlyPaths=`). Some servers, such as some containers, do not allow systemd to do that. DNSTM tries it before it writes the unit of a tunnel, and leaves these settings out there. `systemctl cat dnstm-TAG` shows whether a tunnel has them.
+- Their processes are closed to each other. For that, DNSTM and the tunnel programs that it downloads have the mode `0711`: everybody can run them, but only root can read them. Where such programs do not run, such as in a container for another CPU, which needs an emulator, they keep the mode `0755`. DNSTM does not change programs of your own, such as one named by a `DNSTM_*_PATH` variable.
 
 ## Operating modes
 
@@ -89,7 +91,7 @@ The router has one UDP socket for each tunnel, or two for VayDNS, and needs no g
 
 The router uses only `127.0.0.1` for DNSTT and Slipstream, and for VayDNS in these cases:
 
-- `vaydns-server` is older than v0.4.1, or does not say its version. The router asks the program that runs, so a new version counts once the tunnel has been restarted.
+- `vaydns-server` is older than v0.4.1, or does not say its version. The router asks the program that the service of the tunnel names, so a new version counts once the tunnel has been restarted.
 - The kernel is older than Linux 5.7.
 - A firewall on the server lets only `127.0.0.1` through to the tunnel, see [Firewall rules](CONFIGURATION.md#firewall-rules).
 
@@ -190,3 +192,4 @@ What to do on a server is in [Upgrading](UPGRADING.md). The steps so far:
 7. **Port 53 is opened for TCP too.**
 8. **VayDNS tunnels with a client ID size of 2 accept 4 bytes too.** The option `-clientid-size 2` is taken out of their units.
 9. **Reverse tunnels are in the configuration.** This step changes nothing. An older DNSTM sees from the number of steps that a newer one was here, and warns that it does not know all settings.
+10. **Each tunnel sees only its own files in `/etc/dnstm`,** see [Services](#services). The tunnel programs get the mode `0711`, the units of the tunnels get the settings, and the tunnels that run restart. If one does not run with the settings, it gets its old unit back, and the update names it.

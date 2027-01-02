@@ -2,14 +2,20 @@ package handlers
 
 import (
 	"errors"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/golden"
 	"github.com/net2share/dnstm/internal/network"
+	"github.com/net2share/dnstm/internal/service"
+	"github.com/net2share/dnstm/internal/updater"
 )
 
 func TestUpgradeState(t *testing.T) {
@@ -246,5 +252,205 @@ func TestDropClientIDSize2(t *testing.T) {
 	}
 	if _, err := os.Stat(path("dnstm-gone")); err == nil {
 		t.Error("made a unit for a tunnel without one")
+	}
+}
+
+// tunnelServer has running tunnels with the units of an older version, and
+// returns the config and a func that reads a unit. A tunnel in bad does not run
+// while its unit has the settings; "late" fails only after a first look, and
+// systemd has given up on "gave-up".
+func tunnelServer(t *testing.T, bad []string, tags ...string) (cfg *config.Config, calls func() []string, unit func(tag string) string) {
+	t.Helper()
+	cfg = reverseConfig("multi") // with an exit, home, and a reverse tunnel, way-out
+	for _, tag := range tags {
+		cfg.Tunnels = append(cfg.Tunnels, dnsttTunnel(tag, "/srv/keys/"+tag+".key"))
+	}
+	var names []string
+	for _, tunnel := range cfg.Tunnels {
+		names = append(names, "dnstm-"+tunnel.Tag)
+	}
+	running := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return name == "dnstm-stopped" || name == "dnstm-gave-up" })
+	calls = reverseServer(t, cfg, nil, running, nil)
+	for _, name := range append(names, "dnstm-socks", "dnstm-dnsrouter", "dnstm-reverse@home", "dnstm-reverse@way-out") {
+		if err := os.WriteFile(service.GetServicePath(name), []byte(oldUnit), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unit = func(tag string) string {
+		data, err := os.ReadFile(service.GetServicePath("dnstm-" + tag))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	binDir, statePath := updater.BinDir, upgradeStatePath
+	t.Cleanup(func() { updater.BinDir, upgradeStatePath = binDir, statePath })
+	updater.BinDir, upgradeStatePath = t.TempDir(), filepath.Join(t.TempDir(), "upgrade.json")
+	loaded := map[string]string{} // the units that the services run with
+	seen, looks := 0, 0
+	fakeStates(t, func(name string) service.State {
+		all := calls()
+		for _, call := range all[seen:] {
+			if n, ok := strings.CutPrefix(call, "restart "); ok {
+				loaded[n] = unit(strings.TrimPrefix(n, "dnstm-"))
+				if n == "dnstm-late" {
+					looks = 0
+				}
+			}
+		}
+		seen = len(all)
+		down := slices.Contains(bad, strings.TrimPrefix(name, "dnstm-")) && strings.Contains(loaded[name], "TemporaryFileSystem=")
+		if name == "dnstm-late" {
+			looks++
+			down = down && looks > 1
+		}
+		return service.State{Active: !down && name != "dnstm-stopped", Failing: down}
+	})
+	return cfg, calls, unit
+}
+
+const oldUnit = "[Service]\nPrivateTmp=yes\nProtectHome=yes\n"
+
+func restarts(calls []string, tag string) (n int) {
+	for _, call := range calls {
+		if call == "restart dnstm-"+tag {
+			n++
+		}
+	}
+	return n
+}
+
+// The units of the tunnels get the settings, and those that run restart. One
+// that does not run then gets its old unit back.
+func TestSeparateTunnels(t *testing.T) {
+	cfg, calls, unit := tunnelServer(t, []string{"hook", "late"}, "stopped", "hook", "late")
+	var out strings.Builder
+	if err := separateTunnels(&NoteWriter{W: &out}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tag := range []string{"socks", "dnsrouter", "reverse@home", "reverse@way-out", "hook", "late"} {
+		if unit(tag) != oldUnit {
+			t.Errorf("%s:\n%s", tag, unit(tag))
+		}
+	}
+	for tag, n := range map[string]int{"plain": 1, "way-out": 1, "stopped": 0, "hook": 2, "late": 2, "socks": 0, "dnsrouter": 0, "reverse@home": 0} {
+		if got := restarts(calls(), tag); got != n {
+			t.Errorf("%s restarted %d times, want %d", tag, got, n)
+		}
+	}
+	for _, tag := range []string{"plain", "way-out", "stopped"} {
+		if want := "\nTemporaryFileSystem=" + config.ConfigDir + ":ro\nBindReadOnlyPaths=-" + cfg.GetTunnelByTag(tag).Dir() + "\n"; !strings.Contains(unit(tag), want) {
+			t.Errorf("%s:\n%s", tag, unit(tag))
+		}
+	}
+	if !strings.Contains(out.String(), "run only if they see all files in "+config.ConfigDir+": dnstm-hook, dnstm-late.") || strings.Contains(out.String(), "did not stay running") {
+		t.Errorf("it says %q", out.String())
+	}
+}
+
+// A tunnel can run although its program is gone. It would not start again.
+func TestSeparateTunnelsMissingProgram(t *testing.T) {
+	_, calls, unit := tunnelServer(t, nil)
+	const gone = oldUnit + "ExecStart=\"/missing/program\" \"-v\"\n"
+	if err := os.WriteFile(service.GetServicePath("dnstm-plain"), []byte(gone), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := separateTunnels(&NoteWriter{W: &out}); err != nil || unit("plain") != gone || restarts(calls(), "plain") != 0 || restarts(calls(), "way-out") != 1 || !strings.Contains(out.String(), "/missing/program") {
+		t.Errorf("%v, %q, %q\n%s", err, out.String(), calls(), unit("plain"))
+	}
+}
+
+// The programs get their mode also where systemd cannot hide files.
+func TestSeparateTunnelsNotAllowed(t *testing.T) {
+	_, calls, unit := tunnelServer(t, nil)
+	service.CanSeparate = func() bool { return false }
+	program := filepath.Join(updater.BinDir, "vaydns-server")
+	m := updater.NewManifest()
+	m.SetVersion("vaydns-server", "v0.1.0")
+	if err := errors.Join(m.Save(), os.WriteFile(program, []byte("\x7fELF"), 0755)); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := separateTunnels(&NoteWriter{W: &out}); err != nil || !strings.Contains(out.String(), "does not allow") || unit("plain") != oldUnit || restarts(calls(), "plain") != 1 {
+		t.Errorf("%v, %q, %q\n%s", err, out.String(), calls(), unit("plain"))
+	}
+	if fi, err := os.Stat(program); err != nil || fi.Mode().Perm() != binary.RunOnly {
+		t.Errorf("mode %v, %v", fi.Mode(), err)
+	}
+}
+
+// On a full disk, it would restart the tunnels with each command.
+func TestSeparateTunnelsNotRecorded(t *testing.T) {
+	_, calls, unit := tunnelServer(t, nil)
+	upgradeStatePath = filepath.Join(t.TempDir(), "missing", "upgrade.json")
+	if err := separateTunnels(&NoteWriter{W: io.Discard}); err == nil || len(calls()) != 0 || unit("plain") != oldUnit {
+		t.Errorf("%v, %q\n%s", err, calls(), unit("plain"))
+	}
+}
+
+// Wherever the step was cut off, the next try ends with all tunnels running.
+func TestSeparateTunnelsCutOff(t *testing.T) {
+	for _, last := range []string{"restart dnstm-gave-up", "restart dnstm-plain", "restart dnstm-hook", "restart dnstm-last"} {
+		t.Run(last, func(t *testing.T) {
+			cfg, calls, unit := tunnelServer(t, []string{"hook", "gave-up"}, "hook", "last", "gave-up")
+			for i := range cfg.Tunnels {
+				tunnel := &cfg.Tunnels[i]
+				if err := service.Separate(&service.ServiceConfig{Name: "dnstm-" + tunnel.Tag, HiddenDir: config.ConfigDir, VisiblePaths: []string{tunnel.Dir()}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, call := range []string{"restart dnstm-gave-up", "daemon-reload", "restart dnstm-plain", "restart dnstm-way-out", "restart dnstm-hook", "restart dnstm-last"} {
+				if err := exec.Command("systemctl", strings.Fields(call)...).Run(); err != nil {
+					t.Fatal(err)
+				}
+				if call == last {
+					break
+				}
+			}
+			serviceStates([]string{"dnstm-plain"}) // sees these restarts
+			before := len(calls())
+			if err := separateTunnels(&NoteWriter{W: io.Discard}); err != nil {
+				t.Fatal(err)
+			}
+			if unit("hook") != oldUnit || unit("gave-up") != oldUnit || unit("plain") == oldUnit || unit("last") == oldUnit {
+				t.Errorf("hook:\n%s\nplain:\n%s", unit("hook"), unit("plain"))
+			}
+			for name, s := range serviceStates([]string{"dnstm-plain", "dnstm-way-out", "dnstm-hook", "dnstm-last", "dnstm-gave-up"}) {
+				if !s.Active {
+					t.Errorf("%s is down", name)
+				}
+			}
+			for _, tag := range []string{"plain", "way-out", "last"} { // nobody knows whether they run with their unit
+				if n := restarts(calls()[before:], tag); n != 1 {
+					t.Errorf("%s restarted %d times", tag, n)
+				}
+			}
+		})
+	}
+}
+
+// An earlier step writes units as they were, so that a later one can go back.
+func TestRewriteShadowsocksUnitsNotSeparated(t *testing.T) {
+	if !binary.IsSupported(binary.BinarySSServer) {
+		t.Skip("no build for this platform")
+	}
+	cfg := reverseConfig("multi")
+	cfg.Backends = append(cfg.Backends, config.BackendConfig{Tag: "sss", Type: config.BackendShadowsocks, Shadowsocks: &config.ShadowsocksConfig{Method: "aes-256-gcm", Password: "pw"}})
+	cfg.Tunnels = append(cfg.Tunnels, config.TunnelConfig{Tag: "s", Transport: config.TransportSlipstream, Backend: "sss", Domain: "s.example.com", Port: 5312,
+		Slipstream: &config.SlipstreamConfig{Cert: "/srv/keys/cert.pem", Key: "/srv/keys/key.pem"}})
+	reverseServer(t, cfg, []string{"dnstm-s"}, []string{"dnstm-s"}, nil)
+	fakeStates(t, func(string) service.State { return service.State{Active: true} })
+	program := filepath.Join(t.TempDir(), "program")
+	if err := os.WriteFile(program, nil, 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DNSTM_SSSERVER_PATH", program)
+	t.Setenv("DNSTM_SLIPSTREAM_SERVER_PATH", program)
+	if err := rewriteShadowsocksUnits(&NoteWriter{W: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	if unit, err := os.ReadFile(service.GetServicePath("dnstm-s")); err != nil || !strings.Contains(string(unit), program) || strings.Contains(string(unit), "TemporaryFileSystem=") {
+		t.Errorf("%v\n%s", err, unit)
 	}
 }

@@ -1,4 +1,4 @@
-<!-- translated from: 75aa25662385 -->
+<!-- translated from: 64c1e8e5dff9 -->
 # تونل‌های ریورس
 
 <div dir="rtl">
@@ -73,7 +73,7 @@
 
 ```sh
 cd /usr/local/bin
-scp dnstm dnstt-server slipstream-server ssserver vaydns-server sshtun-user root@SERVER:/usr/local/bin/
+sudo scp dnstm dnstt-server slipstream-server ssserver vaydns-server sshtun-user root@SERVER:/usr/local/bin/
 ```
 
 روی 386 و armv7، برنامه‌های `dnstt-server` و `slipstream-server` و `ssserver` را از این دستور حذف کنید، چون برای این پردازنده‌ها وجود ندارند. بعد این دستور را روی سرور محدودشده اجرا کنید:

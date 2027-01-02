@@ -2,12 +2,18 @@
 package binary
 
 import (
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 
 	"github.com/net2share/dnstm/internal/syscmd"
@@ -280,6 +286,72 @@ const (
 	DefaultTestBinDir = "tests/.testbin"
 )
 
+// RunOnly is the mode of the programs that the services run, dnstm included:
+// every user can run them, and only root can read them. The kernel then keeps
+// their processes closed to other processes of the same user.
+const RunOnly = 0711
+
+// CanRunOnly reports whether programs with this mode run here. They do not if
+// an emulator runs them, such as in a container for another CPU: it has to read
+// them as the user of the service. It is replaced in tests.
+var CanRunOnly = sync.OnceValue(func() bool {
+	if os.Geteuid() != 0 {
+		return true // only root can try it, and only root changes servers
+	}
+	path, err := exec.LookPath("true")
+	if err != nil {
+		return false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	f, err := os.CreateTemp(DefaultInstallDir, ".dnstm-try-*")
+	if err != nil {
+		return false
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(data)
+	if err := errors.Join(err, f.Chmod(RunOnly), f.Close()); err != nil {
+		return false
+	}
+	cmd := exec.Command(f.Name())
+	cmd.Args = []string{"true"} // one program can be many, and looks at its name
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 65534, Gid: 65534}}
+	return cmd.Run() == nil
+})
+
+// programMode returns the mode of a program after its download.
+func programMode(binType BinaryType) os.FileMode {
+	if slices.Contains(Managed, binType) && binType != BinarySSHTunUser && CanRunOnly() {
+		return RunOnly
+	}
+	return 0755
+}
+
+// MakeRunOnly gives the installed program at path the mode RunOnly, if it runs
+// with it. A link stays as it is, as it is the admin's, and so does a script,
+// which must be readable to run.
+func MakeRunOnly(path string) error {
+	fi, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm() == RunOnly {
+		return err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	start := make([]byte, 4)
+	if _, err := io.ReadFull(f, start); err != nil || string(start) != "\x7fELF" || !CanRunOnly() {
+		return nil
+	}
+	return f.Chmod(RunOnly)
+}
+
 // Manager handles binary resolution and downloading.
 type Manager struct {
 	bm *binman.Manager
@@ -335,22 +407,13 @@ func (m *Manager) GetPath(binType BinaryType) (string, error) {
 
 // EnsureInstalled ensures a binary is available, downloading if necessary.
 func (m *Manager) EnsureInstalled(binType BinaryType) (string, error) {
-	def, ok := DefaultBinaries[binType]
-	if !ok {
-		return "", fmt.Errorf("unknown binary type: %s", binType)
+	if path, err := m.GetPath(binType); err == nil {
+		return path, nil
 	}
-
-	bd := toBinmanDef(def)
-	if !m.bm.IsPlatformSupported(bd) || !CPUSupported() {
-		return "", fmt.Errorf("binary %s not supported on %s", binType, Platform())
-	}
-
-	path, err := m.bm.EnsureInstalled(bd, nil)
-	if err != nil {
+	if err := m.DownloadVersion(binType, DefaultBinaries[binType].PinnedVersion); err != nil {
 		return "", fmt.Errorf("failed to install %s: %w", binType, err)
 	}
-
-	return path, nil
+	return m.GetPath(binType)
 }
 
 // DownloadVersion downloads a specific version of a binary, replacing any existing one.
@@ -365,7 +428,11 @@ func (m *Manager) DownloadVersion(binType BinaryType, version string) error {
 		return fmt.Errorf("binary %s not supported on %s", binType, Platform())
 	}
 
-	return m.bm.Download(bd, version, nil)
+	if err := m.bm.Download(bd, version, nil); err != nil {
+		return err
+	}
+	// The download keeps the mode of the file it replaces.
+	return os.Chmod(m.InstalledPath(binType), programMode(binType))
 }
 
 // InstalledPath is where DownloadVersion and EnsureInstalled put binType,

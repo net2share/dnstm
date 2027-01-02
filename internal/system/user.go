@@ -256,35 +256,17 @@ func ChownDirToDnstm(path string) error {
 // nil if it can. The path must not be under one of hidden, the directories
 // the service cannot see, and the dnstm user must be able to open it. The
 // kernel decides the latter, so supplementary groups and ACLs count. The
-// caller must pass a regular file: opening a FIFO would block. Without
-// runuser the second check is skipped: a service that cannot read its key
-// still fails the start check.
+// caller must pass a regular file: opening a FIFO would block.
 func CheckDnstmUserCanRead(path string, hidden []string) error {
 	if err := checkNotHidden(path, hidden); err != nil {
 		return err
 	}
-	runuser, err := exec.LookPath("runuser")
+	u, err := LookupUser(DnstmUser)
 	if err != nil {
-		return nil
+		return err
 	}
-	head, err := exec.LookPath("head")
-	if err != nil {
-		return nil
-	}
-	out, err := syscmd.Command(runuser, "-u", DnstmUser, "--", head, "-c", "0", "--", path).CombinedOutput()
-	if err != nil {
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		reason := strings.TrimSpace(lines[len(lines)-1])
-		// head says "<head>: cannot open '<path>' for reading: <errno>",
-		// naming itself as invoked: keep the errno. A runuser or PAM failure
-		// is kept whole.
-		if strings.HasPrefix(reason, head+":") {
-			reason = reason[strings.LastIndex(reason, ": ")+2:]
-		}
-		if reason == "" {
-			reason = err.Error()
-		}
-		return fmt.Errorf("the %s user cannot read %s: %s", DnstmUser, path, reason)
+	if err := openAs(u, path); err != nil {
+		return fmt.Errorf("the %s user cannot read %s: %w", DnstmUser, path, err)
 	}
 	return nil
 }
