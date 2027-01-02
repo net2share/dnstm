@@ -15,9 +15,12 @@ for arch in amd64 arm64 arm 386; do
 done
 sort -u "$tmp/list" > "$tmp/packages"
 
+go=$(go env GOROOT)/LICENSE
+[ -s "$go" ] || { echo "no license: $go" >&2; exit 1; }
+
 # Each line: a name and the file of a license. What holds for a package is in its
 # folder and in those above it, up to that of its module.
-printf 'Go %s, standard library and runtime\t%s\n' "$(go env GOVERSION | sed 's/^go//')" "$(go env GOROOT)/LICENSE" > "$tmp/files"
+printf 'Go %s, standard library and runtime\t%s\n' "$(go env GOVERSION | sed 's/^go//')" "$go" > "$tmp/files"
 while IFS=$tab read -r module dir root; do
   while :; do
     for f in "$dir"/LICEN[CS]E* "$dir"/COPYING* "$dir"/NOTICE*; do
@@ -50,3 +53,28 @@ cut -f1 "$tmp/sums" | awk '!seen[$0]++' | while read -r sum; do
   echo
   tr -d '\r' < "$(awk -F'\t' -v s="$sum" '$1 == s {print $3; exit}' "$tmp/sums")"
 done
+
+# Data in two of the libraries, whose licenses are only named in their code
+if grep -q '/publicsuffix	' "$tmp/packages"; then
+  echo
+  line
+  cat << 'END'
+The Public Suffix List, in golang.org/x/net/publicsuffix
+--------------------------------------------------------------------------------
+
+The list is subject to the terms of the Mozilla Public License, v. 2.0, which is
+at https://mozilla.org/MPL/2.0/. Its source is at
+https://publicsuffix.org/list/public_suffix_list.dat.
+END
+fi
+if grep -q '^github.com/rivo/uniseg ' "$tmp/packages"; then
+  echo
+  line
+  cat << 'END'
+Unicode data, in github.com/rivo/uniseg
+--------------------------------------------------------------------------------
+
+The data is made from files of Unicode, Inc. Its license is at
+https://www.unicode.org/license.html.
+END
+fi
