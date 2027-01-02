@@ -184,6 +184,6 @@ To check by hand, run `./scripts/check-openssl.sh`. It does not notice when the 
 1. Tags the version and creates the release as a draft
 2. Runs the tests of `test.yml` on the tag
 3. Builds the binaries for amd64, arm64, 386 and armv7
-4. Uploads them with their SHA-256 files and publishes the release
+4. Uploads them with their SHA-256 files and `THIRD-PARTY.txt`, the licenses of the libraries, and publishes the release
 
 Servers are offered the version only once it is published. If a job fails, the release stays a draft: use "Re-run failed jobs", since a new run of the whole workflow does not see the release as created. `dnstm update` does not cross a major version, so a new major version needs its own upgrade path.

@@ -1,4 +1,4 @@
-<!-- translated from: 56fdf51970d7 -->
+<!-- translated from: 9f4040351ba3 -->
 # DNSTM
 
 [English](../../README.md)
@@ -201,6 +201,6 @@ sudo ./dnstm install
 
 ## لایسنس
 
-[MIT](../../LICENSE)
+[MIT](../../LICENSE). لایسنس کتابخانه‌هایی که در برنامه به کار رفته‌اند، همراه هر نسخه در فایل `THIRD-PARTY.txt` منتشر می‌شود.
 
 </div>

@@ -113,6 +113,7 @@ If you meant the change:
 `.github/workflows/ci.yml` runs on pull requests and on `main`. It builds every release architecture and calls `test.yml`, which runs:
 
 - gofmt, `go vet`, staticcheck, deadcode, govulncheck and shellcheck
+- `scripts/third-party.sh`, which fails if a library has no license
 - the unit tests with `-race`, and again for linux/386 (which has fewer transports)
 - the integration and E2E tests
 
