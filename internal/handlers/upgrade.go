@@ -132,10 +132,13 @@ func separateTunnels(out UpgradeOutput) error {
 		}
 		undone = append(undone, down...)
 	}
+	// Those that still do not run failed for another reason, also before this.
+	down := notRunning(failed)
+	undone = slices.DeleteFunc(undone, func(name string) bool { return slices.Contains(down, name) })
 	if len(undone) > 0 {
 		out.Warning(fmt.Sprintf("These run only if they see all files in %s: %s. If they use a file there that you added with 'systemctl edit', move it to another place", config.ConfigDir, strings.Join(undone, ", ")))
 	}
-	if err := checkRunning(failed); err != nil {
+	if err := downError(down); err != nil {
 		out.Info(err.Error())
 	}
 	return errors.Join(errs...)

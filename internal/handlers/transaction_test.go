@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -91,6 +92,23 @@ func TestCheckRunning(t *testing.T) {
 				t.Errorf("the message names the wrong service: %v", err)
 			}
 		})
+	}
+}
+
+// A service that is down does not hide another one that keeps crashing.
+func TestNotRunningBoth(t *testing.T) {
+	defer func(d time.Duration) { healthCheckDelay = d }(healthCheckDelay)
+	healthCheckDelay = 0
+	looks := 0
+	fakeStates(t, func(name string) service.State {
+		if name == "down" {
+			return service.State{}
+		}
+		looks++
+		return service.State{Active: looks == 1, Restarted: true, Run: "2"}
+	})
+	if got := notRunning([]string{"crashes", "down"}); !slices.Equal(got, []string{"down", "crashes"}) {
+		t.Errorf("got %q", got)
 	}
 }
 

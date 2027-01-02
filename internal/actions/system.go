@@ -73,7 +73,7 @@ func init() {
 		Exclusive:         true,
 		Use:               "update",
 		Short:             "Check for and install updates",
-		Long:              "Check for available updates to dnstm and transport binaries.\n\nThis will:\n  - Check for a newer version of dnstm\n  - Check for updates to dnstt-server, slipstream-server, ssserver, sshtun-user, vaydns-server (and vaydns-client, where a reverse tunnel needs it)\n  - Download and verify new versions, replacing each binary in place\n  - Restart the running services that use an updated binary (the DNS router, SOCKS proxy and reverse tunnels after a dnstm update)\n  - Keep the old binary, or put it back, if a running tunnel does not work with the new one",
+		Long:              "Check for available updates to dnstm and transport binaries.\n\nThis will:\n  - Check for a newer version of dnstm\n  - Check for updates to dnstt-server, slipstream-server, ssserver, sshtun-user, vaydns-server (and vaydns-client, where a reverse tunnel needs it)\n  - Download and verify new versions, replacing each binary in place\n  - Restart the services that use an updated binary and run or keep failing (the DNS router, SOCKS proxy and reverse tunnels after a dnstm update)\n  - Keep the old binary, or put it back, if a running tunnel does not work with the new one",
 		MenuLabel:         "Update",
 		RequiresRoot:      true,
 		RequiresInstalled: false,

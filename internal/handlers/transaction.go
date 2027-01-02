@@ -129,7 +129,7 @@ func notRunning(names []string) (down []string) {
 			restarted = append(restarted, name)
 		}
 	}
-	if len(down) == 0 && len(restarted) > 0 {
+	if len(restarted) > 0 {
 		time.Sleep(secondCheckDelay)
 		later := serviceStates(restarted)
 		for _, name := range restarted {

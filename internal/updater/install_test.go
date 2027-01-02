@@ -103,15 +103,16 @@ func TestMakeRunOnly(t *testing.T) {
 // A download replaces nothing, and one that fails does not keep the others.
 func TestDownloadBinaryUpdates(t *testing.T) {
 	u := useBinDir(t)
-	defer func(d func(string, BinaryUpdate) error, load func() (*config.Config, error), active func(string) bool) {
-		download, loadConfig, isServiceActive = d, load, active
-	}(download, loadConfig, isServiceActive)
+	defer func(d func(string, BinaryUpdate) error, load func() (*config.Config, error), active, up func(string) bool) {
+		download, loadConfig, isServiceRunning, gaveUp = d, load, active, up
+	}(download, loadConfig, isServiceRunning, gaveUp)
 	loadConfig = func() (*config.Config, error) {
 		return &config.Config{Tunnels: []config.TunnelConfig{
-			{Tag: "runs", Transport: config.TransportVayDNS}, {Tag: "stopped", Transport: config.TransportVayDNS}, {Tag: "other", Transport: config.TransportDNSTT},
+			{Tag: "runs", Transport: config.TransportVayDNS}, {Tag: "stopped", Transport: config.TransportVayDNS}, {Tag: "gave-up", Transport: config.TransportVayDNS}, {Tag: "other", Transport: config.TransportDNSTT},
 		}}, nil
 	}
-	isServiceActive = func(name string) bool { return name != "dnstm-stopped" }
+	isServiceRunning = func(name string) bool { return name != "dnstm-stopped" && name != "dnstm-gave-up" }
+	gaveUp = func(name string) bool { return name == "dnstm-gave-up" }
 	download = func(dir string, u BinaryUpdate) error {
 		if u.Binary == binary.BinaryDNSTTServer {
 			return errors.New("no network")
@@ -124,7 +125,7 @@ func TestDownloadBinaryUpdates(t *testing.T) {
 	if err == nil || err.Error() != "dnstt-server: no network" {
 		t.Errorf("got %v", err)
 	}
-	if len(ready) != 1 || ready[0].Binary != server || !slices.Equal(ready[0].AffectedServices, []string{"dnstm-runs"}) {
+	if len(ready) != 1 || ready[0].Binary != server || !slices.Equal(ready[0].AffectedServices, []string{"dnstm-runs", "dnstm-gave-up"}) {
 		t.Errorf("ready: %+v", ready)
 	}
 	if content(u.path()) != "old" || content(u.newPath()) != "downloaded" {
@@ -139,6 +140,43 @@ func TestDownloadBinaryUpdates(t *testing.T) {
 	writeProgram(t, config.GetConfigPath(), "{,")
 	if ready, err := DownloadBinaryUpdates([]BinaryUpdate{u}, nil); len(ready) != 0 || err == nil {
 		t.Errorf("a broken config: %+v, %v", ready, err)
+	}
+}
+
+// A new program can be the cure for a service that keeps crashing or that
+// systemd gave up on. One that the admin stopped stays stopped, also if it
+// ended with an error.
+func TestRestartRunning(t *testing.T) {
+	bin := t.TempDir()
+	writeProgram(t, filepath.Join(bin, "systemctl"), `#!/bin/sh
+case "$1 ${2#dnstm-}" in
+"is-active runs") echo active;;
+"is-active crashes") echo activating;;
+"is-active gave-up"|"is-active ended-badly"|"is-active stop-failed") echo failed;;
+show*) case "$4" in
+	dnstm-gave-up*) printf "Names=$4\nActiveState=failed\nUnitFileState=enabled\n";;
+	dnstm-stop-failed*) printf "Names=$4\nActiveState=failed\nUnitFileState=enabled\nInactiveExitTimestampMonotonic=1\nActiveExitTimestampMonotonic=2\nExecMainExitTimestampMonotonic=3\n";;
+	esac;;
+is-active*) echo inactive;;
+"is-enabled ended-badly") echo disabled;;
+is-enabled*) echo enabled;;
+esac
+`)
+	t.Setenv("PATH", bin)
+	var all []string
+	cfg := &config.Config{}
+	for _, tag := range []string{"runs", "crashes", "gave-up", "ended-badly", "stop-failed", "stopped"} {
+		cfg.Tunnels = append(cfg.Tunnels, config.TunnelConfig{Tag: tag, Transport: config.TransportVayDNS})
+		all = append(all, "dnstm-"+tag)
+	}
+	defer func(old func() (*config.Config, error)) { loadConfig = old }(loadConfig)
+	loadConfig = func() (*config.Config, error) { return cfg, nil }
+	want := []string{"dnstm-runs", "dnstm-crashes", "dnstm-gave-up"}
+	if got := GetActiveServicesForBinary(server); !slices.Equal(got, want) {
+		t.Errorf("an update of their program affects %q; want %q", got, want)
+	}
+	if got, err := RestartRunning(all, nil); err != nil || !slices.Equal(got, want) {
+		t.Errorf("restarted %q, %v; want %q", got, err, want)
 	}
 }
 

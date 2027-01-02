@@ -431,9 +431,10 @@ In the menu, choose Update. If DNSTM has updated itself, the menu closes. Start 
 - **What it updates:** DNSTM, and then the programs that it uses, to the versions that the new DNSTM needs. It also puts back programs that are missing.
 - **Tunnels keep running during the download.** After it, only what has changed restarts, which disconnects clients for a moment.
 - **Each download is checked** against its SHA-256 checksum. If a download fails, the old program stays and goes on running.
-- **If a tunnel does not work with a new program,** the old program stays, or comes back, for all tunnels that use it. You get an error that names the tunnel and what to do. The next `update` offers the new version again. This does not hold for DNSTM itself.
+- **If a tunnel that ran before does not work with a new program,** the old program stays, or comes back, for all tunnels that use it. You get an error that names the tunnel and what to do. The next `update` offers the new version again. This does not hold for DNSTM itself.
   - Before anything restarts, the new `vaydns-server` checks the settings of the VayDNS tunnels that run. If it does not start with them, the tunnels go on without a break.
   - After the restart, DNSTM looks for 3 to 11 seconds whether all tunnels that ran before run again. If one does not, they all restart once more, with the old program.
+  - A tunnel that kept crashing before the update is started again with the new program. If it still does not run, the new program stays, and the error names the tunnel.
 - **If DNSTM cannot read `/etc/dnstm/config.json`,** for example because a comma is missing after an edit by hand, it updates only itself. The other programs stay as they are, and no tunnel restarts. You get an error. Correct the file, and then do what the error says.
 - **A closed terminal or a lost SSH session does not stop** the update. If the server loses power in the few seconds of the restart, the next command that you run as root puts the old programs back, for example `sudo dnstm router status`.
 - **A new major version,** such as 1.0 after 0.9, is never installed by this command. It only says that there is one.

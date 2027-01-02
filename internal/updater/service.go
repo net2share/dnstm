@@ -12,13 +12,16 @@ import (
 
 // Seams for tests.
 var (
-	loadConfig      = config.Load
-	isServiceActive = service.IsServiceActive
+	loadConfig       = config.Load
+	isServiceRunning = service.IsServiceRunning
+	gaveUp           = service.GaveUp
 )
 
-// GetActiveServicesForBinary returns active services that use the specified binary.
+// GetActiveServicesForBinary returns active services that use the specified
+// binary, and those that keep crashing or that systemd gave up on: a new
+// version may be the cure.
 func GetActiveServicesForBinary(binType binary.BinaryType) []string {
-	return slices.DeleteFunc(ServicesForBinary(binType), func(name string) bool { return !isServiceActive(name) })
+	return slices.DeleteFunc(ServicesForBinary(binType), func(name string) bool { return !isServiceRunning(name) && !gaveUp(name) })
 }
 
 // ServicesForBinary returns the services that use the specified binary.

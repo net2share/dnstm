@@ -164,10 +164,10 @@ All tunnels of a transport share one program, and the admin may be connected thr
 1. **Download.** The new programs go into `new`. Nothing that runs has changed yet. `sshtun-user` is the exception: no service runs it, so it is replaced at once.
 2. **Check.** The new `vaydns-server` gets the options of each VayDNS tunnel that runs, as systemd has them, together with `-check`. Then it only checks them, and opens no port. If it refuses one, or does not run at all, the old program stays. A tunnel is not checked if its command was changed with `systemctl edit` or has a variable, as systemd does not tell the exact options then. The other programs have no such check.
 3. **Replace.** The old program gets a second name in `old`, which needs no space, and the new one takes its place with one rename. Then everything that uses it restarts.
-4. **Watch.** As after other changes, the services must run 3 seconds later, and one that systemd had to start again also 8 seconds after that. If one does not that ran before the update, its programs come back from `old`, and everything that uses them restarts. For a Shadowsocks tunnel, these are `ssserver` and `slipstream-server`. On the way out of a reverse tunnel, `vaydns-client` must run too.
+4. **Watch.** As after other changes, the services must run 3 seconds later, and one that systemd had to start again also 8 seconds after that. If one does not that ran before the update, its programs come back from `old`, and everything that uses them and ran before the update restarts. For a Shadowsocks tunnel, these are `ssserver` and `slipstream-server`. On the way out of a reverse tunnel, `vaydns-client` must run too.
 5. **Clean up.** The folder is deleted, and `versions.json` gets the new versions. For a program that stayed or came back, it keeps the old version and also gets an entry such as `"vaydns-server (did not work)": "v0.4.1"`. With it, the next `update` says that this version was tried before.
 
-A tunnel that was stopped or kept crashing before the update does not count in steps 2 and 4.
+A tunnel that was stopped or kept crashing before the update does not count in steps 2 and 4. One that kept crashing, or that systemd has given up on, as it failed too often, is started again in step 3, because the new program may be the cure. If it still does not run, the new program stays, and the update ends with an error that names the tunnel.
 
 If the folder is still there and no update runs, one was cut off, as by a power cut. Any command of `dnstm` that runs as root, except `uninstall`, then puts back what is in `old`. Until then, the tunnels use the new programs.
 
@@ -192,4 +192,4 @@ What to do on a server is in [Upgrading](UPGRADING.md). The steps so far:
 7. **Port 53 is opened for TCP too.**
 8. **VayDNS tunnels with a client ID size of 2 accept 4 bytes too.** The option `-clientid-size 2` is taken out of their units.
 9. **Reverse tunnels are in the configuration.** This step changes nothing. An older DNSTM sees from the number of steps that a newer one was here, and warns that it does not know all settings.
-10. **Each tunnel sees only its own files in `/etc/dnstm`,** see [Services](#services). The tunnel programs get the mode `0711`, the units of the tunnels get the settings, and the tunnels that run restart. If one does not run with the settings, it gets its old unit back, and the update names it.
+10. **Each tunnel sees only its own files in `/etc/dnstm`,** see [Services](#services). The tunnel programs get the mode `0711`, the units of the tunnels get the settings, and the tunnels that run, or that systemd has given up on, restart. If one does not run with the settings, it gets its old unit back, and the update names it.
