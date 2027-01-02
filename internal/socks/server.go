@@ -73,7 +73,7 @@ const (
 
 var errBlocked = errors.New("destination not allowed")
 
-// Server is a SOCKS5 server. Set the fields before calling Serve.
+// Server is a SOCKS5 server. Set the fields before calling Serve or ServeConn.
 type Server struct {
 	// User and Password, when both are set, are required from clients.
 	User, Password string
@@ -105,8 +105,8 @@ type Server struct {
 	cancel      context.CancelFunc
 	ln          net.Listener
 	conns       map[net.Conn]struct{}
+	maxConns    int        // MaxConns or its default
 	handshaking *list.List // of net.Conn, oldest first
-	active      atomic.Int64
 	closed      bool
 	wg          sync.WaitGroup
 }
@@ -120,15 +120,8 @@ func (s *Server) Serve(ln net.Listener) error {
 		return errors.New("socks: server closed or already serving")
 	}
 	s.ln = ln
-	s.ctx, s.cancel = context.WithCancel(context.Background())
-	s.conns = make(map[net.Conn]struct{})
-	s.handshaking = list.New()
 	s.mu.Unlock()
 
-	maxConns := int64(s.MaxConns)
-	if maxConns <= 0 {
-		maxConns = int64(DefaultMaxConns())
-	}
 	for {
 		c, err := ln.Accept()
 		if err != nil {
@@ -146,21 +139,37 @@ func (s *Server) Serve(ln net.Listener) error {
 			}
 			return err
 		}
-		if s.active.Load() >= maxConns {
-			s.logf("full", "%d connections open; refusing %s", maxConns, c.RemoteAddr())
+		if !s.track(c) {
 			c.Close()
 			continue
 		}
-		if !s.track(c) {
-			c.Close()
-			return nil
-		}
-		go func() {
-			defer s.wg.Done()
-			defer s.untrack(c)
-			s.handle(c)
-		}()
+		go s.handle(c, true)
 	}
+}
+
+// ServeConn serves one connection that does not come from a listener, with
+// the same rules and limits, and returns when it has ended. It always closes
+// c. With login, the client needs the server's login, if there is one. It may
+// run beside Serve or without it, and many times at once; Close ends it.
+//
+// The deadlines of c must work, and its Close must end a pending Read or
+// Write, as net.Conn says. In addition:
+//   - Its type must be comparable, such as a pointer, and Close can be called
+//     several times and at once.
+//   - CloseWrite, if c has it, is called when the destination has sent
+//     everything. A Close without it means that the connection was refused or
+//     cut; what was written before must still arrive. If c has none, the client
+//     learns of the end only when both directions have ended or are idle.
+//   - Read returns io.EOF only when the client has sent everything. If c can
+//     tell that the connection broke before, it returns ErrCut, which resets
+//     the one to the destination.
+//   - RemoteAddr is what the log calls the client.
+func (s *Server) ServeConn(c net.Conn, login bool) {
+	if !s.track(c) {
+		c.Close()
+		return
+	}
+	s.handle(c, login)
 }
 
 // Close stops accepting, closes every connection and waits for them.
@@ -174,6 +183,8 @@ func (s *Server) Close() error {
 	var err error
 	if s.ln != nil {
 		err = s.ln.Close()
+	}
+	if s.cancel != nil {
 		s.cancel()
 	}
 	for c := range s.conns {
@@ -184,14 +195,26 @@ func (s *Server) Close() error {
 	return err
 }
 
+// track counts c, unless the server is closed or full. handle ends that.
 func (s *Server) track(c net.Conn) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return false
 	}
+	if s.conns == nil { // the first connection
+		s.ctx, s.cancel = context.WithCancel(context.Background())
+		s.conns = make(map[net.Conn]struct{})
+		s.handshaking = list.New()
+		if s.maxConns = s.MaxConns; s.maxConns <= 0 {
+			s.maxConns = DefaultMaxConns()
+		}
+	}
+	if len(s.conns) >= s.maxConns {
+		s.logf("full", "%d connections open; refusing %s", s.maxConns, c.RemoteAddr())
+		return false
+	}
 	s.conns[c] = struct{}{}
-	s.active.Add(1)
 	s.wg.Add(1) // under mu, so Close cannot miss it
 	return true
 }
@@ -200,7 +223,7 @@ func (s *Server) untrack(c net.Conn) {
 	s.mu.Lock()
 	delete(s.conns, c)
 	s.mu.Unlock()
-	s.active.Add(-1)
+	s.wg.Done()
 }
 
 func (s *Server) logf(kind, format string, args ...any) {
@@ -216,14 +239,18 @@ func (s *Server) startHandshake(c net.Conn) *list.Element {
 	if limit <= 0 {
 		limit = DefaultMaxHandshakes
 	}
+	var oldest net.Conn
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.handshaking.Len() >= limit {
-		oldest := s.handshaking.Remove(s.handshaking.Front()).(net.Conn)
-		oldest.Close()
+		oldest = s.handshaking.Remove(s.handshaking.Front()).(net.Conn)
+	}
+	e := s.handshaking.PushBack(c)
+	s.mu.Unlock()
+	if oldest != nil {
+		oldest.Close() // without mu: if it is no TCP connection, this can take time
 		s.logf("evict", "%d handshakes pending; closing the oldest, from %s", limit, oldest.RemoteAddr())
 	}
-	return s.handshaking.PushBack(c)
+	return e
 }
 
 func (s *Server) endHandshake(e *list.Element) {
@@ -232,7 +259,9 @@ func (s *Server) endHandshake(e *list.Element) {
 	s.mu.Unlock()
 }
 
-func (s *Server) handle(c net.Conn) {
+// handle serves c, which track has counted.
+func (s *Server) handle(c net.Conn, login bool) {
+	defer s.untrack(c)
 	defer c.Close()
 	timeout := s.HandshakeTimeout
 	if timeout <= 0 {
@@ -240,7 +269,7 @@ func (s *Server) handle(c net.Conn) {
 	}
 	c.SetDeadline(time.Now().Add(timeout))
 	e := s.startHandshake(c)
-	host, port, err := s.handshake(c)
+	host, port, err := s.handshake(c, login)
 	s.endHandshake(e)
 	if err != nil {
 		return
@@ -273,8 +302,8 @@ func (s *Server) handle(c net.Conn) {
 
 // handshake negotiates authentication and reads the request, logging and
 // answering what fails.
-func (s *Server) handshake(c net.Conn) (host, port string, err error) {
-	if err := s.negotiate(c); err != nil {
+func (s *Server) handshake(c net.Conn, login bool) (host, port string, err error) {
+	if err := s.negotiate(c, login); err != nil {
 		s.logf("auth", "%s: %v", c.RemoteAddr(), err)
 		return "", "", err
 	}
@@ -290,7 +319,7 @@ func (s *Server) handshake(c net.Conn) (host, port string, err error) {
 }
 
 // negotiate selects the authentication method and authenticates.
-func (s *Server) negotiate(c net.Conn) error {
+func (s *Server) negotiate(c net.Conn, login bool) error {
 	var hdr [2]byte
 	if _, err := io.ReadFull(c, hdr[:]); err != nil {
 		return err
@@ -302,7 +331,7 @@ func (s *Server) negotiate(c net.Conn) error {
 	if _, err := io.ReadFull(c, methods); err != nil {
 		return err
 	}
-	auth := s.User != "" && s.Password != ""
+	auth := login && s.User != "" && s.Password != ""
 	want := byte(methodNoAuth)
 	if auth {
 		want = methodPassword

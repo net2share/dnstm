@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -106,12 +107,12 @@ func echoServer(t *testing.T) string {
 	return ln.Addr().String()
 }
 
-// startServer runs s on a loopback port. allowLoopback lets it reach the
+// startServer runs s on a loopback port. loopback lets it reach the
 // test's own servers.
-func startServer(t *testing.T, s *Server, allowLoopback bool) string {
+func startServer(t *testing.T, s *Server, loopback bool) string {
 	t.Helper()
-	if allowLoopback {
-		s.AllowDest = func(a netip.Addr) bool { return a.IsLoopback() || Allowed(a) }
+	if loopback {
+		s.AllowDest = allowLoopback
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -129,6 +130,12 @@ func connect(t *testing.T, proxy, user, pass string, atyp byte, host string, por
 	if err != nil {
 		t.Fatal(err)
 	}
+	return c, request(t, c, user, pass, atyp, host, port, cmd)
+}
+
+// request does that on a connection to the proxy.
+func request(t *testing.T, c net.Conn, user, pass string, atyp byte, host string, port uint16, cmd byte) byte {
+	t.Helper()
 	t.Cleanup(func() { c.Close() })
 	c.SetDeadline(time.Now().Add(5 * time.Second))
 	method := byte(methodNoAuth)
@@ -141,7 +148,7 @@ func connect(t *testing.T, proxy, user, pass string, atyp byte, host string, por
 		t.Fatal(err)
 	}
 	if sel[1] != method {
-		return c, 0xFF
+		return 0xFF
 	}
 	if user != "" {
 		msg := append([]byte{1, byte(len(user))}, user...)
@@ -152,7 +159,7 @@ func connect(t *testing.T, proxy, user, pass string, atyp byte, host string, por
 			t.Fatal(err)
 		}
 		if st[1] != 0 {
-			return c, 0xFE
+			return 0xFE
 		}
 	}
 	req := []byte{5, cmd, 0, atyp}
@@ -178,7 +185,7 @@ func connect(t *testing.T, proxy, user, pass string, atyp byte, host string, por
 		t.Errorf("reply reveals a bound address: type %d, %x", rep[3], bound)
 	}
 	c.SetDeadline(time.Time{})
-	return c, rep[1]
+	return rep[1]
 }
 
 func splitHostPort(t *testing.T, addr string) (string, uint16) {
@@ -556,4 +563,305 @@ func tcpPair(t *testing.T) (a, b *net.TCPConn) {
 	}
 	t.Cleanup(func() { c.Close(); d.Close() })
 	return c.(*net.TCPConn), d.(*net.TCPConn)
+}
+
+func pipePair(t *testing.T) (a, b net.Conn) {
+	a, b = net.Pipe()
+	t.Cleanup(func() { a.Close(); b.Close() })
+	return a, b
+}
+
+func unixPair(t *testing.T) (a, b net.Conn) {
+	t.Helper()
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var conns [2]net.Conn
+	for i, fd := range fds {
+		f := os.NewFile(uintptr(fd), "")
+		conns[i], err = net.FileConn(f) // has a copy of fd
+		f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conns[i].Close() })
+	}
+	return conns[0], conns[1]
+}
+
+var pairs = map[string]func(*testing.T) (a, b net.Conn){"pipe": pipePair, "unix": unixPair}
+
+// serveConn lets s serve c; the channel is closed when that has ended.
+func serveConn(s *Server, c net.Conn, login bool) chan struct{} {
+	done := make(chan struct{})
+	go func() { s.ServeConn(c, login); close(done) }()
+	return done
+}
+
+func waitFor(t *testing.T, done chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("still waiting: " + what)
+	}
+}
+
+func allowLoopback(a netip.Addr) bool { return a.IsLoopback() || Allowed(a) }
+
+func TestServeConn(t *testing.T) {
+	host, port := splitHostPort(t, echoServer(t))
+	for name, pair := range pairs {
+		for _, c := range []struct {
+			login          bool
+			user, password string
+			private        bool // the destination is refused
+			want           byte
+		}{
+			{true, "u", "p", false, repSucceeded},
+			{true, "u", "wrong", false, 0xFE},
+			{true, "", "", false, 0xFF},
+			{false, "", "", false, repSucceeded},
+			{false, "u", "p", false, 0xFF}, // offers nothing but a login
+			{true, "u", "p", true, repNotAllowed},
+			{false, "", "", true, repNotAllowed},
+		} {
+			s := &Server{User: "u", Password: "p"}
+			if !c.private {
+				s.AllowDest = allowLoopback
+			}
+			client, served := pair(t)
+			done := serveConn(s, served, c.login)
+			code := request(t, client, c.user, c.password, atypIPv4, host, port, cmdConnect)
+			if code != c.want {
+				t.Errorf("%s, %+v: got %#x", name, c, code)
+			}
+			if code == repSucceeded {
+				client.Write([]byte("hi"))
+				b := make([]byte, 2)
+				if io.ReadFull(client, b); string(b) != "hi" {
+					t.Errorf("%s, %+v: echo %q", name, c, b)
+				}
+				client.Close()
+			}
+			waitFor(t, done, name+": the end of the connection")
+			if _, err := served.Write([]byte("x")); !errors.Is(err, net.ErrClosed) && !errors.Is(err, io.ErrClosedPipe) {
+				t.Errorf("%s, %+v: not closed: %v", name, c, err)
+			}
+			s.Close()
+		}
+	}
+}
+
+// A client may send its first data without waiting for any answer.
+func TestServeConnKeepsEarlyData(t *testing.T) {
+	host, port := splitHostPort(t, echoServer(t))
+	for name, pair := range pairs {
+		for _, login := range []bool{false, true} {
+			s := &Server{User: "u", Password: "p", AllowDest: allowLoopback}
+			client, served := pair(t)
+			done := serveConn(s, served, login)
+			sent, answers := []byte{5, 1, methodNoAuth}, []byte{5, methodNoAuth}
+			if login {
+				sent, answers = []byte{5, 1, methodPassword, 1, 1, 'u', 1, 'p'}, []byte{5, methodPassword, 1, 0}
+			}
+			sent = append(append(sent, 5, cmdConnect, 0, atypIPv4), netip.MustParseAddr(host).AsSlice()...)
+			sent = append(binary.BigEndian.AppendUint16(sent, port), "early"...)
+			answers = append(append(answers, 5, repSucceeded, 0, atypIPv4, 0, 0, 0, 0, 0, 0), "early"...)
+			client.SetDeadline(time.Now().Add(5 * time.Second))
+			go client.Write(sent)
+			got := make([]byte, len(answers))
+			if _, err := io.ReadFull(client, got); err != nil || !bytes.Equal(got, answers) {
+				t.Errorf("%s, login %v: got %q, %v; want %q", name, login, got, err, answers)
+			}
+			client.Close()
+			waitFor(t, done, name+": the end of the connection")
+		}
+	}
+}
+
+// The limit is one for the listener and ServeConn together, and a connection
+// that has ended makes room.
+func TestMaxConnsCountsBothKinds(t *testing.T) {
+	host, port := splitHostPort(t, echoServer(t))
+	s := &Server{MaxConns: 2}
+	proxy := startServer(t, s, true)
+	first, code := connect(t, proxy, "", "", atypIPv4, host, port, cmdConnect)
+	if code != repSucceeded {
+		t.Fatalf("reply %d", code)
+	}
+	client, served := pipePair(t)
+	done := serveConn(s, served, false)
+	if code := request(t, client, "", "", atypIPv4, host, port, cmdConnect); code != repSucceeded {
+		t.Fatalf("reply %d", code)
+	}
+
+	refused, served := pipePair(t)
+	waitFor(t, serveConn(s, served, false), "a connection too many through ServeConn")
+	refused.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, err := refused.Read(make([]byte, 1)); err != io.EOF {
+		t.Errorf("a connection too many through ServeConn: %v, want it closed", err)
+	}
+	c, err := net.Dial("tcp", proxy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, err := c.Read(make([]byte, 1)); err != io.EOF {
+		t.Errorf("a connection too many from the listener: %v, want it closed", err)
+	}
+
+	client.Close()
+	waitFor(t, done, "the end of the connection")
+	if _, code := connect(t, proxy, "", "", atypIPv4, host, port, cmdConnect); code != repSucceeded {
+		t.Errorf("after the end of one through ServeConn: reply %d", code)
+	}
+	first.Close()
+}
+
+// slowClose is a connection whose Close waits.
+type slowClose struct {
+	net.Conn
+	closing chan struct{}
+	wait    <-chan struct{}
+	once    sync.Once
+}
+
+func (c *slowClose) Close() error {
+	c.once.Do(func() { close(c.closing); <-c.wait })
+	return c.Conn.Close()
+}
+
+// Silent connections of both kinds make room for new ones, and one that takes
+// its time to close holds up no others.
+func TestHandshakeEvictsServeConn(t *testing.T) {
+	host, port := splitHostPort(t, echoServer(t))
+	s := &Server{MaxHandshakes: 1}
+	proxy := startServer(t, s, true)
+	client, served := pipePair(t)
+	ctx, release := context.WithCancel(context.Background())
+	defer release()
+	silent := &slowClose{Conn: served, closing: make(chan struct{}), wait: ctx.Done()}
+	done := serveConn(s, silent, false)
+	client.Write([]byte{5, 1, methodNoAuth}) // silent after the first answer
+	io.ReadFull(client, make([]byte, 2))
+	c, err := net.Dial("tcp", proxy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	waitFor(t, silent.closing, "the silent connection to be closed")
+	if _, code := connect(t, proxy, "", "", atypIPv4, host, port, cmdConnect); code != repSucceeded {
+		t.Errorf("reply %d", code)
+	}
+	release()
+	waitFor(t, done, "the end of the silent connection")
+}
+
+func TestCloseEndsServeConn(t *testing.T) {
+	host, port := splitHostPort(t, echoServer(t))
+	dialling := make(chan struct{})
+	var dialled atomic.Bool
+	s := &Server{Dial: func(ctx context.Context, h, p string) (net.Conn, error) {
+		if h == "slow.example" {
+			close(dialling)
+			<-ctx.Done()
+			time.Sleep(50 * time.Millisecond)
+			dialled.Store(true)
+			return nil, ctx.Err()
+		}
+		return net.Dial("tcp", net.JoinHostPort(h, p))
+	}}
+	var ends []chan struct{}
+	start := func() net.Conn {
+		client, served := unixPair(t)
+		ends = append(ends, serveConn(s, served, false))
+		return client
+	}
+	start() // silent
+	if code := request(t, start(), "", "", atypIPv4, host, port, cmdConnect); code != repSucceeded {
+		t.Fatalf("reply %d", code)
+	}
+	pending := start()
+	go pending.Write(append([]byte("\x05\x01\x00\x05\x01\x00\x03\x0cslow.example"), 0, 80))
+	waitFor(t, dialling, "the dial")
+
+	closed := make(chan struct{})
+	go func() { s.Close(); close(closed) }()
+	waitFor(t, closed, "Close")
+	if !dialled.Load() {
+		t.Error("Close did not wait for a connection")
+	}
+	for _, done := range ends {
+		waitFor(t, done, "the end of a connection")
+	}
+	client, served := pipePair(t)
+	waitFor(t, serveConn(s, served, false), "a connection after Close")
+	client.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, err := client.Read(make([]byte, 1)); err != io.EOF {
+		t.Errorf("a connection after Close: %v, want it closed", err)
+	}
+}
+
+// ownConn is a connection that can tell a cut from an end, both ways.
+type ownConn struct {
+	net.Conn
+	readErr error // in place of io.EOF
+	ended   atomic.Bool
+}
+
+func (c *ownConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if err == io.EOF {
+		err = c.readErr
+	}
+	return n, err
+}
+
+func (c *ownConn) CloseWrite() error {
+	c.ended.Store(true)
+	return c.Conn.(*net.UnixConn).CloseWrite()
+}
+
+// The connection learns whether the destination has sent everything, and the
+// destination whether the client has.
+func TestServeConnTellsCutFromEnd(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		cutClient bool
+		cutTarget bool
+	}{{"end", false, false}, {"client cut", true, false}, {"target cut", false, true}} {
+		near, target := tcpPair(t)
+		s := &Server{Dial: func(context.Context, string, string) (net.Conn, error) { return near, nil }}
+		client, served := unixPair(t)
+		own := &ownConn{Conn: served, readErr: io.EOF}
+		if test.cutClient {
+			own.readErr = ErrCut
+		}
+		done := serveConn(s, own, false)
+		if code := request(t, client, "", "", atypDomain, "a.example", 80, cmdConnect); code != repSucceeded {
+			t.Fatalf("%s: reply %d", test.name, code)
+		}
+		if test.cutTarget {
+			target.SetLinger(0)
+			target.Close()
+		} else {
+			client.(*net.UnixConn).CloseWrite()
+			var want error
+			if test.cutClient {
+				want = syscall.ECONNRESET
+			}
+			target.SetReadDeadline(time.Now().Add(5 * time.Second))
+			if _, err := io.ReadAll(target); !errors.Is(err, want) {
+				t.Errorf("%s: the destination got %v, want %v", test.name, err, want)
+			}
+			target.Close()
+		}
+		waitFor(t, done, test.name+": the end of the connection")
+		if want := !test.cutClient && !test.cutTarget; own.ended.Load() != want {
+			t.Errorf("%s: CloseWrite called: %v, want %v", test.name, !want, want)
+		}
+	}
 }
