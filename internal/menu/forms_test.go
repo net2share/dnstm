@@ -200,7 +200,7 @@ func TestModeQuestion(t *testing.T) {
 		"multi, single":      {"multi", []uitest.Step{choose(page, "Single"), accept(toSingle).Shows("Only 'over-web' will run", "All other tunnels stop")}, errCancelled},
 		"multi, single, yes": {"multi", []uitest.Step{choose(page, "Single"), choose(toSingle, "Yes")}, nil},
 		"single, enter":      {"single", []uitest.Step{accept(page).Offers("Single-tunnel (current)", "Multi-tunnel")}, nil},
-		"single, multi":      {"single", []uitest.Step{choose(page, "Multi"), accept(toMulti).Shows("Every tunnel starts")}, errCancelled},
+		"single, multi":      {"single", []uitest.Step{choose(page, "Multi"), accept(toMulti).Shows("Every tunnel starts", "Tunnels 'over-ssh' and 'over-web' are both below example.com")}, errCancelled},
 		"single, multi, yes": {"single", []uitest.Step{choose(page, "Multi"), choose(toMulti, "Yes")}, nil},
 		"nothing to disturb": {"none yet", []uitest.Step{choose(page, "Multi")}, nil},
 		"one tunnel":         {"one tunnel", []uitest.Step{choose(page, "Single")}, nil},

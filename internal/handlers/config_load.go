@@ -107,6 +107,7 @@ func HandleConfigLoad(ctx *actions.Context) error {
 	warnLongDomains(ctx, newCfg)
 	warnDeprecated(ctx, newCfg)
 	warnSmallWindows(ctx, newCfg)
+	warnSharedDomains(ctx, newCfg)
 
 	if len(newCfg.Exits) > 0 {
 		if err := installVayDNSClient(ctx); err != nil {

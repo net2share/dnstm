@@ -96,8 +96,16 @@ func switchMode(ctx *actions.Context, cfg *config.Config, newMode string) error 
 	if err := switchModeServices(ctx, cfg, newMode); err != nil {
 		return failProgress(ctx, err)
 	}
+	showSwitched(ctx, cfg, newMode)
+	return nil
+}
 
-	ctx.Output.Success(fmt.Sprintf("Switched to %s!", newModeName))
+// showSwitched says what the new mode means, and ends the progress view.
+func showSwitched(ctx *actions.Context, cfg *config.Config, newMode string) {
+	ctx.Output.Success(fmt.Sprintf("Switched to %s!", GetModeDisplayName(newMode)))
+	if !ctx.IsInteractive { // the menu's question has said it
+		warnSharedDomains(ctx, cfg)
+	}
 
 	// Show next steps
 	if ctx.IsInteractive {
@@ -116,8 +124,6 @@ func switchMode(ctx *actions.Context, cfg *config.Config, newMode string) error 
 		}
 		ctx.Output.Println()
 	}
-
-	return nil
 }
 
 // switchModeServices switches cfg to newMode as one transaction: services

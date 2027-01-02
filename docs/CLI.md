@@ -103,7 +103,7 @@ These flags are for all tunnels:
 | --- | --- |
 | `--transport` | Required: `vaydns`, `dnstt` or `slipstream` |
 | `--backend`, `-b` | Required: the tag of the [backend](#backend-commands), such as `socks` or `ssh` |
-| `--domain`, `-d` | Required: the domain of the tunnel. Its NS record points to this server |
+| `--domain`, `-d` | Required: the domain of the tunnel. Its NS record points to this server. In multi mode, each tunnel should have [a registered domain of its own](#a-registered-domain-for-each-tunnel) |
 | `--tag`, `-t` | Name of the tunnel. Without it, DNSTM makes one up |
 | `--port`, `-p` | Local port in multi mode, from 1024 to 65535. Without it, DNSTM chooses a free one |
 
@@ -203,13 +203,26 @@ Two tunnels at once, for example one for the proxy and one for SSH:
 ```sh
 sudo dnstm router mode multi
 sudo dnstm tunnel add -t my-tunnel --transport vaydns --backend socks --domain t.example.com
-sudo dnstm tunnel add -t my-ssh --transport vaydns --backend ssh --domain s.example.com
+sudo dnstm tunnel add -t my-ssh --transport vaydns --backend ssh --domain s.example.net
 ```
+
+Here, each tunnel has [a registered domain of its own](#a-registered-domain-for-each-tunnel). This matters when both are busy.
 
 - **The switch to multi mode starts every tunnel,** also those that you had stopped. Stop them again after it.
 - **The switch to single mode** stops all tunnels but one: the one that was active before, or else the first one that is not stopped.
 - **If you remove the active tunnel** in single mode, no other one takes its place. Choose one with `router switch`.
 - **If a switch fails,** or a tunnel does not keep running after it, DNSTM goes back to what ran before. If another program uses port 53, the error names it. DNSTM never stops such a program.
+
+### A registered domain for each tunnel
+
+**In multi mode, do not use two names below the same registered domain,** such as `t.example.com` and `u.example.com`. Take `t.example.com` and `t.example.net` instead. The registered domain is the part that somebody has registered, such as `example.com` or `example.co.uk`.
+
+Large DNS resolvers count all queries below a registered domain together. If two tunnels share one and both are busy, a resolver can stop answering for both, in our tests for about 15 minutes. This affects everybody who uses one of them.
+
+- Another name below the same domain does not help.
+- The same holds for tunnels on different servers, but DNSTM looks only at the tunnels of its own server, not at reverse tunnels for which it is the way out.
+- DNSTM advises against such a domain when you add a tunnel, and when you switch to multi mode. You can go on anyway.
+- In multi mode, `tunnel list`, `tunnel status`, `config validate` and `config load` name the tunnels that share a registered domain, except those that you stopped with `tunnel stop`. To move one, see [Another domain](CONFIGURATION.md#another-domain).
 
 ## Backend commands
 
@@ -302,7 +315,7 @@ sudo dnstm reverse remove -t TUNNEL --force      # Remove it from this server
 
 | Flag of `reverse add` | Description |
 | --- | --- |
-| `--domain`, `-d` | Required: the domain. Its NS record points to this server |
+| `--domain`, `-d` | Required: the domain. Its NS record points to this server. In multi mode, each tunnel should have [a registered domain of its own](#a-registered-domain-for-each-tunnel) |
 | `--tag`, `-t` | Name of the reverse tunnel. Without it, DNSTM makes one up |
 | `--proxy-port` | Port of the SOCKS5 proxy on `127.0.0.1`, for the programs on this server. Default: 1080, or the next free one |
 | `--record-type` | DNS record type: `txt` (default), `cname`, `a`, `aaaa`, `mx`, `ns` or `srv` |

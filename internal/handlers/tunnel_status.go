@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/net2share/dnstm/internal/actions"
 	"github.com/net2share/dnstm/internal/certs"
@@ -77,6 +78,10 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 			rt = "txt"
 		}
 		mainSection.Rows = append(mainSection.Rows, actions.InfoRow{Key: "Record Type", Value: rt})
+	}
+	sharedNote := sharedDomainNote(cfg, tag)
+	if sharedNote != "" {
+		mainSection.Rows = append(mainSection.Rows, actions.InfoRow{Key: "Note", Value: sharedNote})
 	}
 	infoCfg.Sections = append(infoCfg.Sections, mainSection)
 
@@ -192,8 +197,25 @@ func HandleTunnelStatus(ctx *actions.Context) error {
 			ctx.Output.Println()
 		}
 	}
+	if sharedNote != "" {
+		ctx.Output.Warning(sharedNote)
+		ctx.Output.Println()
+	}
 
 	return nil
+}
+
+// sharedDomainNote says with which tunnels tag shares a registered domain, or "".
+func sharedDomainNote(cfg *config.Config, tag string) string {
+	if cfg == nil {
+		return ""
+	}
+	for _, s := range cfg.SharedDomains() {
+		if slices.ContainsFunc(s.Tunnels, func(t config.TunnelConfig) bool { return t.Tag == tag }) {
+			return actions.SharedDomainNote(s)
+		}
+	}
+	return ""
 }
 
 // hiddenPassword stands in for a backend's password in tunnel status, whose

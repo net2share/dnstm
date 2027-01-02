@@ -11,6 +11,7 @@ import (
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/reversesvc"
 	"github.com/net2share/dnstm/internal/router"
+	"github.com/net2share/go-corelib/tui"
 )
 
 func init() {
@@ -48,7 +49,7 @@ func init() {
 				ShortFlag:   'd',
 				Type:        InputTypeText,
 				Required:    true,
-				Description: "Domain of the tunnel, such as r.example.com. Its NS record points to this server",
+				Description: "Domain of the tunnel, such as r.example.com. Its NS record points to this server. If there are other tunnels, use a different registered domain than theirs",
 				MenuCheck: func(ctx *Context, v string) error {
 					v = config.NormalizeDomain(v)
 					if ctx.Config != nil {
@@ -58,6 +59,7 @@ func init() {
 					}
 					return usableReverse(v, "", 0)
 				},
+				MenuAdvice: func(ctx *Context, v string) *tui.ConfirmConfig { return AdviseDomain(ctx.Config, v) },
 			},
 			{
 				Name:            "tag",

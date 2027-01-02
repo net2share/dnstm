@@ -56,6 +56,7 @@ func HandleConfigValidate(ctx *actions.Context) error {
 	warnLongDomains(ctx, cfg)
 	warnDeprecated(ctx, cfg)
 	warnSmallWindows(ctx, cfg)
+	warnSharedDomains(ctx, cfg)
 
 	ctx.Output.Println()
 	ctx.Output.Success("Configuration file is valid!")
@@ -133,6 +134,13 @@ func warnSmallWindows(ctx *actions.Context, cfg *config.Config) {
 		if w := t.VayDNS.SmallWindow(); w != "" && t.Transport == config.TransportVayDNS { // others can have the settings left
 			ctx.Output.Warning(fmt.Sprintf("Tunnel '%s': %s", t.Tag, w))
 		}
+	}
+}
+
+// warnSharedDomains names the tunnels that share a registered domain.
+func warnSharedDomains(ctx *actions.Context, cfg *config.Config) {
+	for _, s := range cfg.SharedDomains() {
+		ctx.Output.Warning(actions.SharedDomainNote(s))
 	}
 }
 

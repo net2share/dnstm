@@ -315,6 +315,11 @@ func collectInputs(ctx *actions.Context, action *actions.Action) error {
 					return input.MenuCheck(ctx, v)
 				}
 				return nil
+			}, func(v string) *tui.ConfirmConfig {
+				if input.MenuAdvice == nil {
+					return nil
+				}
+				return input.MenuAdvice(ctx, clean(v))
 			})
 			if err != nil {
 				return err

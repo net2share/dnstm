@@ -8,7 +8,7 @@ A server on a restricted network can use the free internet of another server in 
 | --- | --- |
 | Internet access with fast downloads, for example for updates and images | A **direct tunnel.** Set up [a normal tunnel](../README.md#quick-start) on a server with free internet access, and run `vaydns-client` on the restricted server, see [Client setup](CLIENT.md). Uploads are slow. |
 | Fast uploads, for example of backups and files | A **reverse tunnel.** Downloads are slow. |
-| Both | Both at the same time. Each needs a domain of its own. |
+| Both | Both at the same time. Each needs a domain of its own, and should have [a registered domain of its own](CLI.md#a-registered-domain-for-each-tunnel). |
 | A connection at all, because it cannot reach any DNS resolver itself | A **reverse tunnel** might help: the restricted server then only has to answer the queries that arrive. |
 
 If you are unsure, begin with a direct tunnel.
@@ -45,7 +45,8 @@ At the provider of your domain, add these two records, with the address of the *
 | A | `ns.example.com` | `203.0.113.2` |
 | NS | `r.example.com` | `ns.example.com` |
 
-- If `ns.example.com` already belongs to another server, for example that of a direct tunnel, take another name in both records, such as `ns2.example.com`.
+- If `ns.example.com` already belongs to another server, take another name in both records, such as `ns2.example.com`.
+- If another tunnel uses a name below `example.com`, on this server or on another one, take another registered domain for this one, such as `r.example.net`. See [A registered domain for each tunnel](CLI.md#a-registered-domain-for-each-tunnel).
 - Choose a short, neutral name like `r` for the tunnel. Some networks block names that hint at a tunnel or a VPN, and a short name leaves more room for data.
 - Add no AAAA record for the name of the server.
 
@@ -241,7 +242,7 @@ sudo dnstm reverse join 'dnst://...' --resolver 9.9.9.9 --resolver tls://1.1.1.1
 To change them later, remove the reverse tunnel on the way out, and join again with the same link.
 
 - **Kinds:** an address alone means plain DNS over UDP. Put `tcp://` before it for TCP, or `tls://` for DNS over TLS. For DNS over HTTPS, give the `https://` URL.
-- **Take at least two, from different providers.** After heavy use, a resolver can stop answering for some minutes, for all tunnels with names below the same domain and for all servers that are a way out. The tunnel then goes on through the others. A limit can also count for all addresses of one provider together.
+- **Take at least two, from different providers.** After heavy use, a resolver can stop answering for some minutes, for all tunnels below the same [registered domain](CLI.md#a-registered-domain-for-each-tunnel) and for all servers that are a way out. The tunnel then goes on through the others. A limit can also count for all addresses of one provider together.
 - **The order does not matter.** `vaydns-client` measures them all the time, and the good ones get the queries, see [Several resolvers](https://net2share.com/vaydns/resolvers/#several-resolvers) of VayDNS. `sudo dnstm reverse logs -t my-reverse` says which ones work.
 - **Each resolver gets at most 700 queries per second,** as one that gets very many can stop answering for some minutes. Two addresses of one provider get 700 each, which can be too many for it, so take only one.
 - **Long names:** all your resolvers should take DNS names of up to 253 characters, as the ones above do. If one does not, set `max_qname_len` of the [exit](CONFIGURATION.md#exits) to 101 or less.

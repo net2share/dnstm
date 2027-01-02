@@ -174,7 +174,7 @@ func confirmMode(ctx *Context) *ConfirmConfig {
 	if mode == "multi" {
 		return &ConfirmConfig{Message: "Switch to multi mode?", DefaultNo: true,
 			Check:       func(ctx *Context) error { return router.CheckMultiMode(ctx.Config) },
-			Description: "Every tunnel starts, also those you stopped. Clients of the active one are disconnected for a moment."}
+			Description: WithSharedDomains("Every tunnel starts, also those you stopped. Clients of the active one are disconnected for a moment.", ctx.Config.Tunnels)}
 	}
 	return &ConfirmConfig{Message: "Switch to single mode?", DefaultNo: true,
 		Description: fmt.Sprintf("Only '%s' will run; its clients are disconnected for a moment. All other tunnels stop.", router.SingleModeTunnel(ctx.Config))}

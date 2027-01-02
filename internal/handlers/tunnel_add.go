@@ -127,7 +127,7 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 	tag = router.NormalizeTag(tag)
 
 	// Get domain
-	domain, ok, err := promptUntilValid("Domain", aboutDomain(config.TransportType(transportType)), "", func(v string) error {
+	domain, ok, err := ui.Ask(tui.InputConfig{Title: "Domain", Description: aboutDomain(config.TransportType(transportType))}, func(v string) error {
 		if v = config.NormalizeDomain(v); v == "" {
 			return errors.New("domain is required")
 		}
@@ -135,7 +135,7 @@ func askTunnel(ctx *actions.Context, cfg *config.Config) (*config.TunnelConfig, 
 			return err
 		}
 		return usableDomain(config.TransportType(transportType), v, config.VayDNSConfig{})
-	})
+	}, func(v string) *tui.ConfirmConfig { return actions.AdviseDomain(cfg, v) })
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -433,7 +433,7 @@ func confirmModeSwitch(cfg *config.Config, newTunnel *config.TunnelConfig) (yes,
 			if cfg.Route.Active == "" { // then the new one becomes active
 				title = "Add '%s' and start it?"
 			}
-			yes, ok, err := confirmOrCancel(tui.ConfirmConfig{
+			yes, ok, err := ui.ConfirmOrCancel(tui.ConfirmConfig{
 				Title: fmt.Sprintf(title, newTunnel.Tag),
 				Description: fmt.Sprintf("'%s' and '%s' have the same domain. Only one of them can run at a time: running all tunnels at once, in multi mode, needs a different domain for each.",
 					other, t.Tag),
@@ -443,7 +443,7 @@ func confirmModeSwitch(cfg *config.Config, newTunnel *config.TunnelConfig) (yes,
 		byDomain[strings.ToLower(t.Domain)] = t.Tag
 	}
 
-	confirm, ok, err := confirmOrCancel(tui.ConfirmConfig{
+	confirm, ok, err := ui.ConfirmOrCancel(tui.ConfirmConfig{
 		Title: "Switch to multi mode?",
 		Description: fmt.Sprintf(
 			"You already have tunnel '%s'. Single mode only allows one active tunnel.\nMulti mode allows running multiple tunnels simultaneously with DNS-based routing.",
@@ -510,6 +510,9 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 	for _, d := range tunnelCfg.VayDNS.Deprecated() {
 		ctx.Output.Warning(d)
 	}
+	if w := actions.NewSharedDomainWarning(cfg, tunnelCfg); w != "" && !ctx.IsInteractive { // the menu has asked
+		ctx.Output.Warning(w)
+	}
 
 	// Check if we need to switch to multi mode
 	// This happens when adding a second tunnel while in single mode
@@ -550,6 +553,7 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 			return failProgress(ctx, fmt.Errorf("failed to switch mode: %w", err))
 		}
 		ctx.Output.Status("Switched to multi-tunnel mode")
+		warnSharedDomains(ctx, cfg) // those that were there; about the new one, the menu has asked
 	}
 
 	totalSteps := 6
@@ -826,7 +830,7 @@ func validateWithTunnel(cfg *config.Config, t *config.TunnelConfig, own ...confi
 // answer do not count.
 func promptUntilValid(title, description, def string, check func(string) error) (value string, ok bool, err error) {
 	value, ok, err = ui.Ask(tui.InputConfig{Title: title, Description: description, Value: def},
-		func(v string) error { return check(strings.TrimSpace(v)) })
+		func(v string) error { return check(strings.TrimSpace(v)) }, nil)
 	return strings.TrimSpace(value), ok, err
 }
 
@@ -863,7 +867,7 @@ type vaydnsAdvanced struct {
 // ones most servers leave at their defaults, and if so asks for each. ok is
 // false if the user cancelled.
 func promptVayDNSAdvanced(queueSize int) (adv vaydnsAdvanced, ok bool, err error) {
-	yes, ok, err := confirmOrCancel(tui.ConfirmConfig{
+	yes, ok, err := ui.ConfirmOrCancel(tui.ConfirmConfig{
 		Title:       "Advanced options?",
 		Description: "Fallback address, KCP window size, queue overflow mode and log level. The defaults suit most servers.",
 	})
@@ -950,33 +954,4 @@ func startAgain(ctx *actions.Context, tag string) string {
 		return "dnstm router start"
 	}
 	return "dnstm tunnel start -t " + tag
-}
-
-// confirmOrCancel asks a yes/no question, like tui.RunConfirm, but tells
-// cancelling (esc, q or Ctrl+C) apart from answering No: ok is false when
-// cancelled.
-func confirmOrCancel(cfg tui.ConfirmConfig) (yes, ok bool, err error) {
-	if cfg.Affirmative == "" {
-		cfg.Affirmative = "Yes"
-	}
-	if cfg.Negative == "" {
-		cfg.Negative = "No"
-	}
-	selected := 0
-	if !cfg.Default {
-		selected = 1
-	}
-	v, err := ui.RunMenu(tui.MenuConfig{
-		Title:       cfg.Title,
-		Description: cfg.Description,
-		Options: []tui.MenuOption{
-			{Label: cfg.Affirmative, Value: "yes"},
-			{Label: cfg.Negative, Value: "no"},
-		},
-		Selected: selected,
-	})
-	if err != nil || v == "" {
-		return false, false, err
-	}
-	return v == "yes", true, nil
 }

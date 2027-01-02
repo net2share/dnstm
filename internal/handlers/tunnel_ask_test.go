@@ -26,7 +26,7 @@ func menuConfig() *config.Config {
 			{Tag: "socks", Type: config.BackendSOCKS, Address: "127.0.0.1:1080"},
 			{Tag: "ss", Type: config.BackendShadowsocks, Shadowsocks: &config.ShadowsocksConfig{Method: "aes-256-gcm", Password: "secret"}},
 		},
-		Tunnels: []config.TunnelConfig{{Tag: "old", Transport: config.TransportSlipstream, Backend: "socks", Domain: "old.example.com", Port: 5310}},
+		Tunnels: []config.TunnelConfig{{Tag: "old", Transport: config.TransportSlipstream, Backend: "socks", Domain: "old.example.net", Port: 5310}},
 	}
 }
 
@@ -127,7 +127,7 @@ func TestMenuCancelsTunnelAdd(t *testing.T) {
 func TestMenuAsksAgain(t *testing.T) {
 	uitest.Answer(t, choose("Transport Type", "VayDNS"), choose("Backend", "socks"),
 		enter("Tunnel Tag", "1new"), enter("Tunnel Tag", "OLD").Shows("must start with a lowercase letter").Has("1new"), enter("Tunnel Tag", "new").Shows("tunnel 'old' already exists"),
-		enter("Domain", ""), enter("Domain", "no domain").Shows("domain is required"), enter("Domain", "OLD.example.com").Shows("⚠"), enter("Domain", " n.example.com. ").Shows("old.example.com").Has("OLD.example.com"),
+		enter("Domain", ""), enter("Domain", "no domain").Shows("domain is required"), enter("Domain", "OLD.example.net").Shows("⚠"), enter("Domain", " n.example.com. ").Shows("old.example.net").Has("OLD.example.net"),
 		enter("MTU", "99"), enter("MTU", "abc").Shows("MTU must be a number between 512 and 1400"), enter("MTU", "").Shows("⚠"),
 		enter("Idle Timeout", "soon"), enter("Idle Timeout", "10s").Shows("⚠"),
 		enter("Keepalive Interval", "10s"), enter("Keepalive Interval", " 2s").Shows("keepalive must be less than idle timeout"),
@@ -308,17 +308,17 @@ func TestMenuModeSwitchSharedDomain(t *testing.T) {
 		return cfg
 	}
 	shared := single("old")
-	shared.Tunnels = append(shared.Tunnels, config.TunnelConfig{Tag: "twin", Domain: "OLD.example.com"})
+	shared.Tunnels = append(shared.Tunnels, config.TunnelConfig{Tag: "twin", Domain: "OLD.example.net"})
 	for name, tt := range map[string]struct {
 		cfg    *config.Config
 		domain string
 		step   uitest.Step
 		ok     bool
 	}{
-		"yes":            {single("old"), "Old.example.com", choose(title, "Yes").Shows("'new' and 'old' have the same domain"), true},
-		"enter":          {single("old"), "Old.example.com", accept(title), false},
-		"esc":            {single("old"), "Old.example.com", cancel(title), false},
-		"none is active": {single(""), "Old.example.com", choose("Add 'new' and start it?", "Yes"), true},
+		"yes":            {single("old"), "Old.example.net", choose(title, "Yes").Shows("'new' and 'old' have the same domain"), true},
+		"enter":          {single("old"), "Old.example.net", accept(title), false},
+		"esc":            {single("old"), "Old.example.net", cancel(title), false},
+		"none is active": {single(""), "Old.example.net", choose("Add 'new' and start it?", "Yes"), true},
 		"already there":  {shared, "n.example.com", choose(title, "Yes").Shows("'old' and 'twin' have the same domain"), true},
 	} {
 		t.Run(name, func(t *testing.T) {
