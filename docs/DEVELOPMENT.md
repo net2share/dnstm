@@ -138,6 +138,14 @@ dnstt-server comes from the releases of the [dnstt fork](https://github.com/net2
 
 `dnstm update` then installs the new versions. When it updates `dnstm` itself (without `--self`), it runs the new version's `apply-upgrades` and then its `update --binaries --force`, so the new pins apply in the same run. Older `dnstm` versions call these two commands, so **every release must keep them working**.
 
+### Adding a Transport
+
+1. In `internal/config/tunnel.go`, add its constant, declared like the others there, and its settings. Their key in the config file is the name of the transport.
+2. In `internal/binary/binary.go`, add its server, named `TRANSPORT-server`: the `BinaryType`, the entry in `DefaultBinaries`, and the one in `Managed`.
+3. In `internal/transport`, add it to `transportServers` (`install.go`) and `planTunnel` (`builder.go`).
+4. Run `go test ./cmd ./internal/...` on linux/amd64. Many more places must know a transport, and most of them give no error if they do not. `TestEveryTransport` in `internal/handlers/transports_test.go` asks them, and names those that do not know the new one.
+5. The tests do not know settings that only this transport has, nor the documentation.
+
 ### Checksums
 
 Every download is checked against a SHA-256. For net2share's own programs it comes from the same release, which catches a damaged download. shadowsocks-rust is a third party, so the hashes of its pinned version are in the code: a release whose files are replaced later is refused, even if its checksum files are replaced too. A program named by a `DNSTM_*_PATH` variable is used as it is, whatever its version and hash.

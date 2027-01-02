@@ -15,6 +15,7 @@ import (
 
 	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/config"
+	"github.com/net2share/dnstm/internal/testutil"
 )
 
 // wantAvailable is what each platform offers, from the upstream releases.
@@ -64,6 +65,20 @@ func TestAvailabilityFollowsPlatforms(t *testing.T) {
 	for _, b := range []config.BackendType{config.BackendSOCKS, config.BackendSSH, config.BackendCustom} {
 		if err := BackendAvailable(b); err != nil {
 			t.Errorf("BackendAvailable(%s) = %v", b, err)
+		}
+	}
+}
+
+// Without its entry, a transport counts as available everywhere, and nothing
+// installs its server.
+func TestTransportServers(t *testing.T) {
+	servers := map[config.TransportType]binary.BinaryType{}
+	for _, tr := range transportServers {
+		servers[tr.t] = tr.binary
+	}
+	for _, tr := range testutil.Transports(t) {
+		if string(servers[tr]) != string(tr)+"-server" {
+			t.Errorf("transportServers does not know %s: its server is %q", tr, servers[tr])
 		}
 	}
 }
