@@ -3,11 +3,13 @@ package cmd
 import (
 	"context"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/dnsrouter"
+	"github.com/net2share/dnstm/internal/testutil"
 )
 
 // Only vaydns-server speaks TCP.
@@ -33,6 +35,11 @@ func TestDNSRoutes(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+	for _, tr := range testutil.Transports(t) {
+		if !slices.ContainsFunc(cfg.Tunnels, func(c config.TunnelConfig) bool { return c.Transport == tr }) {
+			t.Errorf("this test does not know %s: does its server speak TCP, as dnsRoutes must say?", tr)
+		}
 	}
 }
 
