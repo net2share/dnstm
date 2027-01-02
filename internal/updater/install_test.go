@@ -130,6 +130,16 @@ func TestDownloadBinaryUpdates(t *testing.T) {
 	if content(u.path()) != "old" || content(u.newPath()) != "downloaded" {
 		t.Errorf("in place: %s, beside it: %s", content(u.path()), content(u.newPath()))
 	}
+
+	// Without a config there is no tunnel. With a broken one, nobody knows.
+	loadConfig = config.Load
+	if ready, err := DownloadBinaryUpdates([]BinaryUpdate{u}, nil); len(ready) != 1 || err != nil {
+		t.Errorf("no config: %+v, %v", ready, err)
+	}
+	writeProgram(t, config.GetConfigPath(), "{,")
+	if ready, err := DownloadBinaryUpdates([]BinaryUpdate{u}, nil); len(ready) != 0 || err == nil {
+		t.Errorf("a broken config: %+v, %v", ready, err)
+	}
 }
 
 func TestCheckSettings(t *testing.T) {

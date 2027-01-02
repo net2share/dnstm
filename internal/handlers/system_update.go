@@ -182,6 +182,10 @@ func HandleUpdate(ctx *actions.Context) error {
 		default:
 			errs = append(errs, errors.New("the binary updates were skipped; run 'dnstm update --force' again"))
 		}
+		if err != nil || !config.ConfigExists() { // the new version may not be able to read the config either
+			restart, err = restartable(restart)
+			errs = append(errs, err)
+		}
 	}
 	restarted, err := updater.RestartRunning(restart, statusFn)
 	errs = append(errs, err, checkRestarted(restarted))
@@ -227,6 +231,21 @@ func HandleUpdate(ctx *actions.Context) error {
 		ctx.Output.EndProgress()
 	}
 	return nil
+}
+
+// restartable returns the services that can restart after an update of dnstm.
+// They read the config when they start, so a broken one would end them: then it
+// returns none, and an error that names those that run.
+func restartable(names []string) ([]string, error) {
+	if _, err := config.Load(); err == nil {
+		return names, nil
+	}
+	names = slices.DeleteFunc(names, func(name string) bool { return !service.IsServiceRunning(name) })
+	if len(names) == 0 {
+		return nil, nil
+	}
+	return nil, fmt.Errorf("these still run the old version, as they do not start if the config cannot be read: %s. Correct %s, then run 'systemctl restart %s'",
+		strings.Join(names, ", "), config.GetConfigPath(), strings.Join(names, " "))
 }
 
 // warnAfterUpdate names the tunnels with a setting that suits a new
@@ -372,6 +391,16 @@ func runNewUpgrades(ctx *actions.Context) error {
 		return fmt.Errorf("the new version's upgrade steps failed (%v); they are retried by the next dnstm command", err)
 	}
 	return nil
+}
+
+// ApplyUpgrades is what runNewUpgrades runs. It also fails if this version
+// cannot read the config, as the update then restarts services that need it.
+func ApplyUpgrades(out UpgradeOutput) error {
+	if err := RunPendingUpgrades(out); err != nil || !config.ConfigExists() {
+		return err
+	}
+	_, err := config.Load()
+	return err
 }
 
 // runNewBinaryUpdate has the new dnstm install the binary updates its own
