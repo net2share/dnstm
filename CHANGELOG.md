@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.9.4](https://github.com/net2share/dnstm/compare/v0.9.3...v0.9.4) (2027-01-02)
+
+
+### Features
+
+* advise against two tunnels below one registered domain ([#256](https://github.com/net2share/dnstm/issues/256)) ([78262cd](https://github.com/net2share/dnstm/commit/78262cd853b85e971bb8ec01afa761d58800d060))
+* say when a domain is too long for networks with short names ([#258](https://github.com/net2share/dnstm/issues/258)) ([402fca1](https://github.com/net2share/dnstm/commit/402fca17c22e0e56f4819ae84ddceecf3c179c7a))
+* use VayDNS v0.4.2, and mark its queue settings as deprecated ([#259](https://github.com/net2share/dnstm/issues/259)) ([bfb6470](https://github.com/net2share/dnstm/commit/bfb64703e574a31203466754105496c83d198b15))
+
+
+### Bug Fixes
+
+* create a missing service of a tunnel again when it starts ([#246](https://github.com/net2share/dnstm/issues/246)) ([b01ff32](https://github.com/net2share/dnstm/commit/b01ff3245ff2382c33adaac06ce484b51e3a66fb))
+* do not suggest a password on the command line ([#244](https://github.com/net2share/dnstm/issues/244)) ([dc05f41](https://github.com/net2share/dnstm/commit/dc05f41708f047a384a6a3cf02eaf332e9341477))
+* go back if a tunnel does not work with an updated program ([#252](https://github.com/net2share/dnstm/issues/252)) ([9f26946](https://github.com/net2share/dnstm/commit/9f26946d7bfefe4a8d62d3425aec123291be0f36))
+* keep the keys of tunnels that config load removes ([#248](https://github.com/net2share/dnstm/issues/248)) ([4750735](https://github.com/net2share/dnstm/commit/47507357cc3dc79c521c5da2cd0af331d51858f0))
+* move the DNS router to the server's address when that comes late ([#250](https://github.com/net2share/dnstm/issues/250)) ([b051f43](https://github.com/net2share/dnstm/commit/b051f437bf93dc75e862a435c35ebbad725e4321))
+* **reverse:** give every resolver the same limit ([#251](https://github.com/net2share/dnstm/issues/251)) ([0ed79df](https://github.com/net2share/dnstm/commit/0ed79df2ae9a6f9ce689110108e50a1338609994))
+* **slipstream:** say that a domain can have at most 33 characters ([#249](https://github.com/net2share/dnstm/issues/249)) ([d166be1](https://github.com/net2share/dnstm/commit/d166be10f8ec5403d2cfa280f35c2f0734e54d34))
+* stop tunnels whose service file is gone in config load and uninstall ([#247](https://github.com/net2share/dnstm/issues/247)) ([4833ba0](https://github.com/net2share/dnstm/commit/4833ba0c262dcb783297fc3f71fd446bbca01a19))
+* suggest the right name for the DNS records of domains such as example.co.uk ([#245](https://github.com/net2share/dnstm/issues/245)) ([5b61dde](https://github.com/net2share/dnstm/commit/5b61dded5dcff2c25bbca02dba62970c1731d5ce))
+* use sshtun-user v0.3.17 ([#242](https://github.com/net2share/dnstm/issues/242)) ([4dd7d5a](https://github.com/net2share/dnstm/commit/4dd7d5a34cabba1ab16d29454eff7a9520fe189e))
+
 ## [0.9.3](https://github.com/net2share/dnstm/compare/v0.9.2...v0.9.3) (2027-01-01)
 
 
