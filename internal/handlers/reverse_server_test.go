@@ -166,8 +166,8 @@ func TestTunnelNames(t *testing.T) {
 // Start and stop of an exit change the config and its service. With a config
 // that cannot be saved, they say how to repair it.
 func TestReverseStartStop(t *testing.T) {
-	defer func(old func(transport.StatusFunc) (bool, error)) { ensureVayDNSClient = old }(ensureVayDNSClient)
-	ensureVayDNSClient = func(transport.StatusFunc) (bool, error) { return false, nil }
+	defer func(old func(binary.BinaryType, transport.StatusFunc) (bool, error)) { ensureUsable = old }(ensureUsable)
+	ensureUsable = func(binary.BinaryType, transport.StatusFunc) (bool, error) { return false, nil }
 	defer func(old time.Duration) { exitWait = old }(exitWait)
 	exitWait = 0
 	const name = "dnstm-reverse@home"
@@ -223,9 +223,9 @@ func joinServer(t *testing.T) (calls func() []string) {
 		t.Setenv(def.EnvVar, self)
 	}
 	fakeReverse(t, map[string]service.State{"dnstm-reverse@new": {Active: true}}, map[string]*reversesvc.State{"new": {}})
-	old := ensureVayDNSClient
-	t.Cleanup(func() { ensureVayDNSClient = old })
-	ensureVayDNSClient = func(transport.StatusFunc) (bool, error) { return false, nil }
+	old := ensureUsable
+	t.Cleanup(func() { ensureUsable = old })
+	ensureUsable = func(binary.BinaryType, transport.StatusFunc) (bool, error) { return false, nil }
 	return calls
 }
 
@@ -256,10 +256,10 @@ func TestReverseJoin(t *testing.T) {
 // Ctrl-C does not come between the download of vaydns-client and its entry in
 // the manifest, without which nothing would update or uninstall it. Then the
 // command ends.
-func TestInstallVayDNSClientInterrupted(t *testing.T) {
+func TestInstallOnDemandInterrupted(t *testing.T) {
 	testutil.FakeServer(t, nil, nil)
-	defer func(old func(transport.StatusFunc) (bool, error)) { ensureVayDNSClient = old }(ensureVayDNSClient)
-	ensureVayDNSClient = func(transport.StatusFunc) (bool, error) {
+	defer func(old func(binary.BinaryType, transport.StatusFunc) (bool, error)) { ensureUsable = old }(ensureUsable)
+	ensureUsable = func(binary.BinaryType, transport.StatusFunc) (bool, error) {
 		err := syscall.Kill(os.Getpid(), syscall.SIGTERM)
 		for end := time.Now().Add(10 * time.Second); !signalHeld() && time.Now().Before(end); { // it takes a moment
 			time.Sleep(time.Millisecond)
@@ -272,7 +272,7 @@ func TestInstallVayDNSClientInterrupted(t *testing.T) {
 		held.Unlock()
 	}()
 	ctx, _ := reverseCommand("")
-	err := installVayDNSClient(ctx)
+	err := installOnDemand(ctx, reverseConfig("multi"))
 	manifest, loadErr := updater.LoadManifest()
 	if err == nil || err.Error() != "interrupted" || loadErr != nil || manifest.GetVersion("vaydns-client") == "" {
 		t.Errorf("%v; manifest %+v, %v", err, manifest, loadErr)

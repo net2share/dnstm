@@ -44,6 +44,7 @@ type BinaryDef struct {
 	Platforms     map[string][]string // Supported os -> []arch
 	ChecksumURL   string              // URL pattern for checksum file (empty = skip verification)
 	SHA256        map[string]string   // "os/arch" -> hash of the PinnedVersion download, used instead of ChecksumURL
+	OnDemand      bool                // Only for servers that run it (updater.OnDemandFor); it says its version with -v
 
 	// archMappings is populated at init() for custom placeholder expansion.
 	archMappings map[string]binman.ArchMapping
@@ -83,6 +84,13 @@ var releaseArchMappings = map[string]binman.ArchMapping{
 		"darwin/arm64":  "arm64",
 		"windows/amd64": "amd64",
 	},
+}
+
+// Managed are the binaries that dnstm installs, updates and removes: on every
+// server, or only where they are needed if they are marked OnDemand.
+var Managed = []BinaryType{
+	BinaryDNSTTServer, BinarySlipstreamServer, BinarySSServer,
+	BinarySSHTunUser, BinaryVayDNSServer, BinaryVayDNSClient,
 }
 
 // DefaultBinaries contains definitions for all supported binaries.
@@ -189,6 +197,7 @@ var DefaultBinaries = map[BinaryType]BinaryDef{
 		URLPattern:    "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-client-{os}-{rarch}{ext}",
 		ChecksumURL:   "https://github.com/net2share/vaydns/releases/download/{version}/vaydns-client-{os}-{rarch}.sha256",
 		PinnedVersion: "v0.4.1",
+		OnDemand:      true,
 		Platforms: map[string][]string{
 			"linux":   {"amd64", "arm64", "386", "arm"},
 			"darwin":  {"amd64", "arm64"},
@@ -211,8 +220,8 @@ func init() {
 	}
 }
 
-// IsAtLeast tells whether the VayDNS program at path says that it has this
-// version or a newer one.
+// IsAtLeast tells whether the program at path, asked with -v, says that it has
+// this version or a newer one.
 func IsAtLeast(path, version string) bool {
 	out, err := syscmd.Command(path, "-v").Output()
 	return err == nil && binman.CompareVersions(strings.TrimSpace(string(out)), version) >= 0
@@ -387,29 +396,20 @@ func IsSupported(binType BinaryType) bool {
 	return ok && (arches == nil || slices.Contains(arches, runtime.GOARCH))
 }
 
-// ServerBinaries returns definitions of the server binaries (not client or
-// test ones) that have a build for this platform.
+// ServerBinaries returns definitions of the binaries that every server gets,
+// if they have a build for this platform.
 func ServerBinaries() []BinaryDef {
-	serverTypes := []BinaryType{
-		BinaryDNSTTServer, BinarySlipstreamServer, BinarySSServer,
-		BinarySSHTunUser, BinaryVayDNSServer,
-	}
-	var defs []BinaryDef
-	for _, bt := range serverTypes {
-		if def, ok := DefaultBinaries[bt]; ok && IsSupported(bt) {
-			defs = append(defs, def)
-		}
-	}
-	return defs
+	return slices.DeleteFunc(ManagedBinaries(), func(def BinaryDef) bool { return def.OnDemand })
 }
 
-// ManagedBinaries returns definitions of the binaries that dnstm installs and
-// updates: the server binaries, and vaydns-client, which only servers that are
-// the way out of a reverse tunnel need.
+// ManagedBinaries returns definitions of the Managed binaries that have a build
+// for this platform.
 func ManagedBinaries() []BinaryDef {
-	defs := ServerBinaries()
-	if IsSupported(BinaryVayDNSClient) {
-		defs = append(defs, DefaultBinaries[BinaryVayDNSClient])
+	var defs []BinaryDef
+	for _, bt := range Managed {
+		if IsSupported(bt) {
+			defs = append(defs, DefaultBinaries[bt])
+		}
 	}
 	return defs
 }

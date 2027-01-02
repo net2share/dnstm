@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -105,16 +104,16 @@ func TestInstallNamesDownloads(t *testing.T) {
 	}
 }
 
-func TestIsVayDNSClientUsable(t *testing.T) {
+func TestIsUsable(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "vaydns-client")
-	pinned := strings.TrimPrefix(binary.DefaultBinaries[binary.BinaryVayDNSClient].PinnedVersion, "v")
+	const pinned = "0.4.1"
 	for script, want := range map[string]bool{
 		"echo " + pinned: true, "echo 99.0.0": true, "echo 0.2.9": false, "echo dev": false, "exit 1": false, "echo " + pinned + "; exit 1": false,
 	} {
 		if err := os.WriteFile(path, []byte("#!/bin/sh\n[ \"$1\" = -v ] || exit 1\n"+script+"\n"), 0755); err != nil {
 			t.Fatal(err)
 		}
-		if got := isVayDNSClientUsable(path); got != want {
+		if got := isUsable(path, "v"+pinned); got != want {
 			t.Errorf("%s: %v", script, got)
 		}
 	}
@@ -124,10 +123,10 @@ func TestIsVayDNSClientUsable(t *testing.T) {
 	if err := os.Chmod(path, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if isVayDNSClientUsable(path) {
+	if isUsable(path, "v"+pinned) {
 		t.Error("the dnstm user cannot run it")
 	}
-	if isVayDNSClientUsable(path + "-gone") {
+	if isUsable(path+"-gone", "v"+pinned) {
 		t.Error("a missing file")
 	}
 }

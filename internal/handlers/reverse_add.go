@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/net2share/dnstm/internal/actions"
-	"github.com/net2share/dnstm/internal/binary"
 	"github.com/net2share/dnstm/internal/clientcfg"
 	"github.com/net2share/dnstm/internal/config"
 	"github.com/net2share/dnstm/internal/network"
@@ -19,7 +18,6 @@ import (
 	"github.com/net2share/dnstm/internal/reverse"
 	"github.com/net2share/dnstm/internal/reversesvc"
 	"github.com/net2share/dnstm/internal/router"
-	"github.com/net2share/dnstm/internal/transport"
 	"golang.org/x/net/publicsuffix"
 )
 
@@ -195,30 +193,6 @@ func dnsRecords(domain, ip string) []string {
 	return []string{fmt.Sprintf("%s.  A  %s", ns, ip), fmt.Sprintf("%s.  NS  %s.", domain, ns)}
 }
 
-// ensureVayDNSClient is a seam for tests.
-var ensureVayDNSClient = transport.EnsureVayDNSClient
-
-// installVayDNSClient installs vaydns-client if it is needed.
-func installVayDNSClient(ctx *actions.Context) error {
-	ctx.Output.Info("Checking vaydns-client...")
-	// update and uninstall leave a client alone that is not in the manifest.
-	defer holdSignals(heldSignals...)()
-	downloaded, err := ensureVayDNSClient(ctx.Output.Info)
-	if err != nil {
-		return fmt.Errorf("failed to install vaydns-client: %w", err)
-	}
-	if downloaded {
-		recordInstalledBinaries(ctx, map[binary.BinaryType]bool{binary.BinaryVayDNSClient: true})
-		if signalHeld() {
-			return errors.New("interrupted")
-		}
-		ctx.Output.Status("vaydns-client installed")
-	} else {
-		ctx.Output.Status("vaydns-client ready")
-	}
-	return nil
-}
-
 // HandleReverseJoin makes this server the way out for the one that made the
 // link.
 func HandleReverseJoin(ctx *actions.Context) error {
@@ -252,7 +226,7 @@ func HandleReverseJoin(ctx *actions.Context) error {
 	}
 
 	beginProgress(ctx, "Join: "+tag)
-	if err := installVayDNSClient(ctx); err != nil {
+	if err := installOnDemand(ctx, &updated); err != nil {
 		return failProgress(ctx, err)
 	}
 	release := holdChange()
