@@ -21,6 +21,7 @@ Or choose Update in the menu.
 
 - DNSTM updates itself first, and then the tunnel programs. What has changed restarts, which disconnects clients for a moment. They come back by themselves.
 - Your settings, keys and links stay valid.
+- **Update `vaydns-client`** on your devices to v0.4.3 if you can. Answers then come sooner while something is uploaded, and the client sends fewer queries while it gets no answers. Older clients work as before.
 - If a running tunnel does not work with its new program, the old one stays or comes back, and the update ends with an error that names the tunnel. Correct the tunnel, and update again.
 - **If you use [SSH Tunnel Users](CLI.md#ssh-tunnel-users):** Unix socket, agent and X11 forwarding and `ssh -w` are off for tunnel users after the update, even if the server allows them for other users. If your tunnel users need one of them, add its setting at the end of `99-tunnel-password.conf` (users with a password) or `99-tunnel-key.conf` (users with a key) in `/etc/ssh/sshd_config.d`, and run `sudo sshtun-user configure --refresh`.
 - **If several tunnels share a registered domain,** such as `t.example.com` and `u.example.com`, they go on running in multi mode as before. But DNSTM now advises against it, and names them in `tunnel list` and `tunnel status`. [A registered domain for each tunnel](CLI.md#a-registered-domain-for-each-tunnel) says why.
@@ -33,10 +34,10 @@ More about the command is in [Commands](CLI.md#update-command). What is new in e
 
 ## From v0.9.3
 
-The update brings VayDNS v0.4.2. All tunnels that run, the DNS router and the SOCKS proxy restart.
+The update brings VayDNS v0.4.3. All tunnels that run, the DNS router and the SOCKS proxy restart.
 
-- **Very slow networks:** with the new server alone, uploads get through that broke off before, and a download goes on sooner after an outage. This is for clients with v0.4.1.
-- **Clients** with v0.4.1 need no update, and nobody needs a new link. Older clients work as before, but should be updated to profit fully.
+- **Very slow networks:** with the new server alone, uploads get through that broke off before, and a download goes on sooner after an outage. This is for clients with v0.4.1 or later.
+- **Clients** with v0.4.1 or later need no update for this, and nobody needs a new link. Older clients work as before, but should be updated to profit fully.
 - **Queue settings:** `queue_size`, `kcp_window_size` and `queue_overflow` work as before, but are deprecated. The update names the tunnels that have them. Remove them when you can: [Deprecated VayDNS settings](CONFIGURATION.md#deprecated-vaydns-settings).
 - **If this server is the way out of a reverse tunnel:** each DNS resolver now gets at most 700 queries a second, whichever it is. With the default resolvers, nothing changes. If your list has two addresses of one provider, such as `8.8.8.8` and `8.8.4.4`, they now get 700 each. That can be too much for the provider, so [take only one of them](REVERSE.md#resolvers).
 
@@ -46,7 +47,7 @@ This part is for v0.9.0, v0.9.1 and v0.9.2. The update to v0.9.3 brings VayDNS v
 
 1. **Open port 53 for TCP too,** not only for UDP, if your hosting provider has a firewall of its own. Some resolvers need it to keep connections open when another resolver fails, and some large ones are much slower without it.
 2. **Update the server.** With a [reverse tunnel](REVERSE.md), update the restricted server first, and then the servers that are a way out.
-3. **Then update `vaydns-client`** to v0.4.1 on your devices. Older clients keep working. But only with v0.4.1 on both sides, open connections survive up to 2 minutes without a network or resolver, if the website or program at the other end waits as well.
+3. **Then update `vaydns-client`** to v0.4.3 on your devices. Older clients keep working. But only with v0.4.1 or later on both sides, open connections survive up to 2 minutes without a network or resolver, if the website or program at the other end waits as well.
 4. **Take out a small KCP window.** If you have set `kcp_window_size` to 64 or 128, or a `queue_size` below 256, remove it. With VayDNS v0.4.1, it makes fast downloads slower. The update names these tunnels. See [KCP Window](CONFIGURATION.md#kcp-window).
 
 **If this server is the way out of a reverse tunnel:** it now uses all its resolvers together, without a new link. So each resolver in its list sees the domain of the tunnel all the time. With a plain address or `tcp://` in the list, everybody on the way sees it too. If you do not want that for one of them, [remove the reverse tunnel and join again](REVERSE.md#resolvers) without it.
